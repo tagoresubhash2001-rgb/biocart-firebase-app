@@ -32,6 +32,7 @@ const AdminConsole = lazy(() => import('./components/admin/AdminConsole'));
 const VendorConsole = lazy(() => import('./components/vendor/VendorConsole'));
 
 const Blogs = lazy(() => import('./pages/Blogs').then(m => ({ default: m.BlogsPage })));
+const VendorOnboarding = lazy(() => import('./pages/VendorOnboarding').then(m => ({ default: m.VendorOnboarding })));
 
 const AppContent: React.FC = () => {
   const { currentTab, subView } = useApp();
@@ -76,6 +77,7 @@ const AppContent: React.FC = () => {
                 case 'blogs':
                 case 'blog':
                   return <Blogs />;
+                case 'vendor-onboarding': return <VendorOnboarding />;
                 default: 
                   return <GenericCMSPage pageId={currentTab} />;
               }

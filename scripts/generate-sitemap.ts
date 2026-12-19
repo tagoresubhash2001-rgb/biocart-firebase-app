@@ -37,6 +37,13 @@ function generateSitemap() {
     priority: 0.9
   });
 
+  urls.push({
+    loc: `${DOMAIN}/vendor-onboarding`,
+    lastmod: today,
+    changefreq: 'weekly',
+    priority: 0.7
+  });
+
   // 2. Active Master Categories
   MASTER_CATEGORIES.forEach(category => {
     if (category.active !== false) {

@@ -128,10 +128,9 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
 
   // A shipment is only blocked when the seller's phone or pickup address is missing.
   // A missing GSTIN never blocks: unregistered sellers are sent to EKART with an empty GSTIN.
-  const pickupAddr = (vendor.addresses?.pickupAddress?.addressLine1 ? vendor.addresses.pickupAddress : vendor.addresses?.registeredAddress) || {};
-  const sellerPhone = cleanPhone(vendor.addresses?.pickupAddress?.contactPhone || vendor.phone);
-  if (!sellerPhone) throw new HttpsError('failed-precondition', 'Your store has no 10-digit phone number. Add it in Settings (store phone / pickup contact phone), then book the courier again.');
-  if (!String(pickupAddr.addressLine1 || '').trim() || !cleanPincode(pickupAddr.pinCode || pickupAddr.pincode)) {
+  const pickup = vendorPickupDetails(vendor);
+  if (!pickup.phone) throw new HttpsError('failed-precondition', 'Your store has no 10-digit phone number. Add it in Settings (store phone / pickup contact phone), then book the courier again.');
+  if (!pickup.line1 || !pickup.pin) {
     throw new HttpsError('failed-precondition', 'Your pickup address is incomplete (address line and 6-digit PIN code are needed). Update it in Settings → Shipping, then book the courier again.');
   }
 
@@ -224,7 +223,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     let billableGrams = formula.billableGrams;
     let source: Record<string, any> = { type: 'rate_card_formula', awb: booked.trackingId };
     try {
-      const pickupPin = String(vendor.addresses?.pickupAddress?.pinCode || vendor.addresses?.pickupAddress?.pincode || sellerAddr.pinCode || sellerAddr.pincode || '');
+      const pickupPin = pickup.pin;
       const est = await pricingEstimate({ pickupPin, dropPin: String(f.zip), weightGrams: weight, lengthCm: L, widthCm: W, heightCm: H, cod: isCod, codAmount: codRupees, invoiceAmount: Math.max(1, totalRupees) });
       actualPaise = est.totalPaise;
       if (est.billingGrams > 0) billableGrams = est.billingGrams;
@@ -389,10 +388,21 @@ export const pollEkartShipments = onSchedule({ schedule: 'every 3 hours', region
   }
 });
 
+/** Normalised vendor pickup address fields across legacy and current shapes. */
+function vendorPickupDetails(v: any) {
+  const pa = v?.addresses?.pickupAddress;
+  const ra = v?.addresses?.registeredAddress;
+  const hasLine = (a: any) => Boolean(String(a?.addressLine1 || a?.line1 || a?.address || a?.street || '').trim());
+  const addr = (hasLine(pa) ? pa : (hasLine(ra) ? ra : pa || ra)) || {};
+  const line1 = String(addr.addressLine1 || addr.line1 || addr.address || addr.street || v?.pickupAddressLine1 || '').trim();
+  const pin = cleanPincode(addr.pinCode || addr.pincode || addr.zip || v?.pickupPincode) || '';
+  const phone = cleanPhone(pa?.contactPhone || pa?.phone || addr.contactPhone || addr.phone || v?.phone) || '';
+  return { addr, line1, pin, phone };
+}
+
 /** Vendor pickup PIN code (pickup address first, then registered address). */
 function vendorPickupPin(v: any): string {
-  const a = v?.addresses?.pickupAddress || v?.addresses?.registeredAddress || {};
-  return cleanPincode(a.pinCode || a.pincode || a.zip || v?.pickupPincode) || '';
+  return vendorPickupDetails(v).pin;
 }
 
 /** Clear reason why no EKART pickup can be used for this vendor (embargo / no saved address). */
@@ -408,12 +418,12 @@ async function pickupProblem(v: any): Promise<string> {
 
 /** Alias of an address already saved in the EKART panel with the vendor's PIN code (null if none). */
 async function findSavedEkartAlias(v: any): Promise<string | null> {
-  const pin = vendorPickupPin(v);
+  const { pin, line1 } = vendorPickupDetails(v);
   if (!pin) return null;
   const list = await listAddresses();
   const same = list.filter((x: any) => String(x?.pincode ?? x?.pin ?? x?.pinCode ?? '') === pin && (x?.alias || x?.name));
   if (!same.length) return null;
-  const line = String(v?.addresses?.pickupAddress?.addressLine1 || '').toLowerCase().slice(0, 12);
+  const line = line1.toLowerCase().slice(0, 12);
   const best = (line && same.find((x: any) => String(x.address_line1 || '').toLowerCase().includes(line))) || same[0];
   return String(best.alias || best.name);
 }
@@ -424,10 +434,11 @@ export const registerEkartPickupAddress = onCall({ region: REGION, secrets: EKAR
   const vRef = db().collection('vendors').doc(vendorId);
   const v = (await vRef.get()).data();
   if (!v) throw new HttpsError('not-found', 'Vendor not found.');
-  const a = request.data?.address || v.addresses?.pickupAddress || v.addresses?.registeredAddress || {};
-  const phone = cleanPhone(request.data?.phone || a.phone || v.phone);
-  const pin = cleanPincode(a.pinCode || a.pincode || a.zip || v.pickupPincode);
-  const line1 = String(a.addressLine1 || a.line1 || a.address || a.street || v.pickupAddressLine1 || '').trim();
+  const pickup = vendorPickupDetails(v);
+  const a = request.data?.address || pickup.addr;
+  const phone = cleanPhone(request.data?.phone || a.contactPhone || a.phone || pickup.phone || v.phone);
+  const pin = cleanPincode(a.pinCode || a.pincode || a.zip || pickup.pin || v.pickupPincode);
+  const line1 = String(a.addressLine1 || a.line1 || a.address || a.street || pickup.line1 || '').trim();
   if (!phone || !pin || !line1) throw new HttpsError('invalid-argument', 'Vendor pickup address needs address line, 6-digit PIN code and 10-digit phone.');
   // Already saved in the EKART panel? Link it instead of adding a duplicate.
   if (!request.data?.alias && !request.data?.forceNew) {
@@ -439,7 +450,7 @@ export const registerEkartPickupAddress = onCall({ region: REGION, secrets: EKAR
     }
   }
   {
-    const sv = await checkServiceability(cleanPincode((request.data?.address || v.addresses?.pickupAddress || {}).pinCode || (request.data?.address || v.addresses?.pickupAddress || {}).pincode || v.pickupPincode) || '').catch(() => null);
+    const sv = await checkServiceability(pin).catch(() => null);
     if (sv && !sv.pickup) throw new HttpsError('failed-precondition', await pickupProblem(v));
   }
   const alias = String(request.data?.alias || `BC_${(v.storeName || vendorId).replace(/[^A-Za-z0-9]/g, '').slice(0, 20)}_${vendorId.slice(0, 6)}`);

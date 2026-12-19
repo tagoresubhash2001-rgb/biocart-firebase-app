@@ -35,6 +35,7 @@ service cloud.firestore {
       return isSignedIn() && isEmailVerified() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'vendor' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
         exists(/databases/$(database)/documents/vendors/$(vendorId)) &&
         (
           request.auth.uid == vendorId ||
@@ -169,7 +170,11 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isAdmin() || (
         isVendorOwner(incoming().vendorId) &&
-        incoming().approvalStatus == 'pending'
+        incoming().approvalStatus == 'pending' &&
+        incoming().active == false &&
+        (!('shopVisible' in incoming()) || incoming().shopVisible == false) &&
+        (!('homepageVisible' in incoming()) || incoming().homepageVisible == false) &&
+        !('commissionRateBps' in incoming())
       );
       allow update: if isAdmin() || (
         isVendorOwner(existing().vendorId) &&
@@ -189,6 +194,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Catalog submissions are private, server-written records. Vendors can
+    // read only their own; only callable functions may change review state.
+    match /vendor_catalog_submissions/{submissionId} {
+      allow get, list: if isAdmin() || (isVendorOwner(resource.data.vendorId) &&
+        resource.data.authenticatedUserId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /vendor_applications/{applicantUid} {
+      allow get: if isAdmin() || (isSignedIn() && request.auth.uid == applicantUid && (resource == null || resource.data.applicantUid == request.auth.uid));
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // 3. Product Categories
     match /categories/{categoryId} {
       allow read: if true;
@@ -199,7 +217,9 @@ service cloud.firestore {
     match /inventory/{inventoryId} {
       allow read: if true;
       allow create: if isAdmin() || (isVendorOwner(incoming().vendorId) &&
-        incoming().get('reservedQuantity', 0) == 0);
+        incoming().get('reservedQuantity', 0) == 0 &&
+        (!exists(/databases/$(database)/documents/products/$(inventoryId)) ||
+          get(/databases/$(database)/documents/products/$(inventoryId)).data.vendorId == incoming().vendorId));
       // Vendors may only change their own stock numbers; reservations are managed by the backend.
       allow update: if isAdmin() || (isVendorOwner(existing().vendorId) &&
         incoming().vendorId == existing().vendorId &&
@@ -330,7 +350,36 @@ service cloud.firestore {
     // 17. User Alerts & Notifications
     match /notifications/{notifId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow write: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'isRead', 'readAt']) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['read']) || ('read' in incoming() && incoming().read is bool)) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['isRead']) || ('isRead' in incoming() && incoming().isRead is bool)) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['readAt']) || (
+          'readAt' in incoming() && (
+            incoming().readAt is timestamp ||
+            incoming().readAt is int ||
+            (incoming().readAt is string && incoming().readAt.size() <= 64) ||
+            incoming().readAt == null
+          )
+        ))
+      );
+    }
+    match /vendor_push_tokens/{userId}/tokens/{tokenId} {
+      allow read: if isSignedIn() && request.auth.uid == userId &&
+        get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
+        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' && isEmailVerified();
+      allow create, update: if isSignedIn() && request.auth.uid == userId &&
+        get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
+        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' && isEmailVerified() &&
+        incoming().keys().hasOnly(['token', 'platform', 'updatedAt']) &&
+        incoming().token is string && incoming().token.size() > 20 && incoming().token.size() < 4096 &&
+        incoming().platform == 'android' &&
+        incoming().updatedAt is int;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isEmailVerified();
     }
 
     // 18. Global Settings Configuration
@@ -444,8 +493,8 @@ service cloud.firestore {
     // 22b. Vendor Wallets — never client-writable. Only the createOrder /
     // settlement Cloud Functions touch this, via the Admin SDK.
     match /vendor_wallets/{vendorId} {
-      allow read: if isAdmin() || isVendorOwner(vendorId);
-      allow list: if isAdmin() || (isSignedIn() && resource.data.vendorId == request.auth.uid);
+      allow get: if isAdmin() || isVendorOwner(vendorId);
+      allow list: if isAdmin() || isVendorOwner(resource.data.vendorId);
       allow write: if false;
     }
 
@@ -491,7 +540,7 @@ service cloud.firestore {
     // 28. Vendor Payouts & Settlement Batches
     match /vendor_settlements/{settlementId} {
       // Admins can read all settlement batches; vendors can read only their own settlement records
-      allow read: if isAdmin() || (isSignedIn() && resource.data.vendorId == request.auth.uid);
+      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId);
       // Settlements are never client-writable (written by backend callables / Admin SDK only)
       allow write: if false;
     }
@@ -518,6 +567,17 @@ service cloud.firestore {
     match /courier_webhook_events/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /checkout_sessions/{docId} { allow read, write: if false; }
     match /rate_limits/{docId} { allow read, write: if false; }
+
+    // 32. Vendor Mobile App Releases & Update Manifests
+    // Unauthenticated mobile update checks & vendors can read active manifests (or safely
+    // observe missing docs via resource == null) without leaking inactive/draft releases;
+    // Admins can inspect all releases. Writes occur exclusively via Admin-only Cloud Functions
+    // (publishVendorAppRelease and toggleVendorAppRelease).
+    match /app_releases/{releaseId} {
+      allow get: if isAdmin() || resource == null || resource.data.active == true;
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create, update, delete: if false;
+    }
   }
 }
 

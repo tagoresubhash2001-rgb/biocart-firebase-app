@@ -54,6 +54,15 @@ export function useVendor(): UseVendorResult {
     }
 
     const currentRole = userProfile?.role;
+    if (!firebaseUser.emailVerified && currentRole === 'vendor') {
+      setVendorId(null);
+      setVendorData(null);
+      setError('permission_denied');
+      setErrorMessage('Please verify your email address before accessing your Vendor Console.');
+      setLoading(false);
+      return;
+    }
+
     // Strictly restrict vendor console resolution to authorized roles
     if (!currentRole || !['vendor', 'admin', 'super_admin'].includes(currentRole)) {
       setVendorId(null);
@@ -183,7 +192,7 @@ export function useVendor(): UseVendorResult {
     } finally {
       setLoading(false);
     }
-  }, [firebaseUser?.uid, firebaseUser?.email, userProfile?.role, userProfile?.email, isAuthenticating]);
+  }, [firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified, userProfile?.role, userProfile?.email, userProfile?.vendorId, isAuthenticating]);
 
   useEffect(() => {
     resolveIdentity();

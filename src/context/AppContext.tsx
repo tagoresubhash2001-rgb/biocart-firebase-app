@@ -97,6 +97,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentTab, setCurrentTabState] = useState<string>('home');
   const [subView, setSubViewState] = useState<string | null>(null);
+  const currentTabRef = React.useRef<string>('home');
+  const activeBlogSlugRef = React.useRef<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [cart, setCart] = useState<Product[]>(() => {
     try {
@@ -223,18 +225,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (knownSubViews.includes(pathname)) {
         setSubViewState(pathname);
+        activeBlogSlugRef.current = null;
         setActiveBlogSlug(null);
       } else if (pathname === 'blogs' || pathname === 'blog') {
         setSubViewState(null);
+        currentTabRef.current = 'blogs';
         setCurrentTabState('blogs');
         if (pathSegments.length > 1 && pathSegments[1]) {
+          activeBlogSlugRef.current = pathSegments[1];
           setActiveBlogSlug(pathSegments[1]);
         } else {
+          activeBlogSlugRef.current = null;
           setActiveBlogSlug(null);
         }
       } else {
         setSubViewState(null);
+        activeBlogSlugRef.current = null;
         setActiveBlogSlug(null);
+        currentTabRef.current = pathname;
         setCurrentTabState(pathname);
 
         // If navigating to product-details with a product query param, hydrate activeProductDetails
@@ -274,16 +282,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const setTab = (tab: string, meta?: { blogSlug?: string }) => {
+    currentTabRef.current = tab;
     setCurrentTabState(tab);
     setSubViewState(null);
     let targetPath = tab === 'home' ? '/' : `/${tab}`;
     if (tab === 'blogs' && meta?.blogSlug) {
+      activeBlogSlugRef.current = meta.blogSlug;
       setActiveBlogSlug(meta.blogSlug);
       targetPath = `/blogs/${meta.blogSlug}`;
     } else if (tab === 'blogs') {
+      activeBlogSlugRef.current = null;
       setActiveBlogSlug(null);
       targetPath = '/blogs';
     } else {
+      activeBlogSlugRef.current = null;
       setActiveBlogSlug(null);
     }
     if (window.location.pathname !== targetPath) {
@@ -294,6 +306,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setSubView = (view: string | null) => {
     setSubViewState(view);
+    activeBlogSlugRef.current = null;
     setActiveBlogSlug(null);
     if (view) {
       const targetPath = `/${view}`;
@@ -301,7 +314,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.history.pushState(null, '', targetPath);
       }
     } else {
-      const targetPath = currentTab === 'home' ? '/' : (currentTab === 'blogs' && activeBlogSlug ? `/blogs/${activeBlogSlug}` : `/${currentTab}`);
+      const latestTab = currentTabRef.current;
+      const latestSlug = activeBlogSlugRef.current;
+      const targetPath = latestTab === 'home' ? '/' : (latestTab === 'blogs' && latestSlug ? `/blogs/${latestSlug}` : `/${latestTab}`);
       if (window.location.pathname !== targetPath) {
         window.history.pushState(null, '', targetPath);
       }
@@ -413,8 +428,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     try {
       await firebaseLogout();
+      currentTabRef.current = 'home';
+      activeBlogSlugRef.current = null;
       setSubViewState(null);
       setCurrentTabState('home');
+      if (window.location.pathname !== '/' || window.location.hash) {
+        window.history.pushState(null, '', '/');
+      }
     } catch (err: any) {
       console.error('Firebase Logout failed:', err);
     }

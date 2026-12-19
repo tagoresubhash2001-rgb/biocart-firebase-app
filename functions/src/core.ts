@@ -23,11 +23,11 @@ export { FieldValue };
 
 export const REGION = 'asia-southeast1';
 
-// Cap every function at 5 instances. Gen-2 defaults to 100 instances x 1 vCPU per
-// function, and with ~40 functions that exceeds the Cloud Run regional CPU quota
-// ("Quota exceeded for total allowable CPU per project per region"). 5 instances
-// x 80 concurrent requests each is far above BioCart's traffic and also caps cost.
-setGlobalOptions({ region: REGION, maxInstances: 5 });
+// Cap every function at 3 instances. Gen-2 defaults to 100 instances x 1 vCPU per
+// function; with 54 deployed functions, maxInstances: 3 stays within the regional
+// Cloud Run CPU quota ("Quota exceeded for total allowable CPU per project per region")
+// while 3 x 80 concurrent requests each still exceeds BioCart's traffic needs.
+setGlobalOptions({ region: REGION, maxInstances: 3 });
 
 // ---------------------------------------------------------------------------
 // Secrets (Google Secret Manager). Values are only available inside handlers

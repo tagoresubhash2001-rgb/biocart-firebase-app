@@ -1,0 +1,584 @@
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { createHash, randomUUID } from 'node:crypto';
+import { getStorage } from 'firebase-admin/storage';
+import { db, REGION, getCaller, requireAdmin, callerOwnsVendor, audit } from './core';
+import { applyStockOnHand } from './policyAdmin';
+
+type CatalogProduct = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  categoryId?: string;
+  originalPrice: number;
+  mrp: number;
+  price: number;
+  image: string;
+  images?: string[];
+  weight?: number;
+  unit?: string;
+  stockQuantity?: number;
+  variants?: string[];
+};
+
+const clean = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+function isVendorAsset(path: string, vendorId: string, batchId: string, submissionId: string): boolean {
+  return (
+    typeof path === 'string' &&
+    path.startsWith(`vendor_catalog_submissions/${vendorId}/${batchId}/${submissionId}/`) &&
+    !path.includes('..')
+  );
+}
+
+function toGrams(weight?: number, unit?: string): number | undefined {
+  if (!weight || !Number.isFinite(weight) || weight <= 0) return undefined;
+  const u = (unit || '').trim().toLowerCase();
+  if (u === 'kg' || u === 'kgs' || u === 'kilogram' || u === 'kilograms') return Math.round(weight * 1000);
+  if (u === 'g' || u === 'gm' || u === 'gms' || u === 'gram' || u === 'grams') return Math.round(weight);
+  return undefined;
+}
+
+async function publishAsset(
+  sourcePath: string,
+  productId: string,
+  submissionId: string,
+  index: number
+): Promise<string> {
+  const bucket = getStorage().bucket();
+  const source = bucket.file(sourcePath);
+  const [metadata] = await source.getMetadata();
+  const [buffer] = await source.download();
+  const publicPath = `products/vendor/${productId}/${submissionId}_${index}`;
+  const token = createHash('sha256').update(`biocart-published-${submissionId}-${index}`).digest('hex');
+  await bucket.file(publicPath).save(buffer, {
+    resumable: false,
+    metadata: {
+      contentType: metadata.contentType || 'image/jpeg',
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
+  });
+  return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(publicPath)}?alt=media&token=${token}`;
+}
+
+export const uploadVendorCatalogAsset = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
+  const vendorId = clean(request.data?.vendorId, 128);
+  const caller = await getCaller(request.auth);
+  const isAdmin =
+    ['admin', 'super_admin'].includes(String(caller.role)) &&
+    caller.status === 'active' &&
+    request.auth?.token?.email_verified === true;
+  if (!isAdmin) await vendorContext(request.auth, vendorId);
+  if (
+    !/^[a-zA-Z0-9_-]{12,80}$/.test(clean(request.data?.batchId, 80)) ||
+    !/^[a-zA-Z0-9_-]{12,80}$/.test(clean(request.data?.submissionId, 80))
+  ) {
+    throw new HttpsError('invalid-argument', 'Invalid batch or product submission ID.');
+  }
+  const dataUrl = request.data?.dataUrl;
+  if (typeof dataUrl !== 'string' || dataUrl.length > 9_000_000) {
+    throw new HttpsError('invalid-argument', 'Image must be 6 MB or smaller.');
+  }
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) throw new HttpsError('invalid-argument', 'Upload a JPEG, PNG, or WebP image.');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > 6 * 1024 * 1024) {
+    throw new HttpsError('invalid-argument', 'Image must be 6 MB or smaller.');
+  }
+  const validSignature =
+    match[1] === 'image/jpeg'
+      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : match[1] === 'image/png'
+      ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
+  if (!validSignature) {
+    throw new HttpsError('invalid-argument', 'The file contents do not match the selected image type.');
+  }
+  const safeName = clean(request.data?.filename, 120).replace(/[^a-zA-Z0-9._-]/g, '_') || 'image';
+  const path = `vendor_catalog_submissions/${vendorId}/${request.data.batchId}/${request.data.submissionId}/${randomUUID()}_${safeName}`;
+  await getStorage()
+    .bucket()
+    .file(path)
+    .save(bytes, { resumable: false, metadata: { contentType: match[1], cacheControl: 'private, no-store' } });
+  return { success: true, path };
+});
+
+/** Authorized download/preview helper for private vendor catalog submission images. */
+export const getVendorCatalogAsset = onCall({ region: REGION, timeoutSeconds: 60 }, async (request) => {
+  const path = clean(request.data?.path, 2048);
+  if (!path || path.includes('..') || !path.startsWith('vendor_catalog_submissions/')) {
+    throw new HttpsError('invalid-argument', 'Invalid private catalog asset path.');
+  }
+  const segments = path.split('/');
+  const vendorId = segments[1] || '';
+  if (!vendorId) throw new HttpsError('invalid-argument', 'Missing vendor scope in path.');
+  const caller = await getCaller(request.auth);
+  const isAdmin =
+    ['admin', 'super_admin'].includes(String(caller.role)) &&
+    caller.status === 'active' &&
+    request.auth?.token?.email_verified === true;
+  if (!isAdmin) await vendorContext(request.auth, vendorId);
+
+  const file = getStorage().bucket().file(path);
+  const [exists] = await file.exists();
+  if (!exists) throw new HttpsError('not-found', 'Catalog asset not found.');
+  const [metadata] = await file.getMetadata();
+  const [buffer] = await file.download();
+  const contentType = metadata.contentType || 'image/jpeg';
+  return {
+    success: true,
+    contentType,
+    dataUrl: `data:${contentType};base64,${buffer.toString('base64')}`,
+  };
+});
+
+function validateProduct(raw: any, requireComplete = true): CatalogProduct {
+  const p = raw || {};
+  const name = clean(p.name, 200);
+  const description = clean(p.description, 5000);
+  const category = clean(p.category, 120);
+  const image = clean(p.image, 2048);
+  const originalPrice = p.originalPrice === '' || p.originalPrice === undefined ? 0 : Number(p.originalPrice);
+  const mrp = p.mrp === '' || p.mrp === undefined ? 0 : Number(p.mrp);
+  const price = p.price === '' || p.price === undefined ? 0 : Number(p.price);
+  if (!/^[a-zA-Z0-9_-]{12,80}$/.test(String(p.id || ''))) {
+    throw new HttpsError('invalid-argument', 'Invalid product submission ID.');
+  }
+  if (requireComplete && (!name || !description || !category || !image)) {
+    throw new HttpsError('invalid-argument', 'Image, name, description and category are required.');
+  }
+  if (requireComplete && ![originalPrice, mrp, price].every((n) => Number.isFinite(n) && n > 0 && n <= 10_000_000)) {
+    throw new HttpsError('invalid-argument', 'All three prices must be greater than zero.');
+  }
+  if (
+    !requireComplete &&
+    [p.originalPrice, p.mrp, p.price].some(
+      (v) => v !== '' && v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 10_000_000)
+    )
+  ) {
+    throw new HttpsError('invalid-argument', 'Prices must be valid non-negative amounts.');
+  }
+  if (requireComplete && price > mrp) {
+    throw new HttpsError('invalid-argument', 'BioCart Selling Price cannot exceed MRP.');
+  }
+  const images = Array.isArray(p.images)
+    ? p.images
+        .slice(0, 6)
+        .map((x: unknown) => clean(x, 2048))
+        .filter(Boolean)
+    : [];
+  const stockQuantity =
+    p.stockQuantity === '' || p.stockQuantity === undefined
+      ? 0
+      : Number.isInteger(Number(p.stockQuantity)) && Number(p.stockQuantity) >= 0
+      ? Number(p.stockQuantity)
+      : -1;
+  if (stockQuantity < 0) {
+    throw new HttpsError('invalid-argument', 'Stock Quantity must be a non-negative whole number.');
+  }
+  return {
+    id: p.id,
+    name,
+    description,
+    category,
+    categoryId: clean(p.categoryId, 128),
+    originalPrice,
+    mrp,
+    price,
+    image,
+    images,
+    weight: Number.isFinite(Number(p.weight)) && Number(p.weight) > 0 ? Number(p.weight) : undefined,
+    unit: clean(p.unit, 32),
+    stockQuantity,
+    variants: Array.isArray(p.variants)
+      ? p.variants
+          .slice(0, 20)
+          .map((x: unknown) => clean(x, 100))
+          .filter(Boolean)
+      : [],
+  };
+}
+
+async function vendorContext(auth: any, vendorId: string) {
+  if (auth?.token?.email_verified !== true) {
+    throw new HttpsError('permission-denied', 'Verify your email before uploading product catalogs.');
+  }
+  const caller = await getCaller(auth);
+  if (!(await callerOwnsVendor(caller, vendorId))) {
+    throw new HttpsError('permission-denied', 'An active verified vendor account is required.');
+  }
+  return caller;
+}
+
+/** Save drafts or submit a batch. The server derives identity; submitted products remain private. */
+export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
+  const vendorId = clean(request.data?.vendorId, 128);
+  const products = request.data?.products;
+  const caller = await vendorContext(request.auth, vendorId);
+  if (!Array.isArray(products) || products.length < 1 || products.length > 100) {
+    throw new HttpsError('invalid-argument', 'A batch must contain 1–100 products.');
+  }
+  const batchId = clean(request.data?.batchId, 80) || db().collection('vendor_catalog_batches').doc().id;
+  if (!/^[a-zA-Z0-9_-]{12,80}$/.test(batchId)) {
+    throw new HttpsError('invalid-argument', 'Invalid batch ID.');
+  }
+  const status = request.data?.submit === true ? 'PENDING_REVIEW' : 'DRAFT';
+  const normalized = products.map((p: any) => validateProduct(p, status !== 'DRAFT'));
+  if (new Set(normalized.map((p) => p.id)).size !== normalized.length) {
+    throw new HttpsError('invalid-argument', 'Duplicate product submission IDs are not allowed.');
+  }
+  const now = new Date().toISOString();
+  const vendorDoc = await db().collection('vendors').doc(vendorId).get();
+  const vendorName = vendorDoc.data()?.storeName || vendorDoc.data()?.businessName || '';
+  const refs = normalized.map((p) => db().collection('vendor_catalog_submissions').doc(p.id));
+  const existing = await db().getAll(...refs);
+  existing.forEach((snap) => {
+    if (!snap.exists) return;
+    const prior = snap.data()!;
+    if (prior.vendorId !== vendorId || prior.authenticatedUserId !== caller.uid) {
+      throw new HttpsError('permission-denied', 'A submission ID belongs to another vendor.');
+    }
+    if (!['DRAFT', 'REVISION_REQUIRED'].includes(String(prior.status))) {
+      throw new HttpsError('failed-precondition', 'This product is already in review or has been finalized.');
+    }
+  });
+  for (let i = 0; i < normalized.length; i += 400) {
+    const batch = db().batch();
+    normalized.slice(i, i + 400).forEach((p, localIndex) => {
+      const ref = db().collection('vendor_catalog_submissions').doc(p.id);
+      const prior = existing[i + localIndex]?.data();
+      if (p.image && !isVendorAsset(p.image, vendorId, batchId, p.id)) {
+        throw new HttpsError(
+          'invalid-argument',
+          'Product images must be uploaded to this product’s BioCart submission folder.'
+        );
+      }
+      if ((p.images || []).some((path) => !isVendorAsset(path, vendorId, batchId, p.id))) {
+        throw new HttpsError(
+          'invalid-argument',
+          'Additional images must be uploaded to this product’s BioCart submission folder.'
+        );
+      }
+      batch.set(
+        ref,
+        {
+          ...p,
+          batchId,
+          vendorId,
+          vendorName,
+          authenticatedUserId: caller.uid,
+          status,
+          submittedAt: status === 'PENDING_REVIEW' ? now : null,
+          updatedAt: now,
+          adminFeedback: null,
+          editedProduct: null,
+          canonicalProductId: null,
+          revisionHistory:
+            prior?.status === 'REVISION_REQUIRED'
+              ? [
+                  ...(prior.revisionHistory || []).slice(-9),
+                  {
+                    submittedAt: prior.submittedAt || null,
+                    updatedAt: prior.updatedAt,
+                    name: prior.name,
+                    description: prior.description,
+                    category: prior.category,
+                    originalPrice: prior.originalPrice,
+                    mrp: prior.mrp,
+                    price: prior.price,
+                    image: prior.image,
+                    editedProduct: prior.editedProduct || null,
+                  },
+                ]
+              : prior?.revisionHistory || [],
+        },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+  }
+  if (status === 'PENDING_REVIEW') {
+    const admins = await db().collection('users').where('role', 'in', ['admin', 'super_admin']).get();
+    const batch = db().batch();
+    admins.docs
+      .filter((d) => d.data().status === 'active')
+      .slice(0, 400)
+      .forEach((a) =>
+        batch.set(db().collection('notifications').doc(`${batchId}_catalog_${a.id}`), {
+          userId: a.id,
+          type: 'catalog_submission',
+          title: 'Vendor catalog submitted',
+          message: `${normalized.length} product(s) from ${vendorName || vendorId} are ready for review.`,
+          batchId,
+          createdAt: now,
+          read: false,
+        })
+      );
+    if (!admins.empty) await batch.commit();
+    await audit(caller.uid, 'vendor_catalog_submitted', 'catalog_batch', batchId, {
+      vendorId,
+      count: normalized.length,
+    });
+  }
+  return { success: true, batchId, count: normalized.length, status };
+});
+
+/** Admin actions apply to one product record at a time. Approval never publishes. */
+export const reviewVendorCatalogProduct = onCall({ region: REGION }, async (request) => {
+  const admin = await requireAdmin(request.auth);
+  const id = clean(request.data?.submissionId, 80);
+  const action = clean(request.data?.action, 32);
+  const ref = db().collection('vendor_catalog_submissions').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Submission not found.');
+  const current = snap.data()!;
+  if (current.status === 'DRAFT') {
+    throw new HttpsError('failed-precondition', 'Unsubmitted drafts cannot be reviewed.');
+  }
+  if (action === 'publish') {
+    if (current.canonicalProductId) {
+      return { success: true, productId: current.canonicalProductId, alreadyPublished: true };
+    }
+    if (current.status !== 'APPROVED') {
+      throw new HttpsError('failed-precondition', 'Approve this submission before publishing.');
+    }
+    const p = current.editedProduct || current;
+    const productId = `vendor_${id}`;
+    const assetPaths = [p.editedImage || p.image, ...(p.images || [])].filter(Boolean);
+    if (assetPaths.some((path: string) => !isVendorAsset(path, current.vendorId, current.batchId, id))) {
+      throw new HttpsError(
+        'failed-precondition',
+        'The approved submission contains an image outside its private vendor asset folder.'
+      );
+    }
+    const publicImages = await Promise.all(
+      assetPaths.map((path: string, i: number) => publishAsset(path, productId, id, i))
+    );
+    const now = new Date().toISOString();
+    const productRef = db().collection('products').doc(productId);
+    await db().runTransaction(async (t) => {
+      const [fresh, existing] = await Promise.all([t.get(ref), t.get(productRef)]);
+      if (fresh.data()?.status !== 'APPROVED') {
+        throw new HttpsError('failed-precondition', 'Submission is no longer approved.');
+      }
+      if (fresh.data()?.canonicalProductId) return;
+      if (existing.exists) {
+        throw new HttpsError('already-exists', 'A canonical product already uses this publication ID.');
+      }
+      const data = fresh.data()!;
+      const item = data.editedProduct || data;
+      const weightLabel = item.weight ? `${item.weight} ${item.unit || ''}`.trim() : '';
+      const rawVariants = Array.isArray(item.variants) ? item.variants : [];
+      const weightVariants = Array.from(new Set([...(weightLabel ? [weightLabel] : []), ...rawVariants]));
+      const unitWeightGrams = toGrams(Number(item.weight), item.unit);
+      const stockQty = Number(item.stockQuantity) || 0;
+      const product = {
+        id: productId,
+        name: item.name,
+        description: item.description,
+        shortDescription: String(item.description || '').slice(0, 180),
+        category: item.category,
+        categoryId: item.categoryId || '',
+        vendorId: data.vendorId,
+        vendorName: data.vendorName || '',
+        originalPrice: item.originalPrice,
+        mrp: item.mrp,
+        price: item.price,
+        sku: `VC-${id.slice(0, 12)}`,
+        rating: 0,
+        reviewsCount: 0,
+        image: publicImages[0],
+        images: publicImages,
+        features: [],
+        benefits: [],
+        usageInstructions: [],
+        weightVariants,
+        selectedVariant: weightVariants[0] || undefined,
+        ...(unitWeightGrams ? { unitWeightGrams } : {}),
+        stockStatus: stockQty > 0 ? (stockQty <= 10 ? 'Low Stock' : 'In Stock') : 'Out of Stock',
+        inStock: stockQty > 0,
+        stockQuantity: stockQty,
+        active: true,
+        shopVisible: true,
+        homepageVisible: true,
+        approvalStatus: 'approved',
+        source: 'vendor_created',
+        submissionId: id,
+        submissionBatchId: data.batchId,
+        createdAt: now,
+        updatedAt: now,
+        approvedBy: admin.uid,
+        approvedAt: now,
+      };
+      t.create(productRef, product);
+      t.update(ref, {
+        status: 'PUBLISHED',
+        canonicalProductId: productId,
+        publishedAt: now,
+        publishedBy: admin.uid,
+        updatedAt: now,
+      });
+    });
+    await applyStockOnHand(productId, Number(p.stockQuantity) || 0);
+    await db()
+      .collection('notifications')
+      .doc(`vendor_catalog_${id}_PUBLISHED`)
+      .set(
+        {
+          userId: current.authenticatedUserId,
+          vendorId: current.vendorId,
+          type: 'catalog_published',
+          title: 'Catalog product published',
+          message: `Your product “${p.name || current.name}” is now live in the BioCart catalog.`,
+          submissionId: id,
+          productId,
+          createdAt: now,
+          read: false,
+        },
+        { merge: true }
+      );
+    await audit(admin.uid, 'vendor_catalog_published', 'product', productId, {
+      submissionId: id,
+      vendorId: current.vendorId,
+    });
+    return { success: true, productId };
+  }
+
+  const allowed = ['UNDER_REVIEW', 'REVISION_REQUIRED', 'APPROVED', 'REJECTED'];
+  if (!allowed.includes(action)) throw new HttpsError('invalid-argument', 'Unsupported review action.');
+  const feedback = clean(request.data?.feedback, 2000);
+  if (['REVISION_REQUIRED', 'REJECTED'].includes(action) && !feedback) {
+    throw new HttpsError('invalid-argument', 'Provide feedback for revisions or rejections.');
+  }
+  let editedProduct: any = current.editedProduct || null;
+  if (request.data?.editedProduct) {
+    editedProduct = {
+      ...validateProduct({ ...current, ...request.data.editedProduct, id }),
+      editedImage: clean(request.data.editedProduct.editedImage, 2048) || undefined,
+    };
+    if (editedProduct.editedImage && !isVendorAsset(editedProduct.editedImage, current.vendorId, current.batchId, id)) {
+      throw new HttpsError(
+        'invalid-argument',
+        'Edited images must be stored in the submission’s separate BioCart asset folder.'
+      );
+    }
+    if (editedProduct.image && !isVendorAsset(editedProduct.image, current.vendorId, current.batchId, id)) {
+      throw new HttpsError(
+        'invalid-argument',
+        'Product images must remain in the submission’s original asset folder.'
+      );
+    }
+  }
+  const now = new Date().toISOString();
+  await ref.update({
+    status: action,
+    adminFeedback: feedback || null,
+    editedProduct,
+    reviewedAt: now,
+    reviewedBy: admin.uid,
+    updatedAt: now,
+  });
+  await db()
+    .collection('notifications')
+    .doc(`vendor_catalog_${id}_${action}`)
+    .set(
+      {
+        userId: current.authenticatedUserId,
+        vendorId: current.vendorId,
+        type: `catalog_${action.toLowerCase()}`,
+        title: `Catalog ${action.toLowerCase().replaceAll('_', ' ')}`,
+        message: feedback || `Your product “${current.name}” has been ${action.toLowerCase().replaceAll('_', ' ')}.`,
+        submissionId: id,
+        createdAt: now,
+        read: false,
+      },
+      { merge: true }
+    );
+  await audit(admin.uid, `vendor_catalog_${action.toLowerCase()}`, 'product', id, {
+    vendorId: current.vendorId,
+    feedback,
+    previousStatus: current.status,
+    editedProduct,
+  });
+  return { success: true, status: action };
+});
+
+export const submitVendorApplication = onCall({ region: REGION }, async (request) => {
+  const caller = await getCaller(request.auth);
+  if (caller.status === 'suspended') {
+    throw new HttpsError('permission-denied', 'This account cannot submit a vendor application.');
+  }
+  if (caller.role === 'vendor' && caller.status === 'active') {
+    throw new HttpsError('failed-precondition', 'This account is already an active vendor.');
+  }
+  if (request.auth?.token?.email_verified !== true) {
+    throw new HttpsError('permission-denied', 'Verify your email before applying to become a vendor.');
+  }
+  const d = request.data || {};
+  const storeName = clean(d.storeName, 120);
+  const ownerName = clean(d.ownerName, 120);
+  const phone = clean(d.phone, 32);
+  const category = clean(d.category, 120);
+  const message = clean(d.message, 2000);
+  if (!storeName || !ownerName || !phone || !category) {
+    throw new HttpsError('invalid-argument', 'Business name, contact name, phone and product category are required.');
+  }
+  const ref = db().collection('vendor_applications').doc(caller.uid);
+  const old = await ref.get();
+  if (old.exists && !['REVISION_REQUIRED', 'REJECTED'].includes(String(old.data()?.status))) {
+    throw new HttpsError('already-exists', 'Your vendor application is already on file.');
+  }
+  const now = new Date().toISOString();
+  await ref.set(
+    {
+      applicantUid: caller.uid,
+      email: caller.email || caller.data?.email || '',
+      storeName,
+      ownerName,
+      phone,
+      category,
+      message,
+      status: 'RECEIVED',
+      adminFeedback: null,
+      updatedAt: now,
+      createdAt: old.data()?.createdAt || now,
+    },
+    { merge: true }
+  );
+  await audit(caller.uid, 'vendor_application_submitted', 'vendor', caller.uid, { storeName, category });
+  return { success: true };
+});
+
+export const reviewVendorApplication = onCall({ region: REGION }, async (request) => {
+  const admin = await requireAdmin(request.auth);
+  const applicantUid = clean(request.data?.applicantUid, 128);
+  const action = clean(request.data?.action, 40);
+  const feedback = clean(request.data?.feedback, 2000);
+  const valid = ['UNDER_REVIEW', 'REVISION_REQUIRED', 'APPROVED_FOR_ONBOARDING', 'REJECTED'];
+  if (!valid.includes(action)) throw new HttpsError('invalid-argument', 'Unsupported application status.');
+  if (['REVISION_REQUIRED', 'REJECTED'].includes(action) && !feedback) {
+    throw new HttpsError('invalid-argument', 'Feedback is required for this decision.');
+  }
+  const ref = db().collection('vendor_applications').doc(applicantUid);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Vendor application not found.');
+  const now = new Date().toISOString();
+  await ref.update({
+    status: action,
+    adminFeedback: feedback || null,
+    reviewedBy: admin.uid,
+    reviewedAt: now,
+    updatedAt: now,
+  });
+  await db().collection('notifications').add({
+    userId: applicantUid,
+    type: 'vendor_application_update',
+    title: 'Vendor application updated',
+    message: feedback || `Your application status is ${action.toLowerCase().replaceAll('_', ' ')}.`,
+    createdAt: now,
+    read: false,
+  });
+  await audit(admin.uid, 'vendor_application_reviewed', 'vendor', applicantUid, { status: action });
+  return { success: true, status: action };
+});

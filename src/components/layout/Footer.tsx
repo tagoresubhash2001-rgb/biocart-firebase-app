@@ -381,11 +381,23 @@ export const Footer: React.FC = () => {
                 <div className="flex flex-col gap-2">
                   <button
                     onClick={() => {
-                      setSubView('vendor');
+                      setTab('vendor-onboarding');
+                      setSubView(null);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#004643] dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer group"
                     id="footer-vendor-portal-link"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#004643] group-hover:scale-125 transition-transform" />
+                    <span>Vendor Onboarding</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSubView('vendor');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#004643] dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer group"
+                    id="footer-vendor-console-link"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-[#004643] group-hover:scale-125 transition-transform" />
                     <span>Vendor Login</span>

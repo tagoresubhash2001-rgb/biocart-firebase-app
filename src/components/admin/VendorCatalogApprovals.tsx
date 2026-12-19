@@ -1,0 +1,845 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { getBlob, ref } from 'firebase/storage';
+import { Check, Download, Eye, LoaderCircle, Upload, UserPlus, X } from 'lucide-react';
+import { db, functions, storage } from '../../config/firebase';
+import { SecureStorageImage } from '../ui/SecureStorageImage';
+import { AdminService } from '../../services/AdminService';
+import { MASTER_CATEGORIES } from '../../data/categoryCatalog';
+import { CategoryItem } from '../../types';
+
+const statuses = ['PENDING_REVIEW', 'UNDER_REVIEW', 'REVISION_REQUIRED', 'APPROVED', 'REJECTED', 'PUBLISHED'];
+const readImage = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read image.'));
+    reader.readAsDataURL(file);
+  });
+
+const badge: Record<string, string> = {
+  PENDING_REVIEW: 'bg-amber-100 text-amber-800 border border-amber-200',
+  UNDER_REVIEW: 'bg-blue-100 text-blue-800 border border-blue-200',
+  REVISION_REQUIRED: 'bg-orange-100 text-orange-800 border border-orange-200',
+  APPROVED: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+  REJECTED: 'bg-rose-100 text-rose-800 border border-rose-200',
+  PUBLISHED: 'bg-violet-100 text-violet-800 border border-violet-200',
+  APPROVED_FOR_ONBOARDING: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+  ONBOARDED: 'bg-violet-100 text-violet-800 border border-violet-200',
+  RECEIVED: 'bg-amber-100 text-amber-800 border border-amber-200',
+};
+
+export const VendorCatalogApprovals: React.FC = () => {
+  const [rows, setRows] = useState<any[]>([]);
+  const [applications, setApplications] = useState<any[]>([]);
+  const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(MASTER_CATEGORIES);
+  const [selected, setSelected] = useState<any>(null);
+  const [edit, setEdit] = useState<any>(null);
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [section, setSection] = useState<'products' | 'applications'>('products');
+  const [status, setStatus] = useState('ALL');
+  const [vendor, setVendor] = useState('');
+  const [category, setCategory] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const a = onSnapshot(
+      query(collection(db, 'vendor_catalog_submissions'), orderBy('updatedAt', 'desc')),
+      (s) =>
+        setRows(
+          s.docs
+            .map((d) => ({ id: d.id, ...d.data() } as any))
+            .filter((row) => row.status && row.status !== 'DRAFT')
+        ),
+      () => setNotice('Could not load product submissions.')
+    );
+    const b = onSnapshot(
+      query(collection(db, 'vendor_applications'), orderBy('createdAt', 'desc')),
+      (s) => setApplications(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => setNotice('Could not load vendor applications.')
+    );
+    const c = AdminService.subscribeToCategories((list) => {
+      if (list.length > 0) setCategoriesList(list);
+    });
+    return () => {
+      a();
+      b();
+      c();
+    };
+  }, []);
+
+  const activeCategories = useMemo(
+    () => (categoriesList.length > 0 ? categoriesList : MASTER_CATEGORIES).filter((c) => c.active !== false),
+    [categoriesList]
+  );
+
+  const categories = useMemo(
+    () => [...new Set(rows.map((x) => x.category).filter(Boolean))].sort(),
+    [rows]
+  );
+  const vendors = useMemo(
+    () =>
+      Array.from(
+        new Map(
+          rows
+            .filter((x) => x.vendorId)
+            .map((x) => [x.vendorId, { id: x.vendorId, name: x.vendorName || x.vendorId }])
+        ).values()
+      ).sort((a, b) => a.name.localeCompare(b.name)),
+    [rows]
+  );
+
+  const statusCounts = useMemo(
+    () =>
+      rows.reduce((acc: Record<string, number>, row) => {
+        acc[row.status] = (acc[row.status] || 0) + 1;
+        return acc;
+      }, {}),
+    [rows]
+  );
+
+  const filtered = rows.filter(
+    (x) =>
+      (status === 'ALL' || x.status === status) &&
+      (!vendor || x.vendorId === vendor) &&
+      (!category || x.category === category) &&
+      (!from || String(x.submittedAt || '').slice(0, 10) >= from) &&
+      (!to || String(x.submittedAt || '').slice(0, 10) <= to)
+  );
+
+  const act = async (action: string) => {
+    if (!selected) return;
+    if (['REVISION_REQUIRED', 'REJECTED'].includes(action) && !feedback.trim()) {
+      setNotice('Add feedback before requesting changes or rejecting a product.');
+      return;
+    }
+    if (action !== 'publish' && edit) {
+      if (!Number.isFinite(Number(edit.price)) || Number(edit.price) <= 0 || !Number.isFinite(Number(edit.mrp)) || Number(edit.mrp) <= 0 || !Number.isFinite(Number(edit.originalPrice)) || Number(edit.originalPrice) <= 0) {
+        setNotice('Original Price, MRP, and BioCart Selling Price must be positive numbers.');
+        return;
+      }
+      if (Number(edit.price) > Number(edit.mrp)) {
+        setNotice('BioCart Selling Price cannot exceed MRP.');
+        return;
+      }
+    }
+    setBusy(true);
+    setNotice('');
+    try {
+      const payloadEdit = edit
+        ? {
+            ...edit,
+            variants:
+              typeof edit.variantsText === 'string'
+                ? edit.variantsText
+                    .split(',')
+                    .map((v: string) => v.trim())
+                    .filter(Boolean)
+                : edit.variants || [],
+          }
+        : undefined;
+      await httpsCallable(functions, 'reviewVendorCatalogProduct')({
+        submissionId: selected.id,
+        action,
+        feedback: feedback.trim(),
+        editedProduct: payloadEdit,
+      });
+      setNotice(
+        action === 'publish'
+          ? 'Product published to the existing BioCart catalog.'
+          : `Product marked ${action.toLowerCase().replaceAll('_', ' ')}.`
+      );
+      setSelected(null);
+      setEdit(null);
+      setFeedback('');
+    } catch (e: any) {
+      setNotice(e?.message || 'The review action could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replaceImage = async (file?: File) => {
+    if (!file || !selected) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024) {
+      setNotice('Choose a JPEG, PNG or WebP image no larger than 6 MB.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const dataUrl = await readImage(file);
+      const result: any = await httpsCallable(functions, 'uploadVendorCatalogAsset')({
+        vendorId: selected.vendorId,
+        batchId: selected.batchId,
+        submissionId: selected.id,
+        filename: `admin-edited-${file.name}`,
+        dataUrl,
+      });
+      setEdit((v: any) => ({ ...v, editedImage: result.data.path }));
+      setNotice('Professionally edited replacement image uploaded separately.');
+    } catch (e: any) {
+      setNotice(e?.message || 'Image upload failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const open = (row: any) => {
+    const edited = row.editedProduct || {};
+    const variantsList = Array.isArray(edited.variants)
+      ? edited.variants
+      : Array.isArray(row.variants)
+      ? row.variants
+      : [];
+    setSelected(row);
+    setEdit({
+      name: edited.name ?? row.name ?? '',
+      description: edited.description ?? row.description ?? '',
+      category: edited.category ?? row.category ?? '',
+      categoryId: edited.categoryId ?? row.categoryId ?? '',
+      originalPrice: edited.originalPrice ?? row.originalPrice ?? 0,
+      mrp: edited.mrp ?? row.mrp ?? 0,
+      price: edited.price ?? row.price ?? 0,
+      image: row.image,
+      images: Array.isArray(edited.images) ? edited.images : row.images || [],
+      editedImage: edited.editedImage || '',
+      stockQuantity: edited.stockQuantity ?? row.stockQuantity ?? 0,
+      weight: edited.weight ?? row.weight ?? '',
+      unit: edited.unit ?? row.unit ?? '',
+      variants: variantsList,
+      variantsText: variantsList.join(', '),
+    });
+    setFeedback(row.adminFeedback || '');
+  };
+
+  const downloadAsset = async (storagePath: string, filenamePrefix: string) => {
+    if (!storagePath) return;
+    try {
+      let blob: Blob;
+      try {
+        blob = await getBlob(ref(storage, storagePath));
+      } catch {
+        const res: any = await httpsCallable(functions, 'getVendorCatalogAsset')({ path: storagePath });
+        if (!res.data?.dataUrl) throw new Error('Image unavailable');
+        const fetched = await fetch(res.data.dataUrl);
+        blob = await fetched.blob();
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filenamePrefix;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setNotice('Storage access denied or the original image is unavailable.');
+    }
+  };
+
+  const provisionApprovedApplicant = async (app: any) => {
+    const rateInput = window.prompt(
+      `Commission % for "${app.storeName}" (${app.email}). Confirm agreed commission before activating vendor account:`,
+      '10'
+    );
+    if (rateInput === null) return;
+    const commissionRate = Number(rateInput);
+    if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+      setNotice('Enter a valid commission percentage between 0 and 100.');
+      return;
+    }
+    setBusy(true);
+    setNotice('');
+    try {
+      await httpsCallable(functions, 'createVendorAccount')({
+        applicantUid: app.applicantUid || app.id,
+        businessName: app.storeName,
+        ownerName: app.ownerName,
+        email: app.email,
+        phone: app.phone,
+        commissionRate,
+        description: app.message || '',
+      });
+      setNotice(`Vendor account provisioned for "${app.storeName}". They can now sign in with their verified account.`);
+    } catch (e: any) {
+      setNotice(e?.message || 'Could not provision vendor account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs uppercase tracking-[.18em] font-bold text-emerald-700">Marketplace governance</p>
+        <h1 className="text-2xl md:text-3xl font-bold text-slate-900 mt-1">Vendor Catalog Approvals</h1>
+        <p className="text-sm text-slate-500 mt-2">
+          Review submitted vendor products independently. Original vendor images and details are preserved for audit; approval and publishing are separate actions.
+        </p>
+      </div>
+
+      {notice && (
+        <div role="status" className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900 flex items-center justify-between gap-2">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setSection('products')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer ${
+            section === 'products' ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
+          }`}
+        >
+          Product submissions ({rows.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('applications')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer ${
+            section === 'applications' ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
+          }`}
+        >
+          Vendor applications ({applications.length})
+        </button>
+      </div>
+
+      {section === 'products' && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {statuses.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatus(status === s ? 'ALL' : s)}
+                className={`text-left rounded-2xl border p-3.5 bg-white transition-all cursor-pointer ${
+                  status === s ? 'border-emerald-600 ring-2 ring-emerald-600/15' : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <p className="text-[11px] font-semibold text-slate-500">{s.replaceAll('_', ' ')}</p>
+                <p className="text-xl font-bold text-slate-900 mt-1">{statusCounts[s] || 0}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+            <label className="text-xs font-semibold text-slate-600">
+              Status
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className={filterStyle}>
+                <option value="ALL">All statuses</option>
+                {statuses.map((s) => (
+                  <option key={s} value={s}>
+                    {s.replaceAll('_', ' ')}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Vendor
+              <select value={vendor} onChange={(e) => setVendor(e.target.value)} className={filterStyle}>
+                <option value="">All vendors</option>
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Category
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className={filterStyle}>
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Submitted from
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={filterStyle} />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Submitted through
+              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={filterStyle} />
+            </label>
+          </div>
+
+          <div className="space-y-3">
+            {filtered.map((row) => (
+              <article key={row.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-4">
+                <SecureStorageImage
+                  storagePath={row.editedProduct?.editedImage || row.image}
+                  alt={`Vendor submitted ${row.name}`}
+                  className="w-24 h-24 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <h2 className="font-bold text-slate-900">{row.editedProduct?.name || row.name}</h2>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${badge[row.status] || 'bg-slate-100 text-slate-700'}`}>
+                      {String(row.status).replaceAll('_', ' ')}
+                    </span>
+                    {row.editedProduct?.editedImage && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Edited image attached
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {row.editedProduct?.category || row.category} · {row.vendorName || row.vendorId} · Submitted{' '}
+                    {row.submittedAt ? new Date(row.submittedAt).toLocaleString('en-IN') : '—'}
+                  </p>
+                  <p className="text-sm text-slate-700 mt-2 line-clamp-2">{row.editedProduct?.description || row.description}</p>
+                  <p className="text-sm font-semibold text-slate-800 mt-2">
+                    Original Price ₹{row.editedProduct?.originalPrice ?? row.originalPrice} · MRP ₹{row.editedProduct?.mrp ?? row.mrp} · Selling ₹
+                    {row.editedProduct?.price ?? row.price}
+                    {row.stockQuantity !== undefined ? ` · Stock: ${row.editedProduct?.stockQuantity ?? row.stockQuantity}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => open(row)}
+                  className="self-start inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold cursor-pointer"
+                >
+                  <Eye className="w-4 h-4" />
+                  Review
+                </button>
+              </article>
+            ))}
+            {filtered.length === 0 && (
+              <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center text-slate-500">
+                No matching catalog submissions.
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {section === 'applications' && (
+        <div className="space-y-3">
+          {applications.map((app) => (
+            <article key={app.id} className="bg-white border border-slate-200 rounded-2xl p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-bold text-slate-900">{app.storeName}</h2>
+                  <p className="text-sm text-slate-600">
+                    {app.ownerName} · {app.email} · {app.phone}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Category: {app.category} · Applied {new Date(app.createdAt).toLocaleDateString('en-IN')}
+                  </p>
+                  {app.message && <p className="mt-2 text-sm text-slate-700">{app.message}</p>}
+                  {app.adminFeedback && <p className="mt-2 text-sm text-amber-800">Feedback: {app.adminFeedback}</p>}
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badge[app.status] || 'bg-slate-100 text-slate-700'}`}>
+                  {String(app.status).replaceAll('_', ' ')}
+                </span>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {app.status !== 'ONBOARDED' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void httpsCallable(functions, 'reviewVendorApplication')({
+                          applicantUid: app.id,
+                          action: 'UNDER_REVIEW',
+                        })
+                          .then(() => setNotice('Application marked under review.'))
+                          .catch((e) => setNotice(e.message))
+                      }
+                      className={secondary}
+                    >
+                      Mark under review
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const fb = window.prompt('Feedback requested from the applicant:');
+                        if (fb?.trim())
+                          void httpsCallable(functions, 'reviewVendorApplication')({
+                            applicantUid: app.id,
+                            action: 'REVISION_REQUIRED',
+                            feedback: fb.trim(),
+                          })
+                            .then(() => setNotice('Revision requested.'))
+                            .catch((e) => setNotice(e.message));
+                      }}
+                      className={secondary}
+                    >
+                      Request details
+                    </button>
+                    {app.status !== 'APPROVED_FOR_ONBOARDING' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void httpsCallable(functions, 'reviewVendorApplication')({
+                            applicantUid: app.id,
+                            action: 'APPROVED_FOR_ONBOARDING',
+                          })
+                            .then(() =>
+                              setNotice('Application approved for onboarding. Click Provision Vendor Account to activate.')
+                            )
+                            .catch((e) => setNotice(e.message))
+                        }
+                        className={primary}
+                      >
+                        <Check className="w-4 h-4" />
+                        Approve for onboarding
+                      </button>
+                    )}
+                    {app.status === 'APPROVED_FOR_ONBOARDING' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void provisionApprovedApplicant(app)}
+                        className={primary}
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        Provision Vendor Account
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const fb = window.prompt('Reason for declining this application:');
+                        if (fb?.trim())
+                          void httpsCallable(functions, 'reviewVendorApplication')({
+                            applicantUid: app.id,
+                            action: 'REJECTED',
+                            feedback: fb.trim(),
+                          })
+                            .then(() => setNotice('Application rejected.'))
+                            .catch((e) => setNotice(e.message));
+                      }}
+                      className={secondary}
+                    >
+                      Reject
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
+          {!applications.length && (
+            <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center text-slate-500">
+              No vendor applications yet.
+            </div>
+          )}
+        </div>
+      )}
+
+      {selected && (
+        <div
+          className="fixed inset-0 z-[100] bg-slate-950/60 p-3 sm:p-6 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review vendor product"
+        >
+          <div className="max-w-5xl mx-auto my-4 bg-white rounded-3xl shadow-2xl overflow-hidden">
+            <header className="px-6 py-4 border-b flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-lg text-slate-900">Review Submitted Product</h2>
+                <p className="text-xs text-slate-500 font-mono">
+                  Submission {selected.id} · Batch {selected.batchId} · Vendor {selected.vendorName || selected.vendorId}
+                </p>
+              </div>
+              <button type="button" onClick={() => setSelected(null)} aria-label="Close review" className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X className="w-5 h-5" />
+              </button>
+            </header>
+
+            <div className="p-6 grid md:grid-cols-2 gap-6">
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <p className="font-semibold text-sm text-slate-800">Original vendor image (preserved for audit)</p>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPath(selected.image)}
+                      className="text-xs text-emerald-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Preview full size
+                    </button>
+                  </div>
+                  <SecureStorageImage
+                    storagePath={selected.image}
+                    alt="Original vendor upload"
+                    className="w-full max-h-64 object-contain rounded-xl bg-slate-50 border border-slate-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void downloadAsset(selected.image, `${selected.id}-original-image`)}
+                    className="mt-2 inline-flex items-center gap-1.5 text-sm text-emerald-700 font-semibold hover:underline cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download original image
+                  </button>
+                </div>
+
+                {Array.isArray(selected.images) && selected.images.length > 0 && (
+                  <div>
+                    <p className="font-semibold text-sm text-slate-800 mb-2">
+                      Additional vendor images ({selected.images.length})
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {selected.images.map((path: string, idx: number) => (
+                        <div key={path + idx} className="rounded-xl border border-slate-200 p-1.5 bg-slate-50 space-y-1">
+                          <SecureStorageImage
+                            storagePath={path}
+                            alt={`Additional vendor upload ${idx + 1}`}
+                            className="w-full aspect-square object-cover rounded-lg cursor-pointer"
+                            onClick={() => setPreviewPath(path)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void downloadAsset(path, `${selected.id}-additional-${idx + 1}`)}
+                            className="w-full text-[11px] text-emerald-700 font-semibold hover:underline text-center cursor-pointer"
+                          >
+                            Download
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+                  <p className="font-semibold text-sm text-emerald-950">Edited replacement image (stored as separate asset)</p>
+                  {edit?.editedImage && (
+                    <SecureStorageImage
+                      storagePath={edit.editedImage}
+                      alt="Edited replacement"
+                      className="w-full max-h-52 object-contain rounded-xl bg-white border border-emerald-200 cursor-pointer"
+                      onClick={() => setPreviewPath(edit.editedImage)}
+                    />
+                  )}
+                  <label className="inline-flex gap-2 items-center px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    {edit?.editedImage ? 'Replace edited image' : 'Upload edited image'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void replaceImage(e.target.files?.[0])} />
+                  </label>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1">
+                  <p>
+                    <strong className="text-slate-800">Submitted at:</strong>{' '}
+                    {selected.submittedAt ? new Date(selected.submittedAt).toLocaleString('en-IN') : '—'}
+                  </p>
+                  <p>
+                    <strong className="text-slate-800">Last updated:</strong>{' '}
+                    {selected.updatedAt ? new Date(selected.updatedAt).toLocaleString('en-IN') : '—'}
+                  </p>
+                  <p>
+                    <strong className="text-slate-800">Original vendor values:</strong> {selected.name} · Original ₹
+                    {selected.originalPrice} · MRP ₹{selected.mrp} · Selling ₹{selected.price}
+                  </p>
+                  {Array.isArray(selected.revisionHistory) && selected.revisionHistory.length > 0 && (
+                    <p>
+                      <strong className="text-slate-800">Revisions:</strong> {selected.revisionHistory.length} prior submission(s)
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Product Name
+                  <input
+                    type="text"
+                    value={edit?.name ?? ''}
+                    onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+                    className={filterStyle}
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  Category
+                  <select
+                    value={edit?.categoryId || ''}
+                    onChange={(e) => {
+                      const c = activeCategories.find((x) => x.id === e.target.value);
+                      setEdit({ ...edit, categoryId: c?.id || '', category: c?.name || '' });
+                    }}
+                    className={filterStyle}
+                  >
+                    <option value="">Choose category</option>
+                    {activeCategories.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.parentId ? `↳ ${x.name}` : x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  Product Description
+                  <textarea
+                    rows={4}
+                    value={edit?.description || ''}
+                    onChange={(e) => setEdit({ ...edit, description: e.target.value })}
+                    className={filterStyle}
+                  />
+                </label>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Original Price (₹)
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={edit?.originalPrice ?? ''}
+                      onChange={(e) => setEdit({ ...edit, originalPrice: Number(e.target.value) })}
+                      className={filterStyle}
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    MRP (₹)
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={edit?.mrp ?? ''}
+                      onChange={(e) => setEdit({ ...edit, mrp: Number(e.target.value) })}
+                      className={filterStyle}
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    BioCart Selling Price (₹)
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={edit?.price ?? ''}
+                      onChange={(e) => setEdit({ ...edit, price: Number(e.target.value) })}
+                      className={filterStyle}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Weight
+                    <input
+                      type="number"
+                      step="any"
+                      value={edit?.weight ?? ''}
+                      onChange={(e) => setEdit({ ...edit, weight: e.target.value })}
+                      className={filterStyle}
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Unit
+                    <input
+                      type="text"
+                      value={edit?.unit ?? ''}
+                      onChange={(e) => setEdit({ ...edit, unit: e.target.value })}
+                      className={filterStyle}
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Stock Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={edit?.stockQuantity ?? 0}
+                      onChange={(e) => setEdit({ ...edit, stockQuantity: Number(e.target.value) })}
+                      className={filterStyle}
+                    />
+                  </label>
+                </div>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  Product Variants (comma-separated)
+                  <input
+                    type="text"
+                    value={edit?.variantsText ?? ''}
+                    onChange={(e) => setEdit({ ...edit, variantsText: e.target.value })}
+                    className={filterStyle}
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  Admin feedback
+                  <textarea
+                    rows={3}
+                    value={feedback}
+                    onChange={(e) => setFeedback(e.target.value)}
+                    className={filterStyle}
+                    placeholder="Required when requesting vendor changes or rejecting"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <footer className="px-6 py-4 border-t bg-slate-50 flex flex-wrap justify-end gap-2">
+              {selected.status === 'PENDING_REVIEW' && (
+                <button type="button" disabled={busy} onClick={() => void act('UNDER_REVIEW')} className={secondary}>
+                  Mark under review
+                </button>
+              )}
+              {['PENDING_REVIEW', 'UNDER_REVIEW', 'REVISION_REQUIRED'].includes(selected.status) && (
+                <>
+                  <button type="button" disabled={busy} onClick={() => void act('REVISION_REQUIRED')} className={secondary}>
+                    Request Vendor Changes
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void act('REJECTED')} className={danger}>
+                    Reject
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void act('APPROVED')} className={primary}>
+                    <Check className="w-4 h-4" />
+                    Approve Product
+                  </button>
+                </>
+              )}
+              {selected.status === 'APPROVED' && (
+                <button type="button" disabled={busy} onClick={() => void act('publish')} className={primary}>
+                  {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  Publish to Catalog
+                </button>
+              )}
+              {busy && <span className="sr-only">Saving</span>}
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {previewPath && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/85 p-4 flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image Preview"
+          onClick={() => setPreviewPath(null)}
+        >
+          <div className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl p-2" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setPreviewPath(null)}
+              aria-label="Close image preview"
+              className="absolute top-3 right-3 p-2 rounded-full bg-slate-900/80 text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <SecureStorageImage storagePath={previewPath} alt="Full size preview" className="max-h-[82vh] max-w-full object-contain rounded-xl" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const filterStyle =
+  'block w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
+const secondary = 'px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-bold disabled:opacity-50 cursor-pointer';
+const danger = 'px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-bold disabled:opacity-50 cursor-pointer';
+const primary = 'inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold disabled:opacity-50 cursor-pointer';

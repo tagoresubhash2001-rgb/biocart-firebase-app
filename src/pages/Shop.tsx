@@ -101,7 +101,13 @@ export const Shop: React.FC = () => {
     return [...defaultList, ...activeCats];
   }, [realtimeCategories]);
 
-  const allProducts = realtimeProducts.filter(p => p.active !== false && p.shopVisible !== false);
+  const allProducts = realtimeProducts.filter(
+    (p) =>
+      p.active !== false &&
+      p.shopVisible !== false &&
+      p.approvalStatus !== 'pending' &&
+      p.approvalStatus !== 'rejected'
+  );
 
 
   const filteredProducts = useMemo(() => {

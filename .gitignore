@@ -17,3 +17,6 @@ biocart-release.zip
 *.local
 firebase-debug*.log
 *.zip
+*.jks
+*.keystore
+keystore.properties

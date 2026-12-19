@@ -1,0 +1,686 @@
+package `in`.biocart.vendor.data
+
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+
+class VendorRepository(
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance("asia-southeast1"),
+    private val storage: FirebaseStorage = FirebaseStorage.getInstance("gs://bio-cart.firebasestorage.app")
+) {
+    fun currentUser() = auth.currentUser
+
+    fun addAuthStateListener(listener: FirebaseAuth.AuthStateListener) {
+        auth.addAuthStateListener(listener)
+    }
+
+    fun removeAuthStateListener(listener: FirebaseAuth.AuthStateListener) {
+        auth.removeAuthStateListener(listener)
+    }
+
+    fun signOut() {
+        auth.signOut()
+    }
+
+    suspend fun signIn(email: String, password: String) {
+        auth.signInWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    suspend fun sendPasswordReset(email: String) {
+        auth.sendPasswordResetEmail(email.trim()).await()
+    }
+
+    suspend fun sendEmailVerification() {
+        auth.currentUser?.sendEmailVerification()?.await()
+    }
+
+    suspend fun reloadUser() {
+        auth.currentUser?.reload()?.await()
+    }
+
+    suspend fun resolveVendorIdentity(): Result<VendorProfile> = runCatching {
+        val user = auth.currentUser ?: error("Not signed in.")
+        user.reload().await()
+        if (!user.isEmailVerified) {
+            error("Please verify your email address (${user.email ?: "your account"}) before accessing the Vendor App.")
+        }
+
+        val userDoc = db.collection("users").document(user.uid).get().await()
+        if (!userDoc.exists()) error("BioCart user profile not found.")
+        val role = userDoc.getString("role").orEmpty()
+        val userStatus = userDoc.getString("status").orEmpty()
+        if (userStatus != "active") error("Account status is \"$userStatus\". Contact BioCart administration.")
+        if (role !in listOf("vendor", "admin", "super_admin")) {
+            error("This account does not have BioCart vendor permissions.")
+        }
+
+        val profileVendorId = userDoc.getString("vendorId").orEmpty()
+        val vendorSnap = when {
+            profileVendorId.isNotBlank() -> db.collection("vendors").document(profileVendorId).get().await()
+            else -> {
+                val direct = db.collection("vendors").document(user.uid).get().await()
+                if (direct.exists()) {
+                    direct
+                } else {
+                    val byOwner = db.collection("vendors")
+                        .whereEqualTo("ownerUid", user.uid)
+                        .limit(1)
+                        .get()
+                        .await()
+                    if (!byOwner.isEmpty) {
+                        byOwner.documents.first()
+                    } else if (role in listOf("admin", "super_admin")) {
+                        db.collection("vendors").document("biocart").get().await()
+                    } else {
+                        direct
+                    }
+                }
+            }
+        }
+
+        if (!vendorSnap.exists()) error("No active vendor store is linked to this account.")
+        val status = vendorSnap.getString("status").orEmpty()
+        if (status !in listOf("active", "approved") && role == "vendor") {
+            error("Vendor store status is \"$status\". Contact BioCart support.")
+        }
+
+        parseVendorProfile(vendorSnap.id, vendorSnap.data.orEmpty())
+    }
+
+    private fun parseVendorProfile(id: String, data: Map<String, Any?>): VendorProfile {
+        val addresses = data["addresses"] as? Map<*, *>
+        val pickup = addresses?.get("pickupAddress") as? Map<*, *>
+        val notif = data["notificationPreferences"] as? Map<*, *>
+        val commission = data["commission"] as? Map<*, *>
+        val bps = (commission?.get("baseRateBps") as? Number)?.toDouble()
+        val rate = (data["commissionRate"] as? Number)?.toDouble() ?: ((bps ?: 0.0) / 100.0)
+        return VendorProfile(
+            id = id,
+            ownerUid = data["ownerUid"]?.toString().orEmpty(),
+            storeName = data["storeName"]?.toString().orEmpty().ifBlank { data["businessName"]?.toString().orEmpty() },
+            businessName = data["businessName"]?.toString().orEmpty(),
+            ownerName = data["ownerName"]?.toString().orEmpty(),
+            email = data["email"]?.toString().orEmpty(),
+            phone = data["phone"]?.toString().orEmpty(),
+            description = data["description"]?.toString().orEmpty(),
+            website = data["website"]?.toString().orEmpty(),
+            status = data["status"]?.toString().orEmpty(),
+            commissionRate = rate,
+            pickupAddressLine1 = pickup?.get("addressLine1")?.toString()
+                ?: pickup?.get("line1")?.toString().orEmpty(),
+            pickupCity = pickup?.get("city")?.toString().orEmpty(),
+            pickupState = pickup?.get("state")?.toString().orEmpty(),
+            pickupPincode = pickup?.get("pinCode")?.toString()
+                ?: pickup?.get("pincode")?.toString().orEmpty(),
+            ekartPickupAlias = data["ekartPickupAlias"]?.toString().orEmpty(),
+            notifyOrders = notif?.get("orders") as? Boolean ?: true,
+            notifyLowStock = notif?.get("lowStock") as? Boolean ?: true,
+            notifySettlements = notif?.get("settlements") as? Boolean ?: true
+        )
+    }
+
+    suspend fun syncFcmToken(): Result<String> = runCatching {
+        val user = auth.currentUser ?: error("Not signed in")
+        if (!user.isEmailVerified) error("Email not verified")
+        val token = FirebaseMessaging.getInstance().token.await()
+        val docId = token.take(64).replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        db.collection("vendor_push_tokens")
+            .document(user.uid)
+            .collection("tokens")
+            .document(docId)
+            .set(
+                mapOf(
+                    "token" to token,
+                    "platform" to "android",
+                    "updatedAt" to System.currentTimeMillis()
+                )
+            )
+            .await()
+        token
+    }
+
+    suspend fun signOutAndCleanupToken() {
+        val user = auth.currentUser
+        if (user != null) {
+            runCatching {
+                val token = FirebaseMessaging.getInstance().token.await()
+                val docId = token.take(64).replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                db.collection("vendor_push_tokens")
+                    .document(user.uid)
+                    .collection("tokens")
+                    .document(docId)
+                    .delete()
+                    .await()
+            }
+        }
+        auth.signOut()
+    }
+
+    fun observeOrders(vendorId: String, onUpdate: (List<VendorOrder>) -> Unit, onError: (String) -> Unit): ListenerRegistration {
+        return db.collectionGroup("vendor_orders")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    onError(err.message ?: "Failed to listen to orders")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents.orEmpty().mapNotNull { doc ->
+                    val d = doc.data ?: emptyMap()
+                    val st = d["status"]?.toString() ?: d["orderStatus"]?.toString() ?: "new"
+                    if (st in listOf("awaiting_payment", "payment_expired")) return@mapNotNull null
+                    val rawItems = (d["items"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
+                    val items = rawItems.map { item ->
+                        VendorOrderItem(
+                            productId = item["productId"]?.toString().orEmpty(),
+                            name = item["name"]?.toString().orEmpty(),
+                            variant = item["variant"]?.toString(),
+                            quantity = (item["quantity"] as? Number)?.toInt() ?: 0,
+                            price = (item["price"] as? Number)?.toDouble() ?: 0.0,
+                            total = (item["total"] as? Number)?.toDouble() ?: 0.0
+                        )
+                    }
+                    val f = d["fulfilment"] as? Map<*, *>
+                    val fulfilment = FulfilmentInfo(
+                        name = f?.get("name")?.toString().orEmpty(),
+                        phone = f?.get("phone")?.toString().orEmpty(),
+                        address = f?.get("address")?.toString().orEmpty(),
+                        city = f?.get("city")?.toString().orEmpty(),
+                        state = f?.get("state")?.toString().orEmpty(),
+                        zip = f?.get("zip")?.toString().orEmpty(),
+                        paymentMode = f?.get("paymentMode")?.toString().orEmpty(),
+                        codAmountPaise = (f?.get("codAmountPaise") as? Number)?.toLong() ?: 0L
+                    )
+                    val created = when (val rawTs = d["createdAt"]) {
+                        is Timestamp -> rawTs.toDate().time
+                        is Number -> rawTs.toLong()
+                        else -> 0L
+                    }
+                    val payable = (d["vendorPayable"] as? Number)?.toDouble() ?: 0.0
+                    val netPaise = (d["netPayoutPaise"] as? Number)?.toLong()
+                    val net = (d["netPayout"] as? Number)?.toDouble()
+                        ?: netPaise?.let { it / 100.0 }
+                        ?: payable
+                    VendorOrder(
+                        orderNumber = d["orderNumber"]?.toString().orEmpty(),
+                        vendorId = d["vendorId"]?.toString().orEmpty(),
+                        status = st,
+                        shipmentStatus = d["shipmentStatus"]?.toString() ?: "pending",
+                        paymentMethod = d["paymentMethod"]?.toString().orEmpty(),
+                        paymentStatus = d["paymentStatus"]?.toString().orEmpty(),
+                        subtotal = (d["subtotal"] as? Number)?.toDouble() ?: 0.0,
+                        commissionAmount = (d["commissionAmount"] as? Number)?.toDouble() ?: 0.0,
+                        vendorPayable = payable,
+                        netPayout = net,
+                        courierChargePaise = (d["courierChargePaise"] as? Number)?.toLong() ?: 0L,
+                        trackingNumber = d["trackingNumber"]?.toString(),
+                        awbNumber = d["awbNumber"]?.toString(),
+                        rejectionReason = d["rejectionReason"]?.toString(),
+                        createdAtMillis = created,
+                        updatedAt = d["updatedAt"]?.toString().orEmpty(),
+                        items = items,
+                        fulfilment = fulfilment
+                    )
+                }.sortedByDescending { it.createdAtMillis }
+                onUpdate(list)
+            }
+    }
+
+    fun observeShipments(vendorId: String, onUpdate: (List<ShipmentRecord>) -> Unit): ListenerRegistration {
+        return db.collection("shipments")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    ShipmentRecord(
+                        id = doc.id,
+                        orderNumber = d["orderNumber"]?.toString() ?: d["parentOrderId"]?.toString().orEmpty(),
+                        vendorId = d["vendorId"]?.toString().orEmpty(),
+                        trackingNumber = d["trackingNumber"]?.toString().orEmpty(),
+                        waybill = d["waybill"]?.toString().orEmpty(),
+                        status = d["status"]?.toString().orEmpty(),
+                        carrier = d["carrier"]?.toString() ?: "ekart",
+                        carrierStatus = d["carrierStatus"]?.toString().orEmpty(),
+                        labelUrl = d["labelUrl"]?.toString(),
+                        updatedAt = d["updatedAt"]?.toString().orEmpty()
+                    )
+                }.sortedByDescending { it.updatedAt }
+                onUpdate(list)
+            }
+    }
+
+    fun observeProducts(vendorId: String, onUpdate: (List<ProductRecord>) -> Unit): ListenerRegistration {
+        return db.collection("products")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    val stockQty = (d["stockQuantity"] as? Number)?.toInt() ?: 0
+                    ProductRecord(
+                        id = doc.id,
+                        vendorId = d["vendorId"]?.toString().orEmpty(),
+                        name = d["name"]?.toString().orEmpty(),
+                        category = d["category"]?.toString().orEmpty(),
+                        sku = d["sku"]?.toString().orEmpty(),
+                        price = (d["price"] as? Number)?.toDouble() ?: 0.0,
+                        mrp = (d["mrp"] as? Number)?.toDouble() ?: 0.0,
+                        stockQuantity = stockQty,
+                        availableQuantity = stockQty,
+                        reservedQuantity = 0,
+                        stockStatus = d["stockStatus"]?.toString() ?: "In Stock",
+                        image = d["image"]?.toString().orEmpty(),
+                        active = d["active"] as? Boolean ?: true,
+                        approvalStatus = d["approvalStatus"]?.toString() ?: "approved"
+                    )
+                }.sortedBy { it.name.lowercase() }
+                onUpdate(list)
+            }
+    }
+
+    fun observeInventory(vendorId: String, onUpdate: (Map<String, Pair<Int, Int>>) -> Unit): ListenerRegistration {
+        return db.collection("inventory")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, _ ->
+                val map = mutableMapOf<String, Pair<Int, Int>>()
+                snap?.documents.orEmpty().forEach { doc ->
+                    val d = doc.data ?: emptyMap()
+                    val pid = d["productId"]?.toString() ?: doc.id
+                    val avail = (d["availableQuantity"] as? Number)?.toInt() ?: 0
+                    val res = (d["reservedQuantity"] as? Number)?.toInt() ?: 0
+                    map[pid] = avail to res
+                }
+                onUpdate(map)
+            }
+    }
+
+    fun observeCatalogSubmissions(vendorId: String, uid: String, onUpdate: (List<CatalogSubmission>) -> Unit): ListenerRegistration {
+        return db.collection("vendor_catalog_submissions")
+            .whereEqualTo("vendorId", vendorId)
+            .whereEqualTo("authenticatedUserId", uid)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    val rawImages = (d["images"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+                    val rawVariants = (d["variants"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+                    CatalogSubmission(
+                        id = doc.id,
+                        batchId = d["batchId"]?.toString().orEmpty(),
+                        vendorId = d["vendorId"]?.toString().orEmpty(),
+                        name = d["name"]?.toString().orEmpty(),
+                        description = d["description"]?.toString().orEmpty(),
+                        category = d["category"]?.toString().orEmpty(),
+                        categoryId = d["categoryId"]?.toString().orEmpty(),
+                        originalPrice = (d["originalPrice"] as? Number)?.toDouble() ?: 0.0,
+                        mrp = (d["mrp"] as? Number)?.toDouble() ?: 0.0,
+                        price = (d["price"] as? Number)?.toDouble() ?: 0.0,
+                        image = d["image"]?.toString().orEmpty(),
+                        images = rawImages,
+                        weight = (d["weight"] as? Number)?.toDouble(),
+                        unit = d["unit"]?.toString().orEmpty(),
+                        stockQuantity = (d["stockQuantity"] as? Number)?.toInt() ?: 0,
+                        variants = rawVariants,
+                        status = d["status"]?.toString() ?: "DRAFT",
+                        adminFeedback = d["adminFeedback"]?.toString(),
+                        submittedAt = d["submittedAt"]?.toString(),
+                        updatedAt = d["updatedAt"]?.toString().orEmpty()
+                    )
+                }.sortedByDescending { it.updatedAt }
+                onUpdate(list)
+            }
+    }
+
+    fun observeNotifications(uid: String, onUpdate: (List<VendorNotification>) -> Unit): ListenerRegistration {
+        return db.collection("notifications")
+            .whereEqualTo("userId", uid)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    VendorNotification(
+                        id = doc.id,
+                        userId = d["userId"]?.toString().orEmpty(),
+                        vendorId = d["vendorId"]?.toString().orEmpty(),
+                        type = d["type"]?.toString().orEmpty(),
+                        title = d["title"]?.toString().orEmpty(),
+                        message = d["message"]?.toString().orEmpty(),
+                        orderId = d["orderId"]?.toString(),
+                        submissionId = d["submissionId"]?.toString(),
+                        productId = d["productId"]?.toString(),
+                        settlementId = d["settlementId"]?.toString(),
+                        createdAt = d["createdAt"]?.toString().orEmpty(),
+                        read = (d["read"] as? Boolean) ?: (d["isRead"] as? Boolean) ?: false
+                    )
+                }.sortedByDescending { it.createdAt }
+                onUpdate(list)
+            }
+    }
+
+    fun observeWallet(vendorId: String, onUpdate: (WalletSummary) -> Unit): ListenerRegistration {
+        return db.collection("vendor_wallets").document(vendorId)
+            .addSnapshotListener { snap, _ ->
+                val d = snap?.data.orEmpty()
+                onUpdate(
+                    WalletSummary(
+                        availablePaise = (d["available"] as? Number)?.toLong() ?: 0L,
+                        pendingPaise = ((d["pendingBalance"] ?: d["pending"]) as? Number)?.toLong() ?: 0L,
+                        settlingPaise = (d["settling"] as? Number)?.toLong() ?: 0L,
+                        onHoldPaise = (d["onHold"] as? Number)?.toLong() ?: 0L,
+                        paidOutPaise = (d["paidOut"] as? Number)?.toLong() ?: 0L,
+                        lifetimeGrossPaise = (d["lifetimeGross"] as? Number)?.toLong() ?: 0L,
+                        adjustmentDuePaise = (d["adjustmentDue"] as? Number)?.toLong() ?: 0L
+                    )
+                )
+            }
+    }
+
+    fun observeSettlements(vendorId: String, onUpdate: (List<SettlementRecord>) -> Unit): ListenerRegistration {
+        return db.collection("vendor_settlements")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    SettlementRecord(
+                        id = doc.id,
+                        cycleId = d["cycleId"]?.toString().orEmpty(),
+                        amountPaise = (d["amountPaise"] as? Number)?.toLong() ?: 0L,
+                        status = d["status"]?.toString().orEmpty(),
+                        utr = d["utr"]?.toString(),
+                        paidOn = d["paidOn"]?.toString(),
+                        orderCount = (d["orderCount"] as? Number)?.toInt() ?: 0,
+                        createdAt = d["createdAt"]?.toString().orEmpty()
+                    )
+                }.sortedByDescending { it.createdAt }
+                onUpdate(list)
+            }
+    }
+
+    fun observeLedger(vendorId: String, onUpdate: (List<LedgerEntry>) -> Unit): ListenerRegistration {
+        return db.collection("financial_ledger")
+            .whereEqualTo("vendorId", vendorId)
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val d = doc.data ?: emptyMap()
+                    LedgerEntry(
+                        id = doc.id,
+                        entryType = d["entryType"]?.toString().orEmpty(),
+                        direction = d["direction"]?.toString().orEmpty(),
+                        amountPaise = (d["amountPaise"] as? Number)?.toLong() ?: 0L,
+                        orderNumber = d["orderNumber"]?.toString() ?: d["settlementId"]?.toString(),
+                        description = d["description"]?.toString().orEmpty(),
+                        status = d["status"]?.toString().orEmpty(),
+                        createdAt = d["createdAt"]?.toString().orEmpty()
+                    )
+                }.sortedByDescending { it.createdAt }.take(50)
+                onUpdate(list)
+            }
+    }
+
+    fun observeCategories(onUpdate: (List<CategoryOption>) -> Unit): ListenerRegistration {
+        return db.collection("categories")
+            .addSnapshotListener { snap, _ ->
+                val list = snap?.documents.orEmpty().mapNotNull { doc ->
+                    val d = doc.data ?: emptyMap()
+                    if (d["active"] == false) return@mapNotNull null
+                    val name = d["name"]?.toString().orEmpty()
+                    if (name.isBlank()) return@mapNotNull null
+                    CategoryOption(
+                        id = doc.id,
+                        name = name,
+                        parentId = d["parentId"]?.toString()
+                    )
+                }
+                if (list.isNotEmpty()) onUpdate(list)
+            }
+    }
+
+    suspend fun markNotificationRead(notificationId: String) {
+        db.collection("notifications").document(notificationId)
+            .update(
+                mapOf(
+                    "read" to true,
+                    "isRead" to true,
+                    "readAt" to System.currentTimeMillis()
+                )
+            )
+            .await()
+    }
+
+    suspend fun updateOrderStatus(orderId: String, vendorId: String, newStatus: String, reason: String? = null) {
+        val payload = hashMapOf<String, Any>(
+            "orderId" to orderId,
+            "vendorId" to vendorId,
+            "newStatus" to newStatus
+        )
+        if (!reason.isNullOrBlank()) payload["rejectionReason"] = reason.trim()
+        functions.getHttpsCallable("updateVendorOrderStatus").call(payload).await()
+    }
+
+    suspend fun createEkartShipment(
+        orderNumber: String,
+        vendorId: String,
+        weightGrams: Int,
+        lengthCm: Int,
+        widthCm: Int,
+        heightCm: Int
+    ): String {
+        val res = functions.getHttpsCallable("createEkartShipment")
+            .call(
+                hashMapOf(
+                    "orderNumber" to orderNumber,
+                    "vendorId" to vendorId,
+                    "weightGrams" to weightGrams,
+                    "lengthCm" to lengthCm,
+                    "widthCm" to widthCm,
+                    "heightCm" to heightCm
+                )
+            )
+            .await()
+        val data = res.data as? Map<*, *>
+        return data?.get("waybill")?.toString().orEmpty()
+    }
+
+    suspend fun trackEkartShipment(waybill: String): LiveTrackingResult {
+        val res = functions.getHttpsCallable("trackEkartShipment")
+            .call(hashMapOf("waybill" to waybill))
+            .await()
+        val d = res.data as? Map<*, *> ?: emptyMap<String, Any>()
+        val rawScans = (d["scans"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
+        return LiveTrackingResult(
+            waybill = d["waybill"]?.toString() ?: waybill,
+            status = d["status"]?.toString().orEmpty(),
+            carrierStatus = d["carrierStatus"]?.toString().orEmpty(),
+            expectedDeliveryDate = d["expectedDeliveryDate"]?.toString(),
+            scans = rawScans.map { s ->
+                TrackingScan(
+                    status = s["status"]?.toString().orEmpty(),
+                    instructions = s["instructions"]?.toString().orEmpty(),
+                    location = s["location"]?.toString().orEmpty(),
+                    timestamp = s["timestamp"]?.toString().orEmpty()
+                )
+            }
+        )
+    }
+
+    suspend fun getEkartLabelUrl(waybill: String): String {
+        val res = functions.getHttpsCallable("getEkartLabel")
+            .call(hashMapOf("waybill" to waybill))
+            .await()
+        val d = res.data as? Map<*, *>
+        return d?.get("labelUrl")?.toString().orEmpty()
+    }
+
+    suspend fun checkPincode(pincode: String): Pair<Boolean, String> {
+        val res = functions.getHttpsCallable("checkEkartPincode")
+            .call(hashMapOf("pincode" to pincode))
+            .await()
+        val d = res.data as? Map<*, *> ?: emptyMap<String, Any>()
+        val ok = d["serviceable"] as? Boolean ?: false
+        val city = listOfNotNull(d["city"]?.toString(), d["state"]?.toString()).joinToString(", ")
+        val msg = d["message"]?.toString() ?: if (ok) "Serviceable ($city)" else "Not serviceable"
+        return ok to msg
+    }
+
+    suspend fun setProductStock(productId: String, stockOnHand: Int) {
+        functions.getHttpsCallable("setProductStock")
+            .call(hashMapOf("productId" to productId, "stockOnHand" to stockOnHand))
+            .await()
+    }
+
+    suspend fun uploadCatalogImage(
+        context: Context,
+        uri: Uri,
+        vendorId: String,
+        batchId: String,
+        submissionId: String
+    ): String = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: "image/jpeg"
+        if (mime !in listOf("image/jpeg", "image/png", "image/webp")) {
+            error("Choose a JPG, PNG, or WebP image.")
+        }
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("Could not read selected image.")
+        if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) {
+            error("Image must be 6 MB or smaller.")
+        }
+        val ext = when (mime) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val dataUrl = "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+        val res = functions.getHttpsCallable("uploadVendorCatalogAsset")
+            .call(
+                hashMapOf(
+                    "vendorId" to vendorId,
+                    "batchId" to batchId,
+                    "submissionId" to submissionId,
+                    "filename" to "android_${System.currentTimeMillis()}.$ext",
+                    "dataUrl" to dataUrl
+                )
+            )
+            .await()
+        val data = res.data as? Map<*, *>
+        data?.get("path")?.toString() ?: error("Upload did not return an asset path.")
+    }
+
+    suspend fun loadPrivateImageBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (path.isBlank()) return@withContext null
+        runCatching {
+            storage.reference.child(path).getBytes(7 * 1024 * 1024).await()
+        }.getOrElse {
+            runCatching {
+                val res = functions.getHttpsCallable("getVendorCatalogAsset")
+                    .call(hashMapOf("path" to path))
+                    .await()
+                val dataUrl = (res.data as? Map<*, *>)?.get("dataUrl")?.toString().orEmpty()
+                val b64 = dataUrl.substringAfter("base64,", "")
+                if (b64.isNotEmpty()) Base64.decode(b64, Base64.DEFAULT) else null
+            }.getOrNull()
+        }
+    }
+
+    suspend fun saveVendorCatalog(
+        vendorId: String,
+        batchId: String,
+        submit: Boolean,
+        products: List<CatalogDraftItem>
+    ): String {
+        val payloadProducts = products.map { p ->
+            val variants = p.variants.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            hashMapOf<String, Any?>(
+                "id" to p.id,
+                "name" to p.name.trim(),
+                "description" to p.description.trim(),
+                "category" to p.category,
+                "categoryId" to p.categoryId,
+                "originalPrice" to (p.originalPrice.toDoubleOrNull() ?: ""),
+                "mrp" to (p.mrp.toDoubleOrNull() ?: ""),
+                "price" to (p.price.toDoubleOrNull() ?: ""),
+                "image" to p.imagePath,
+                "images" to p.additionalImagePaths,
+                "weight" to (p.weight.toDoubleOrNull() ?: ""),
+                "unit" to p.unit.trim(),
+                "stockQuantity" to (p.stockQuantity.toIntOrNull() ?: 0),
+                "variants" to variants
+            )
+        }
+        val res = functions.getHttpsCallable("saveVendorCatalog")
+            .call(
+                hashMapOf(
+                    "vendorId" to vendorId,
+                    "batchId" to batchId,
+                    "submit" to submit,
+                    "products" to payloadProducts
+                )
+            )
+            .await()
+        val data = res.data as? Map<*, *>
+        return data?.get("batchId")?.toString() ?: batchId
+    }
+
+    suspend fun fetchLatestAppRelease(): Result<AppReleaseManifest?> = runCatching {
+        val docRef = db.collection("app_releases").document("vendor_android_current")
+        val snap = runCatching {
+            docRef.get(com.google.firebase.firestore.Source.SERVER).await()
+        }.getOrElse {
+            docRef.get().await()
+        }
+        if (!snap.exists()) return@runCatching null
+        val d = snap.data.orEmpty()
+        val active = d["active"] as? Boolean ?: false
+        if (!active) return@runCatching null
+        AppReleaseManifest(
+            id = d["id"]?.toString() ?: snap.id,
+            packageName = d["packageName"]?.toString() ?: "in.biocart.vendor",
+            versionName = d["versionName"]?.toString().orEmpty(),
+            versionCode = (d["versionCode"] as? Number)?.toLong() ?: 0L,
+            minSupportedVersionCode = (d["minSupportedVersionCode"] as? Number)?.toLong() ?: 1L,
+            minAndroidVersion = d["minAndroidVersion"]?.toString() ?: "Android 7.0 (API 24)",
+            mandatory = d["mandatory"] as? Boolean ?: false,
+            active = active,
+            releaseNotes = d["releaseNotes"]?.toString().orEmpty(),
+            apkStoragePath = d["apkStoragePath"]?.toString().orEmpty(),
+            apkDownloadUrl = d["apkDownloadUrl"]?.toString().orEmpty(),
+            apkSizeBytes = (d["apkSizeBytes"] as? Number)?.toLong() ?: 0L,
+            apkSha256 = d["apkSha256"]?.toString().orEmpty(),
+            certSha256 = d["certSha256"]?.toString().orEmpty(),
+            publishedAt = d["publishedAt"]?.toString().orEmpty()
+        )
+    }
+
+    suspend fun updateProfilePreferences(
+        vendorId: String,
+        phone: String,
+        description: String,
+        notifyOrders: Boolean,
+        notifyLowStock: Boolean,
+        notifySettlements: Boolean
+    ) {
+        db.collection("vendors").document(vendorId)
+            .update(
+                mapOf(
+                    "phone" to phone.trim(),
+                    "description" to description.trim(),
+                    "notificationPreferences" to mapOf(
+                        "orders" to notifyOrders,
+                        "lowStock" to notifyLowStock,
+                        "settlements" to notifySettlements
+                    ),
+                    "updatedAt" to java.time.Instant.now().toString()
+                )
+            )
+            .await()
+    }
+}

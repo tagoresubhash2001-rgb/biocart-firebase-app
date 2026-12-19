@@ -22,39 +22,60 @@ import { AdminPromotionalRibbons } from './AdminPromotionalRibbons';
 import { AdminBlogs } from './AdminBlogs';
 import { AdminPayouts } from './AdminPayouts';
 import { AdminFinancials } from './AdminFinancials';
+import { VendorCatalogApprovals } from './VendorCatalogApprovals';
+import { AdminAppReleases } from './AdminAppReleases';
 import { AuthGuard } from '../../guards/AuthGuard';
 import { RoleGuard } from '../../guards/RoleGuard';
 
 const VALID_SECTIONS: AdminSection[] = [
   'dashboard', 'financials', 'products', 'categories', 'pages', 'blogs', 'reviews',
-  'vendors', 'payouts', 'agents', 'customers', 'orders', 'shipments', 'settings', 'audit-logs',
-  'faqs', 'inventory', 'coupons', 'promotions', 'promotional-ribbons', 'contact-messages', 'users'
+  'vendors', 'app-releases', 'payouts', 'agents', 'customers', 'orders', 'shipments', 'settings', 'audit-logs',
+  'faqs', 'inventory', 'coupons', 'promotions', 'promotional-ribbons', 'contact-messages', 'users', 'vendor-catalog-approvals'
 ];
 
 export const AdminConsole: React.FC = () => {
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
 
   useEffect(() => {
-    const handleHashChange = () => {
-      const hash = window.location.hash.replace('#', '');
+    const handleLocationChange = () => {
+      const hash = window.location.hash.replace(/^#\/?/, '');
       if (hash.startsWith('admin/')) {
-        const sec = hash.split('/')[1];
-        if (VALID_SECTIONS.includes(sec as AdminSection)) {
-          setActiveSection(sec as AdminSection);
+        const sec = hash.split('/')[1] as AdminSection;
+        if (VALID_SECTIONS.includes(sec)) {
+          setActiveSection(sec);
+          return;
         }
       } else if (hash === 'admin') {
         setActiveSection('dashboard');
+        return;
+      }
+
+      const pathParts = window.location.pathname.replace(/^\/+/, '').split('/');
+      if (pathParts[0] === 'admin') {
+        const sub = pathParts[1] as AdminSection;
+        if (sub && VALID_SECTIONS.includes(sub)) {
+          setActiveSection(sub);
+        } else {
+          setActiveSection('dashboard');
+        }
       }
     };
 
-    handleHashChange();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    handleLocationChange();
+    window.addEventListener('hashchange', handleLocationChange);
+    window.addEventListener('popstate', handleLocationChange);
+    return () => {
+      window.removeEventListener('hashchange', handleLocationChange);
+      window.removeEventListener('popstate', handleLocationChange);
+    };
   }, []);
 
   const handleSelectSection = (sec: AdminSection) => {
     setActiveSection(sec);
-    window.location.hash = `admin/${sec}`;
+    const targetPath = sec === 'dashboard' ? '/admin' : `/admin/${sec}`;
+    if (window.location.pathname !== targetPath || window.location.hash) {
+      window.history.pushState(null, '', targetPath);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -68,6 +89,8 @@ export const AdminConsole: React.FC = () => {
             return <AdminFinancials />;
           case 'products':
             return <AdminProducts />;
+          case 'vendor-catalog-approvals':
+            return <VendorCatalogApprovals />;
           case 'categories':
             return <AdminCategories />;
           case 'pages':
@@ -78,6 +101,8 @@ export const AdminConsole: React.FC = () => {
             return <AdminReviews />;
           case 'vendors':
             return <AdminVendors />;
+          case 'app-releases':
+            return <AdminAppReleases />;
           case 'payouts':
             return <AdminPayouts />;
           case 'agents':

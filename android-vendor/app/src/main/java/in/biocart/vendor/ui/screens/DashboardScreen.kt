@@ -1,0 +1,216 @@
+package `in`.biocart.vendor.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import `in`.biocart.vendor.data.AppUpdateEvaluator
+import `in`.biocart.vendor.ui.VendorUiState
+import `in`.biocart.vendor.ui.components.KpiCard
+import `in`.biocart.vendor.ui.components.SectionHeader
+import `in`.biocart.vendor.ui.components.StatusPill
+import `in`.biocart.vendor.ui.components.formatPaise
+import `in`.biocart.vendor.ui.components.formatRupees
+import `in`.biocart.vendor.ui.theme.BioCartBorder
+import `in`.biocart.vendor.ui.theme.BioCartEmerald
+import `in`.biocart.vendor.ui.theme.BioCartMuted
+
+@Composable
+fun DashboardScreen(
+    state: VendorUiState,
+    onNavigate: (String) -> Unit,
+    onOpenOrder: (String) -> Unit,
+    onTriggerUpdate: () -> Unit = {}
+) {
+    val vendor = state.vendor
+    val pendingOrders = state.orders.count { it.status in listOf("new", "accepted", "processing", "packed") }
+    val pendingCatalog = state.submissions.count { it.status in listOf("PENDING_REVIEW", "UNDER_REVIEW", "REVISION_REQUIRED") }
+    val lowStock = state.mergedProducts.count { it.availableQuantity <= 10 }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SectionHeader(
+                title = vendor?.storeName?.ifBlank { "BioCart Vendor" } ?: "BioCart Vendor",
+                subtitle = "Real-time store operations · ${vendor?.ownerName.orEmpty()}"
+            )
+        }
+
+        if (AppUpdateEvaluator.isUpdateAvailable(state.appUpdate.installedVersionCode, state.appUpdate.latestRelease)) {
+            val rel = state.appUpdate.latestRelease!!
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+                    border = BorderStroke(1.dp, BioCartEmerald),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Update Available · v${rel.versionName}",
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46),
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                rel.releaseNotes.ifBlank { "Tap Update Now to install the verified BioCart release." },
+                                fontSize = 11.sp,
+                                color = BioCartMuted,
+                                maxLines = 2
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = onTriggerUpdate) {
+                            Text("Update Now")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiCard(
+                    label = "Available Wallet",
+                    value = formatPaise(state.wallet.availablePaise),
+                    subtitle = "Pending ${formatPaise(state.wallet.pendingPaise)}",
+                    modifier = Modifier.weight(1f).clickable { onNavigate("wallet") }
+                )
+                KpiCard(
+                    label = "Active Orders",
+                    value = pendingOrders.toString(),
+                    subtitle = "${state.orders.size} total orders",
+                    modifier = Modifier.weight(1f).clickable { onNavigate("orders") }
+                )
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiCard(
+                    label = "Catalog Reviews",
+                    value = pendingCatalog.toString(),
+                    subtitle = "${state.submissions.count { it.status == "PUBLISHED" }} published",
+                    modifier = Modifier.weight(1f).clickable { onNavigate("catalog_history") }
+                )
+                KpiCard(
+                    label = "Low / Out Stock",
+                    value = lowStock.toString(),
+                    subtitle = "${state.mergedProducts.size} live products",
+                    modifier = Modifier.weight(1f).clickable { onNavigate("inventory") }
+                )
+            }
+        }
+
+        item {
+            Text("Quick Modules", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickChip("Upload Catalog", Icons.Outlined.CloudUpload, Modifier.weight(1f)) { onNavigate("upload_catalog") }
+                QuickChip("Catalog History", Icons.Outlined.History, Modifier.weight(1f)) { onNavigate("catalog_history") }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickChip("Shipping", Icons.Outlined.LocalShipping, Modifier.weight(1f)) { onNavigate("shipping") }
+                QuickChip("Wallet", Icons.Outlined.AccountBalanceWallet, Modifier.weight(1f)) { onNavigate("wallet") }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Recent Orders", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                TextButton(onClick = { onNavigate("orders") }) { Text("View All") }
+            }
+        }
+
+        if (state.orders.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BioCartBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        "No confirmed vendor orders yet. New orders will trigger instant push notifications.",
+                        color = BioCartMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(state.orders.take(5), key = { it.orderNumber }) { order ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenOrder(order.orderNumber) },
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BioCartBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(order.orderNumber, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${order.items.sumOf { it.quantity }} item(s) · Net ${formatRupees(order.netPayout)}",
+                                fontSize = 12.sp,
+                                color = BioCartMuted
+                            )
+                        }
+                        StatusPill(order.status)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    OutlinedCard(
+        modifier = modifier.clickable(onClick = onClick),
+        colors = CardDefaults.outlinedCardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BioCartBorder),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = BioCartEmerald, modifier = Modifier.size(18.dp))
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

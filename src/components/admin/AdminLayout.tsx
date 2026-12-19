@@ -30,7 +30,8 @@ import {
   Truck,
   UserCheck,
   Banknote,
-  DollarSign
+  DollarSign,
+  Smartphone
 } from 'lucide-react';
 
 export type AdminSection =
@@ -55,7 +56,9 @@ export type AdminSection =
   | 'promotional-ribbons'
   | 'contact-messages'
   | 'users'
-  | 'faqs';
+  | 'faqs'
+  | 'vendor-catalog-approvals'
+  | 'app-releases';
 
 interface AdminLayoutProps {
   activeSection: AdminSection;
@@ -76,6 +79,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'financials', label: 'Financial Control Center', icon: DollarSign },
     { id: 'products', label: 'Products Catalog', icon: Package },
+    { id: 'vendor-catalog-approvals', label: 'Vendor Catalog Approvals', icon: Package },
     { id: 'inventory', label: 'Inventory', icon: Boxes },
     { id: 'categories', label: 'Categories', icon: FolderTree },
     { id: 'coupons', label: 'Coupons', icon: Tag },
@@ -86,6 +90,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'reviews', label: 'Reviews Moderation', icon: Star },
     { id: 'faqs', label: 'FAQs', icon: HelpCircle },
     { id: 'vendors', label: 'Vendors Marketplace', icon: Store },
+    { id: 'app-releases', label: 'Vendor App Releases', icon: Smartphone },
     { id: 'payouts', label: 'Payouts & Settlements', icon: Banknote },
     { id: 'agents', label: 'Agent Management', icon: UserCheck },
     { id: 'customers', label: 'Customers', icon: Users },
@@ -148,7 +153,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               <p className="text-[11px] font-mono text-emerald-600 capitalize">{userProfile?.role || 'admin'}</p>
             </div>
             <button
-              onClick={() => logout()}
+              onClick={async () => {
+                await logout();
+                setSubView(null);
+                setTab('home');
+              }}
               title="Logout from Admin Console"
               className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors"
             >

@@ -1,0 +1,254 @@
+package `in`.biocart.vendor.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import `in`.biocart.vendor.data.VendorOrder
+import `in`.biocart.vendor.ui.components.StatusPill
+import `in`.biocart.vendor.ui.components.formatPaise
+import `in`.biocart.vendor.ui.components.formatRupees
+import `in`.biocart.vendor.ui.theme.BioCartBorder
+import `in`.biocart.vendor.ui.theme.BioCartMuted
+
+@Composable
+fun OrderDetailScreen(
+    order: VendorOrder?,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onTransition: (String, String?) -> Unit,
+    onBookEkart: (Int, Int, Int, Int) -> Unit,
+    onOpenShipping: () -> Unit
+) {
+    var rejectDialog by remember { mutableStateOf(false) }
+    var rejectReason by remember { mutableStateOf("") }
+    var ekartDialog by remember { mutableStateOf(false) }
+    var weightGrams by remember { mutableStateOf("1000") }
+    var lengthCm by remember { mutableStateOf("20") }
+    var widthCm by remember { mutableStateOf("15") }
+    var heightCm by remember { mutableStateOf("10") }
+
+    if (order == null) {
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+            TextButton(onClick = onBack) { Text("← Back to Orders") }
+            Text("Order not found.")
+        }
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(order.orderNumber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Payment: ${order.paymentMethod.uppercase()} · ${order.paymentStatus}", fontSize = 12.sp, color = BioCartMuted)
+                }
+                StatusPill(order.status)
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Customer & Delivery", fontWeight = FontWeight.Bold)
+                    Text(order.fulfilment.name, fontWeight = FontWeight.Medium)
+                    Text("${order.fulfilment.address}, ${order.fulfilment.city}, ${order.fulfilment.state} - ${order.fulfilment.zip}", fontSize = 13.sp)
+                    Text("Phone: ${order.fulfilment.phone}", fontSize = 13.sp, color = BioCartMuted)
+                    if (!order.trackingNumber.isNullOrBlank() || !order.awbNumber.isNullOrBlank()) {
+                        Text(
+                            "AWB: ${order.trackingNumber ?: order.awbNumber} · Shipment: ${order.shipmentStatus}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF065F46)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Line Items", fontWeight = FontWeight.Bold)
+                    order.items.forEach { it ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${it.name} ×${it.quantity}", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                if (!it.variant.isNullOrBlank()) {
+                                    Text("Variant: ${it.variant}", fontSize = 12.sp, color = BioCartMuted)
+                                }
+                            }
+                            Text(formatRupees(it.total), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Order Subtotal", color = BioCartMuted, fontSize = 13.sp)
+                        Text(formatRupees(order.subtotal), fontSize = 13.sp)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Commission", color = BioCartMuted, fontSize = 13.sp)
+                        Text("-${formatRupees(order.commissionAmount)}", color = Color(0xFFDC2626), fontSize = 13.sp)
+                    }
+                    if (order.courierChargePaise > 0) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("EKART Courier Hold", color = BioCartMuted, fontSize = 13.sp)
+                            Text("-${formatPaise(order.courierChargePaise)}", color = Color(0xFFB45309), fontSize = 13.sp)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Net Payout", fontWeight = FontWeight.Bold)
+                        Text(formatRupees(order.netPayout), fontWeight = FontWeight.Bold, color = Color(0xFF065F46))
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Order Actions", fontWeight = FontWeight.Bold)
+                    when (order.status.lowercase()) {
+                        "new" -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = { onTransition("accepted", null) },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Accept Order") }
+                                OutlinedButton(
+                                    onClick = { rejectDialog = true },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Reject", color = Color(0xFFDC2626)) }
+                            }
+                        }
+                        "accepted" -> {
+                            Button(
+                                onClick = { onTransition("processing", null) },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Start Processing") }
+                        }
+                        "processing" -> {
+                            Button(
+                                onClick = { onTransition("packed", null) },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Mark Packed") }
+                        }
+                        "packed" -> {
+                            Button(
+                                onClick = { ekartDialog = true },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Dispatch with EKART") }
+                        }
+                        "shipped" -> {
+                            OutlinedButton(
+                                onClick = onOpenShipping,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Open Shipping & Live Tracking") }
+                        }
+                        else -> {
+                            Text(
+                                order.rejectionReason?.let { "Reason: $it" } ?: "Status: ${order.status.uppercase()}",
+                                color = BioCartMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (rejectDialog) {
+        AlertDialog(
+            onDismissRequest = { rejectDialog = false },
+            title = { Text("Reject Order") },
+            text = {
+                OutlinedTextField(
+                    value = rejectReason,
+                    onValueChange = { rejectReason = it },
+                    label = { Text("Reason (required)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (rejectReason.isNotBlank()) {
+                            rejectDialog = false
+                            onTransition("rejected", rejectReason)
+                        }
+                    }
+                ) { Text("Confirm Reject") }
+            },
+            dismissButton = {
+                TextButton(onClick = { rejectDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (ekartDialog) {
+        AlertDialog(
+            onDismissRequest = { ekartDialog = false },
+            title = { Text("Book EKART Pickup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = weightGrams, onValueChange = { weightGrams = it }, label = { Text("Weight (grams)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = lengthCm, onValueChange = { lengthCm = it }, label = { Text("L (cm)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = widthCm, onValueChange = { widthCm = it }, label = { Text("W (cm)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = heightCm, onValueChange = { heightCm = it }, label = { Text("H (cm)") }, modifier = Modifier.weight(1f))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val w = weightGrams.toIntOrNull() ?: 0
+                        val l = lengthCm.toIntOrNull() ?: 0
+                        val wi = widthCm.toIntOrNull() ?: 0
+                        val h = heightCm.toIntOrNull() ?: 0
+                        if (w > 0 && l > 0 && wi > 0 && h > 0) {
+                            ekartDialog = false
+                            onBookEkart(w, l, wi, h)
+                        }
+                    }
+                ) { Text("Create Shipment") }
+            },
+            dismissButton = {
+                TextButton(onClick = { ekartDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}

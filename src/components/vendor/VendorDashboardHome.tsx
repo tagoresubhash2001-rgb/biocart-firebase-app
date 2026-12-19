@@ -37,7 +37,11 @@ export const VendorDashboardHome: React.FC = () => {
     // the whole-collection read was also blocked by Firestore rules regardless.
     const walletRef = doc(db, 'vendor_wallets', vendorId);
     const unsubWallet = onSnapshot(walletRef, (snap) => {
-      if (snap.exists()) setWalletBalance(snap.data().availableBalance || 0);
+      if (snap.exists()) {
+        const d = snap.data();
+        const availablePaise = Number(d.availableBalance ?? d.available ?? 0);
+        setWalletBalance(availablePaise / 100);
+      }
     }, (err) => {
       console.warn('Vendor wallet snapshot error:', err);
       setDashboardError(err.message);

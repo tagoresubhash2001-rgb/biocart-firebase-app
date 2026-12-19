@@ -104,7 +104,13 @@ export const Home: React.FC = () => {
 
   // Production Catalog Policy: In production, prioritize live approved Firestore inventory.
   // SEED_PRODUCTS are preserved as an explicit fallback during initial catalog cold-start or offline dev.
-  const activeProducts = realtimeProducts.filter(p => p.active !== false && p.homepageVisible !== false);
+  const activeProducts = realtimeProducts.filter(
+    (p) =>
+      p.active !== false &&
+      p.homepageVisible !== false &&
+      p.approvalStatus !== 'pending' &&
+      p.approvalStatus !== 'rejected'
+  );
 
 
   const getExactlyNine = (filterFn?: (p: Product) => boolean, seedOffset: number = 0): Product[] => {

@@ -20,6 +20,8 @@ export interface Product {
   vendorId?: string;
   vendorName?: string;
   price: number;
+  /** Vendor-submitted reference price retained as provided; not interpreted as purchase cost. */
+  originalPrice?: number;
   mrp: number;
   discount?: number;
   sku: string;

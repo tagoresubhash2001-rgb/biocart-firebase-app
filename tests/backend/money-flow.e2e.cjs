@@ -21,7 +21,7 @@ Object.assign(process.env, {
 
 // ---------------- mocked external APIs ----------------
 const cf = { orders: {}, refunds: {}, calls: [] };
-const ek = { shipments: {}, calls: [], track: {} };
+const ek = { shipments: {}, calls: [], track: {}, addresses: [] };
 global.fetch = async (url, opts = {}) => {
   const u = new URL(url); const body = opts.body ? JSON.parse(opts.body) : null; const m = opts.method || 'GET';
   const json = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data), json: async () => data, arrayBuffer: async () => Buffer.from('%PDF-1.4 label') });
@@ -55,7 +55,16 @@ global.fetch = async (url, opts = {}) => {
       const pin = u.pathname.split('/').pop();
       return json(200, { status: pin !== '999999', pincode: Number(pin), remark: '', details: { cod: true, max_cod_amount: 25000, forward_pickup: true, forward_drop: pin !== '999999', city: 'Guntur', state: 'AP' } });
     }
-    if (u.pathname === '/api/v2/address') return json(200, { status: true, alias: body.alias, remark: 'ok' });
+    if (u.pathname === '/api/v2/addresses') return json(200, { data: ek.addresses });
+    if (u.pathname === '/api/v2/address') {
+      ek.addresses.push({ ...body, alias: body.alias, pincode: body.pincode });
+      return json(200, { status: true, alias: body.alias, remark: 'ok' });
+    }
+    if (u.pathname === '/data/pricing/estimate') {
+      const wg = Math.max(1, Number(body?.weight) || 1000);
+      const base = wg <= 2000 ? 90 : 90 + 35 * Math.ceil((wg - 2000) / 1000);
+      return json(200, { total: Number((base * 1.18).toFixed(2)), billingWeight: wg, volumetricWeight: wg, zone: 'Z1' });
+    }
     if (u.pathname === '/api/v1/package/create') {
       const id = '500999A' + (Object.keys(ek.shipments).length + 1000);
       ek.shipments[id] = body; return json(200, { status: true, remark: 'Successfully created shipment', tracking_id: id, vendor: 'EKART', barcodes: { wbn: 'W' + id, order: body.order_number } });
@@ -158,7 +167,9 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   check('Stock', 'After payment stock is sold (reserved→sold), not double-deducted', get('inventory/honey').availableQuantity === 4 && get('inventory/honey').reservedQuantity === 0 && get('inventory/honey').quantity === 4, JSON.stringify(get('inventory/honey')));
   const vo = vendorOrder(oid, vamsi), ro = vendorOrder(oid, ravi);
   check('R1', 'Vamsi 15% on ₹900 → ₹765 vendor / ₹135 BioCart; Ravi 20% on ₹700 → ₹560 / ₹140', vo.vendorPayablePaise === 76500 && vo.commissionPaise === 13500 && ro.vendorPayablePaise === 56000 && ro.commissionPaise === 14000, `vamsi ${vo.vendorPayablePaise}/${vo.commissionPaise}, ravi ${ro.vendorPayablePaise}/${ro.commissionPaise}`);
-  check('R2', 'Gateway fee not estimated; marked pending reconciliation; vendor share untouched', paid.financialSummary.gatewayFeeStatus === 'pending_reconciliation' && wallet(vamsi).pending === 76500, `wallet pending=${wallet(vamsi).pending}`);
+  check('R2', 'Gateway fee not estimated; marked pending reconciliation; courier ₹106.20 held from Vamsi share (₹765 − ₹106.20 = ₹658.80)',
+    paid.financialSummary.gatewayFeeStatus === 'pending_reconciliation' && vo.vendorPayablePaise === 76500 && vo.courier?.estimatedChargePaise === 10620 && wallet(vamsi).pending === 65880,
+    `wallet pending=${wallet(vamsi).pending}, held=${vo.courier?.estimatedChargePaise}`);
   const company = get('company_wallet/main') || {};
   check('LOGIC-02', 'Company wallet: commission ₹275 booked', company.commissionEarnedPaise === 27500, JSON.stringify(company));
   const pdfFile = [...fake.files.keys()].find((k) => k.endsWith(`invoices/cust1/${oid}.pdf`));
@@ -192,7 +203,8 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   ek.track[awb] = { _id: awb, track: { status: 'Delivered', ctime: Date.now(), desc: 'Delivered Successfully', details: [{ status: 'Picked Up', ctime: Date.now() - 86400000, desc: 'Picked' }, { status: 'Delivered', ctime: Date.now(), desc: 'Delivered Successfully' }] } };
   const fakeHook = await http('ekartWebhook', { id: 'NOT_A_REAL_AWB', status: 'Delivered' });
   await http('ekartWebhook', { id: awb, status: 'Delivered' });
-  check('LOGIC-13/17', 'Delivery comes from EKART tracking API; vendor earnings → available', vendorOrder(oid, vamsi).status === 'delivered' && vendorOrder(oid, vamsi).earnings.state === 'eligible' && wallet(vamsi).available === 76500 && wallet(vamsi).pending === 0,
+  check('LOGIC-13/17', 'Delivery comes from EKART tracking API; net vendor earnings (₹658.80) → available',
+    vendorOrder(oid, vamsi).status === 'delivered' && vendorOrder(oid, vamsi).earnings.state === 'eligible' && wallet(vamsi).available === 65880 && wallet(vamsi).pending === 0 && vendorOrder(oid, vamsi).netPayoutPaise === 65880,
     `forged hook=${fakeHook.code}; vamsi status=${vendorOrder(oid, vamsi).status} earnings=${vendorOrder(oid, vamsi).earnings.state} wallet=${JSON.stringify({ p: wallet(vamsi).pending, a: wallet(vamsi).available })}`);
 
   // Ravi rejects → partial refund via Cashfree, idempotent
@@ -214,14 +226,16 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const sid = `${r.cycleId}_${vamsi}`;
   const st = get(`vendor_settlements/${sid}`);
   const again = await settlement.runSettlementCycle(nextTue, 'test');
-  check('LOGIC-06/07/08', 'Delivered order settles in the next Tue–Mon cycle, once', st?.status === 'ready_for_payment' && st.amountPaise === 76500 && again.skipped === 'already_completed' && wallet(vamsi).settling === 76500 && wallet(vamsi).available === 0,
+  check('LOGIC-06/07/08', 'Delivered order settles net earnings (₹658.80) in the next Tue–Mon cycle, once',
+    st?.status === 'ready_for_payment' && st.amountPaise === 65880 && again.skipped === 'already_completed' && wallet(vamsi).settling === 65880 && wallet(vamsi).available === 0,
     `current cycle created=${thisWeek.created}; next ${r.cycleId}: ${st?.status} ₹${st?.amount}; rerun=${again.skipped}`);
   check('LOGIC-06', 'Scheduler is Tuesday 18:00 Asia/Kolkata', fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.schedule === '0 18 * * 2' && fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.timeZone === 'Asia/Kolkata', JSON.stringify(fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger));
-  const wrongAmt = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 70000 });
-  const vendorPays = await call('markSettlementPaid', VAMSI, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 76500 });
-  const payOk = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 76500 });
-  const payTwice = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 76500 });
-  check('R7 / BC-FIN-026/029', 'Manual payout: exact amount + UTR, admin only, once', !wrongAmt.ok && !vendorPays.ok && payOk.ok && !payTwice.ok && wallet(vamsi).paidOut === 76500 && wallet(vamsi).settling === 0 && vendorOrder(oid, vamsi).earnings.state === 'settled',
+  const wrongAmt = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 60000 });
+  const vendorPays = await call('markSettlementPaid', VAMSI, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 65880 });
+  const payOk = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 65880 });
+  const payTwice = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 65880 });
+  check('R7 / BC-FIN-026/029', 'Manual payout: exact amount + UTR, admin only, once',
+    !wrongAmt.ok && !vendorPays.ok && payOk.ok && !payTwice.ok && wallet(vamsi).paidOut === 65880 && wallet(vamsi).settling === 0 && vendorOrder(oid, vamsi).earnings.state === 'settled',
     `wrongAmt=${wrongAmt.err?.slice(0, 50)} | vendor=${vendorPays.err?.slice(0, 40)} | twice=${payTwice.err?.slice(0, 50)} | paidOut=${wallet(vamsi).paidOut}`);
   const retry = await call('retryVendorPayout', ADMIN, { settlementId: sid });
   check('No fake payouts', 'Automatic payout path refuses (no fabricated UTR)', !retry.ok, retry.err);
@@ -245,6 +259,27 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   check('BC-RET-001/006/007', 'Customer cancel before packing → full refund ₹199 incl. shipping, stock restored', cx.ok && refund3?.refund_amount === 199 && get('inventory/rice').availableQuantity === 5 && get(`orders/${o3.data.orderId}`).status === 'cancelled', `refund=${refund3?.refund_amount} rice=${get('inventory/rice').availableQuantity} status=${get(`orders/${o3.data.orderId}`).status}`);
   const cxShipped = await call('cancelOrder', CUST, { orderId: oid, reason: 'late' });
   check('BC-RET-004', 'Customer cannot cancel after shipping', !cxShipped.ok, cxShipped.err);
+
+  // ---------- COD flow & remittance ----------
+  await call('updateFinancialPolicy', ADMIN, { codEnabled: true, codMinOrder: 100, codMaxOrder: 5000 });
+  store.set('products/rice', { ...get('products/rice'), codAllowed: true });
+  const codOrder = await call('createOrder', CUST, { items: [{ productId: 'rice', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000012' });
+  const codOid = codOrder.data?.orderId;
+  await call('updateVendorOrderStatus', ADMIN, { orderId: codOid, vendorId: 'biocart', newStatus: 'accepted' });
+  await call('updateVendorOrderStatus', ADMIN, { orderId: codOid, vendorId: 'biocart', newStatus: 'processing' });
+  await call('updateVendorOrderStatus', ADMIN, { orderId: codOid, vendorId: 'biocart', newStatus: 'packed' });
+  store.set('vendors/biocart', { ...get('vendors/biocart'), phone: '9000000000', addresses: { pickupAddress: { addressLine1: 'BioCart Hub', city: 'Guntur', state: 'AP', pinCode: '522001' } } });
+  await call('registerEkartPickupAddress', ADMIN, { vendorId: 'biocart' });
+  const codShip = await call('createEkartShipment', ADMIN, { orderNumber: codOid, vendorId: 'biocart', weightGrams: 1000, lengthCm: 15, widthCm: 10, heightCm: 10 });
+  const codAwb = codShip.data?.waybill;
+  ek.track[codAwb] = { _id: codAwb, track: { status: 'Delivered', ctime: Date.now(), desc: 'COD Collected' } };
+  await http('ekartWebhook', { id: codAwb, status: 'Delivered' });
+  const codSubBeforeRemit = vendorOrder(codOid, 'biocart');
+  await call('markCodRemitted', ADMIN, { orderId: codOid, reference: 'EKCOD998877' });
+  const codSubAfterRemit = vendorOrder(codOid, 'biocart');
+  check('COD-01 / Remittance', 'COD order delivered awaits EKART remittance, then markCodRemitted marks earnings eligible',
+    codOrder.ok && codSubBeforeRemit?.earnings?.state === 'awaiting_cod_remittance' && codSubAfterRemit?.earnings?.state === 'eligible' && get(`orders/${codOid}`)?.paymentStatus === 'paid',
+    `before=${codSubBeforeRemit?.earnings?.state} after=${codSubAfterRemit?.earnings?.state} pay=${get(`orders/${codOid}`)?.paymentStatus}`);
 
   // ---------- security odds ----------
   store.set(`users/${vamsi}`, { ...get(`users/${vamsi}`) });

@@ -107,6 +107,7 @@ export const provisionBioCartOwner = onCall({ region: 'asia-southeast1' }, async
 // users/{uid} docs in one step, so vendorId === ownerUid.
 // ==========================================================
 interface CreateVendorAccountPayload {
+  applicantUid?: string;
   businessName: string;
   ownerName: string;
   email: string;
@@ -148,6 +149,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
   }
 
   const data = request.data as CreateVendorAccountPayload;
+  const applicantUid = typeof data.applicantUid === 'string' ? data.applicantUid.trim() : '';
   const businessName = typeof data.businessName === 'string' ? data.businessName.trim() : '';
   const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
   const ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim() : '';
@@ -158,30 +160,55 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     throw new HttpsError('invalid-argument', 'businessName and email are required.');
   }
 
-  // Generate a temp password the admin can hand to the vendor (or the vendor
-  // can use "Forgot password" immediately — either works).
-  const tempPassword = `${randomBytes(24).toString('base64url')}Aa1!`;
+  let userRecord: any;
+  let tempPassword: string | undefined;
+  let mustChangePassword = false;
 
-  let userRecord;
-  try {
-    userRecord = await getAuth().createUser({
-      email,
-      password: tempPassword,
-      displayName: ownerName || businessName,
-      // The admin typed this email for the vendor; without this flag the vendor
-      // could not pass isVendorOwner() in the security rules.
-      emailVerified: true,
-      phoneNumber: undefined
-    });
-  } catch (err: any) {
-    if ((err as any)?.code === 'auth/email-already-exists') {
-      throw new HttpsError('already-exists', 'A BioCart account already uses this email.');
+  if (applicantUid) {
+    const appSnap = await db.collection('vendor_applications').doc(applicantUid).get();
+    if (!appSnap.exists || appSnap.data()?.status !== 'APPROVED_FOR_ONBOARDING') {
+      throw new HttpsError('failed-precondition', 'Vendor application must be approved for onboarding first.');
     }
-    console.error('Vendor account creation failed:', err);
-    throw new HttpsError('internal', 'Could not create the vendor login.');
+    try {
+      userRecord = await getAuth().getUser(applicantUid);
+    } catch {
+      throw new HttpsError('not-found', 'Applicant Firebase Auth user was not found.');
+    }
+    if (!userRecord.emailVerified) {
+      throw new HttpsError('failed-precondition', 'Applicant must verify their email before vendor activation.');
+    }
+    const existingProfile = await db.collection('users').doc(applicantUid).get();
+    const existingRole = existingProfile.data()?.role;
+    if (existingRole === 'admin' || existingRole === 'super_admin') {
+      throw new HttpsError('permission-denied', 'Cannot convert an administrator account into a vendor.');
+    }
+  } else {
+    // Generate a temp password the admin can hand to the vendor (or the vendor
+    // can use "Forgot password" immediately — either works).
+    tempPassword = `${randomBytes(24).toString('base64url')}Aa1!`;
+    mustChangePassword = true;
+
+    try {
+      userRecord = await getAuth().createUser({
+        email,
+        password: tempPassword,
+        displayName: ownerName || businessName,
+        // The admin typed this email for the vendor; without this flag the vendor
+        // could not pass isVendorOwner() in the security rules.
+        emailVerified: true,
+        phoneNumber: undefined
+      });
+    } catch (err: any) {
+      if ((err as any)?.code === 'auth/email-already-exists') {
+        throw new HttpsError('already-exists', 'A BioCart account already uses this email.');
+      }
+      console.error('Vendor account creation failed:', err);
+      throw new HttpsError('internal', 'Could not create the vendor login.');
+    }
   }
 
   const uid = userRecord.uid;
+  const resolvedEmail = (userRecord.email || email).toLowerCase();
   await getAuth().setCustomUserClaims(uid, { role: 'vendor' });
 
   const now = new Date().toISOString();
@@ -194,7 +221,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     storeName: businessName,
     businessName,
     ownerName,
-    email,
+    email: resolvedEmail,
     phone,
     description: data.description || '',
     website: data.website || '',
@@ -207,39 +234,63 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     commission: { baseRateBps: Math.round(commissionRate * 100) },
     createdAt: now,
     updatedAt: now
-  });
+  }, { merge: true });
 
-  batch.set(db.collection('vendors').doc(uid).collection('private').doc('settlement'), { ...(data.settlement || {}), updatedAt: now });
+  batch.set(db.collection('vendors').doc(uid).collection('private').doc('settlement'), { ...(data.settlement || {}), updatedAt: now }, { merge: true });
 
   batch.set(db.collection('users').doc(uid), {
     uid,
-    email,
+    email: resolvedEmail,
     name: ownerName || businessName,
     role: 'vendor',
     status: 'active',
-    mustChangePassword: true,
-    createdAt: now,
-    updatedAt: now
-  });
-
-  batch.set(db.collection('vendor_wallets').doc(uid), {
     vendorId: uid,
-    ownerUid: uid,
-    availableBalance: 0,
-    lifetimeGross: 0,
-    lifetimeCommission: 0,
-    lifetimeSettled: 0,
-    pending: 0,
-    onHold: 0,
-    settling: 0,
-    paidOut: 0,
+    mustChangePassword,
     createdAt: now,
     updatedAt: now
-  });
+  }, { merge: true });
+
+  const walletRef = db.collection('vendor_wallets').doc(uid);
+  const walletSnap = await walletRef.get();
+  if (!walletSnap.exists) {
+    batch.set(walletRef, {
+      vendorId: uid,
+      ownerUid: uid,
+      availableBalance: 0,
+      lifetimeGross: 0,
+      lifetimeCommission: 0,
+      lifetimeSettled: 0,
+      pending: 0,
+      onHold: 0,
+      settling: 0,
+      paidOut: 0,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+
+  if (applicantUid) {
+    batch.update(db.collection('vendor_applications').doc(applicantUid), {
+      status: 'ONBOARDED',
+      vendorId: uid,
+      onboardedAt: now,
+      onboardedBy: request.auth.uid,
+      updatedAt: now,
+    });
+    batch.set(db.collection('notifications').doc(`vendor_onboarded_${uid}`), {
+      userId: uid,
+      vendorId: uid,
+      type: 'vendor_application_onboarded',
+      title: 'Vendor account activated',
+      message: `Your vendor store "${businessName}" is active. You can now sign in to BioCart Vendor Web & Android.`,
+      createdAt: now,
+      read: false,
+    });
+  }
 
   await batch.commit();
 
-  return { success: true, uid, tempPassword, email, mustChangePassword: true };
+  return { success: true, uid, tempPassword, email: resolvedEmail, mustChangePassword };
 });
 
 export const clearMustChangePassword = onCall({ region: 'asia-southeast1' }, async (request) => {
@@ -920,3 +971,6 @@ export {
 } from './ekart';
 export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, retryVendorPayout } from './settlement';
 export { updateFinancialPolicy, setProductStock } from './policyAdmin';
+export { saveVendorCatalog, reviewVendorCatalogProduct, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
+export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange } from './vendorNotifications';
+export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';

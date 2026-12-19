@@ -7,43 +7,54 @@ import { VendorOrders } from './VendorOrders';
 import { VendorWallet } from './VendorWallet';
 import { VendorSettings } from './VendorSettings';
 import { VendorCoupons } from './VendorCoupons';
+import { UploadCatalog } from './UploadCatalog';
+import { VendorNotifications } from './VendorNotifications';
+import { VendorAppDownload } from './VendorAppDownload';
 import { RoleGuard } from '../../guards/RoleGuard';
 import { useVendor } from '../../hooks/useVendor';
-
 import { BioCartLoader } from '../ui/BioCartLoader';
 
-export const VendorConsole: React.FC = () => {
+const VALID_VENDOR_SECTIONS: VendorSection[] = [
+  'dashboard',
+  'products',
+  'catalog',
+  'orders',
+  'notifications',
+  'coupons',
+  'wallet',
+  'vendor-app',
+  'settings',
+];
+
+const VendorConsoleContent: React.FC = () => {
   const [activeSection, setActiveSection] = useState<VendorSection>('dashboard');
   const { vendorId, vendorData, loading, error, errorMessage, refetch } = useVendor();
 
   useEffect(() => {
     const handleLocationChange = () => {
-      // 1. Check window.location.hash (e.g., #vendor/settings or #settings)
-      const hash = window.location.hash.replace('#', '');
+      const hash = window.location.hash.replace(/^#\/?/, '');
       if (hash.startsWith('vendor/')) {
-        const sec = hash.split('/')[1];
-        if (sec) setActiveSection(sec as VendorSection);
-        return;
-      } else if (['dashboard', 'products', 'orders', 'coupons', 'wallet', 'settings'].includes(hash)) {
+        const sec = hash.split('/')[1] as VendorSection;
+        if (VALID_VENDOR_SECTIONS.includes(sec)) {
+          setActiveSection(sec);
+          return;
+        }
+      } else if (VALID_VENDOR_SECTIONS.includes(hash as VendorSection)) {
         setActiveSection(hash as VendorSection);
         return;
       }
 
-      // 2. Check window.location.pathname (e.g., /vendor/settings or /vendor/coupons)
       const pathParts = window.location.pathname.replace(/^\/+/, '').split('/');
       if (pathParts[0] === 'vendor') {
-        const subRoute = pathParts[1];
-        if (subRoute && ['dashboard', 'products', 'orders', 'coupons', 'wallet', 'settings'].includes(subRoute)) {
-          setActiveSection(subRoute as VendorSection);
+        const subRoute = pathParts[1] as VendorSection;
+        if (subRoute && VALID_VENDOR_SECTIONS.includes(subRoute)) {
+          setActiveSection(subRoute);
           return;
         }
       }
     };
-    
-    // Run once on mount
+
     handleLocationChange();
-    
-    // Listen for external navigation and history events
     window.addEventListener('hashchange', handleLocationChange);
     window.addEventListener('popstate', handleLocationChange);
     return () => {
@@ -105,7 +116,7 @@ export const VendorConsole: React.FC = () => {
               Check Identity Again
             </button>
             <a
-              href="/#contact-us"
+              href="/contact-us"
               className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold"
             >
               Contact Support
@@ -116,32 +127,43 @@ export const VendorConsole: React.FC = () => {
     );
   }
 
-
   const handleSectionChange = (sec: VendorSection) => {
     setActiveSection(sec);
-    window.location.hash = `vendor/${sec}`;
+    const targetPath = sec === 'dashboard' ? '/vendor' : `/vendor/${sec}`;
+    if (window.location.pathname !== targetPath || window.location.hash) {
+      window.history.pushState(null, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const renderContent = () => {
     switch (activeSection) {
       case 'dashboard': return <VendorDashboardHome />;
       case 'products': return <VendorProducts />;
+      case 'catalog': return <UploadCatalog />;
       case 'orders': return <VendorOrders />;
+      case 'notifications': return <VendorNotifications onNavigateSection={handleSectionChange} />;
       case 'coupons': return <VendorCoupons />;
       case 'wallet': return <VendorWallet />;
+      case 'vendor-app': return <VendorAppDownload />;
       case 'settings': return <VendorSettings />;
       default: return <VendorDashboardHome />;
     }
   };
 
   return (
-    <AuthGuard>
-      <RoleGuard allowedRoles={['vendor', 'admin', 'super_admin']}>
-        <VendorLayout activeSection={activeSection} onSectionChange={handleSectionChange} vendorData={vendorData}>
-          {renderContent()}
-        </VendorLayout>
-      </RoleGuard>
-    </AuthGuard>
+    <VendorLayout activeSection={activeSection} onSectionChange={handleSectionChange} vendorData={vendorData}>
+      {renderContent()}
+    </VendorLayout>
   );
 };
+
+export const VendorConsole: React.FC = () => (
+  <AuthGuard>
+    <RoleGuard allowedRoles={['vendor', 'admin', 'super_admin']}>
+      <VendorConsoleContent />
+    </RoleGuard>
+  </AuthGuard>
+);
+
 export default VendorConsole;

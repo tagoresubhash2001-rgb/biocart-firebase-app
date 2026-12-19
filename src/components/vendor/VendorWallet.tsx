@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useVendor } from '../../hooks/useVendor';
 import { db } from '../../config/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { Wallet, TrendingUp, DollarSign, Clock, AlertCircle, CheckCircle } from 'lucide-react';
+import { doc, collection, onSnapshot, query, where } from 'firebase/firestore';
+import { Wallet, TrendingUp, DollarSign, Clock, AlertCircle, CheckCircle, Landmark } from 'lucide-react';
 import { WalletEntity } from '../../types';
 import { AdminService } from '../../services/AdminService';
 import { BioCartLoader } from '../ui/BioCartLoader';
@@ -13,6 +13,7 @@ export const VendorWallet: React.FC = () => {
   const [dataLoading, setDataLoading] = useState(true);
   const [ledgerEntries, setLedgerEntries] = useState<any[]>([]);
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [settlements, setSettlements] = useState<any[]>([]);
 
   useEffect(() => {
     if (vendorLoading) return;
@@ -45,9 +46,22 @@ export const VendorWallet: React.FC = () => {
       setLedgerLoading(false);
     }, vendorId);
 
+    const settlementsQuery = query(collection(db, 'vendor_settlements'), where('vendorId', '==', vendorId));
+    const unsubSettlements = onSnapshot(
+      settlementsQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        setSettlements(list);
+      },
+      () => undefined
+    );
+
     return () => {
       unsubWallet();
       unsubLedger();
+      unsubSettlements();
     };
   }, [vendorId, vendorLoading]);
 
@@ -128,6 +142,63 @@ export const VendorWallet: React.FC = () => {
         </div>
       </div>
       
+      {/* Weekly Tuesday Settlements */}
+      <div className="bg-white rounded-2xl border border-slate-150 shadow-sm p-6 mt-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="font-bold text-lg text-charcoal-900 flex items-center gap-2">
+              <Landmark className="w-5 h-5 text-emerald-600" />
+              Tuesday Settlement Batches
+            </h3>
+            <p className="text-xs text-slate-500">Scheduled weekly cycles (Tue–Mon IST) with bank transfer UTR verification.</p>
+          </div>
+          {(wallet as any).adjustmentDue > 0 && (
+            <span className="text-xs font-bold px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
+              Post-Payout Adjustment Due: {formatMoney((wallet as any).adjustmentDue)}
+            </span>
+          )}
+        </div>
+
+        {settlements.length === 0 ? (
+          <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
+            <p className="text-xs text-slate-500 font-medium">No weekly settlement batches generated yet.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-2.5 px-3">Cycle</th>
+                  <th className="py-2.5 px-3">Orders</th>
+                  <th className="py-2.5 px-3">Gross / Net</th>
+                  <th className="py-2.5 px-3">UTR Reference</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-150">
+                {settlements.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/50">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-800">{s.cycleId || s.id}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{s.orderCount || 0} order(s)</td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-emerald-700">₹{((s.amountPaise || 0) / 100).toFixed(2)}</td>
+                    <td className="py-2.5 px-3 font-mono text-slate-600">{s.utr ? `${s.utr} (${s.paidOn || ''})` : 'Pending Bank Payout'}</td>
+                    <td className="py-2.5 px-3 text-center">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                        s.status === 'paid'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {String(s.status || 'pending').replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <div className="bg-white rounded-2xl border border-slate-150 shadow-sm p-6 mt-6">
         <div className="flex items-center justify-between mb-4">
           <div>

@@ -1,0 +1,202 @@
+package `in`.biocart.vendor.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import `in`.biocart.vendor.data.AppUpdateStage
+import `in`.biocart.vendor.ui.VendorUiState
+import `in`.biocart.vendor.ui.components.SectionHeader
+import `in`.biocart.vendor.ui.theme.BioCartBorder
+import `in`.biocart.vendor.ui.theme.BioCartMuted
+
+@Composable
+fun ProfileSettingsScreen(
+    state: VendorUiState,
+    onSavePreferences: (String, String, Boolean, Boolean, Boolean) -> Unit,
+    onSyncToken: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onCancelUpdate: () -> Unit,
+    onInstallDownloadedUpdate: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val v = state.vendor
+    var phone by remember(v?.phone) { mutableStateOf(v?.phone.orEmpty()) }
+    var description by remember(v?.description) { mutableStateOf(v?.description.orEmpty()) }
+    var notifyOrders by remember(v?.notifyOrders) { mutableStateOf(v?.notifyOrders ?: true) }
+    var notifyLowStock by remember(v?.notifyLowStock) { mutableStateOf(v?.notifyLowStock ?: true) }
+    var notifySettlements by remember(v?.notifySettlements) { mutableStateOf(v?.notifySettlements ?: true) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            SectionHeader("Profile & Settings", "Store details, pickup address, and FCM notification status")
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(v?.storeName.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Owner: ${v?.ownerName.orEmpty()}", fontSize = 13.sp)
+                    Text("Email: ${v?.email.orEmpty()}", fontSize = 13.sp, color = BioCartMuted)
+                    Text("Commission: ${v?.commissionRate ?: 0.0}%", fontSize = 13.sp, color = Color(0xFF065F46), fontWeight = FontWeight.SemiBold)
+                    if (v?.pickupAddressLine1?.isNotBlank() == true) {
+                        Text(
+                            "Pickup: ${v.pickupAddressLine1}, ${v.pickupCity}, ${v.pickupState} ${v.pickupPincode}",
+                            fontSize = 12.sp,
+                            color = BioCartMuted
+                        )
+                    }
+                    if (v?.ekartPickupAlias?.isNotBlank() == true) {
+                        Text("EKART Pickup Alias: ${v.ekartPickupAlias}", fontSize = 12.sp, color = BioCartMuted)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Editable Contact & Alert Preferences", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Business Phone") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Store Description") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ToggleRow("Order & Shipment Alerts", notifyOrders) { notifyOrders = it }
+                    ToggleRow("Low Stock & Out of Stock Alerts", notifyLowStock) { notifyLowStock = it }
+                    ToggleRow("Payment & Settlement Alerts", notifySettlements) { notifySettlements = it }
+
+                    Button(
+                        onClick = { onSavePreferences(phone, description, notifyOrders, notifyLowStock, notifySettlements) },
+                        enabled = !state.actionBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save Settings") }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Push Notifications (FCM)", fontWeight = FontWeight.Bold)
+                    Text(state.fcmTokenStatus, fontSize = 12.sp, color = BioCartMuted)
+                    OutlinedButton(onClick = onSyncToken) { Text("Refresh Push Token") }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val upd = state.appUpdate
+                    Text("Application Version & Updates", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Installed: v${upd.installedVersionName} (Build ${upd.installedVersionCode})",
+                        fontSize = 12.sp,
+                        color = BioCartMuted
+                    )
+                    upd.latestRelease?.let { rel ->
+                        Text(
+                            "Latest Published: v${rel.versionName} (Build ${rel.versionCode}) · ${rel.minAndroidVersion}",
+                            fontSize = 12.sp,
+                            color = if (rel.versionCode > upd.installedVersionCode) Color(0xFF065F46) else BioCartMuted
+                        )
+                        if (rel.releaseNotes.isNotBlank()) {
+                            Text(rel.releaseNotes, fontSize = 12.sp, color = Color(0xFF334155))
+                        }
+                    }
+                    upd.errorMessage?.let { err ->
+                        Text(err, fontSize = 12.sp, color = Color(0xFFDC2626))
+                    }
+                    if (upd.stage == AppUpdateStage.DOWNLOADING) {
+                        LinearProgressIndicator(
+                            progress = { (upd.downloadPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Downloading update… ${upd.downloadPercent}%", fontSize = 11.sp, color = BioCartMuted)
+                    } else if (upd.stage == AppUpdateStage.VERIFYING) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Verifying package identity & signature…", fontSize = 11.sp, color = BioCartMuted)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onCheckUpdates,
+                            enabled = upd.stage != AppUpdateStage.CHECKING && upd.stage != AppUpdateStage.DOWNLOADING
+                        ) {
+                            Text(if (upd.stage == AppUpdateStage.CHECKING) "Checking…" else "Check Updates")
+                        }
+                        when (upd.stage) {
+                            AppUpdateStage.DOWNLOADING -> OutlinedButton(onClick = onCancelUpdate) { Text("Cancel") }
+                            AppUpdateStage.READY_TO_INSTALL, AppUpdateStage.PERMISSION_REQUIRED ->
+                                Button(onClick = onInstallDownloadedUpdate) { Text("Install APK") }
+                            AppUpdateStage.UPDATE_AVAILABLE ->
+                                Button(onClick = onDownloadUpdate) { Text("Update Now") }
+                            AppUpdateStage.FAILED -> if (upd.latestRelease != null && upd.latestRelease.versionCode > upd.installedVersionCode) {
+                                Button(onClick = onDownloadUpdate) { Text("Retry Update") }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            OutlinedButton(
+                onClick = onSignOut,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Sign Out", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 13.sp)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}

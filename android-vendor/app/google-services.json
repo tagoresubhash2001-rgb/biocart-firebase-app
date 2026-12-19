@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "941267141960",
+    "project_id": "bio-cart",
+    "storage_bucket": "bio-cart.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:941267141960:android:84745951a149e8e1d61f7d",
+        "android_client_info": {
+          "package_name": "in.biocart.vendor"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "941267141960-ce60m62qg2g3bse8p5mm9tudqmp8gsd3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.biocart.vendor",
+            "certificate_hash": "ef308b013b91bd2eb9b0237f68e70d539278575b"
+          }
+        },
+        {
+          "client_id": "941267141960-pvsbsngjh418th14hfh2gggppko815r4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.biocart.vendor",
+            "certificate_hash": "3cdb26254f7de9d8b6c6a568929a70013163b872"
+          }
+        },
+        {
+          "client_id": "941267141960-76qj9k57159coe6gjcgbi1cghjelujg3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9mjm3cX00s6wdHLan7-oFuI3UVRLgO2E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "941267141960-76qj9k57159coe6gjcgbi1cghjelujg3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

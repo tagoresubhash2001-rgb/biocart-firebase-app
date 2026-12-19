@@ -1,10 +1,13 @@
 import { ErrorBoundary } from '../ui/ErrorBoundary';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import { useAuth } from '../../contexts/AuthContext';
-import { LayoutDashboard, Package, ShoppingBag, Wallet, Settings, Tag, LogOut, Menu, X } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '../../config/firebase';
+import { LayoutDashboard, Package, ShoppingBag, Wallet, Settings, Tag, LogOut, Menu, X, Upload, Bell, Smartphone } from 'lucide-react';
 
-export type VendorSection = 'dashboard' | 'products' | 'orders' | 'coupons' | 'wallet' | 'settings';
+export type VendorSection = 'dashboard' | 'products' | 'catalog' | 'orders' | 'coupons' | 'wallet' | 'notifications' | 'vendor-app' | 'settings';
 
 interface Props {
   activeSection: VendorSection;
@@ -15,19 +18,40 @@ interface Props {
 
 export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, vendorData, children }) => {
   const { userProfile, firebaseUser, logout } = useAuth();
+  const { setTab } = useApp();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  useEffect(() => {
+    if (!firebaseUser?.uid) {
+      setUnreadNotifications(0);
+      return;
+    }
+    const q = query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const unread = snap.docs.filter((d) => !d.data().read && !d.data().isRead).length;
+        setUnreadNotifications(unread);
+      },
+      () => undefined
+    );
+  }, [firebaseUser?.uid]);
 
   // Resolved canonical business name and owner name
   const displayBusinessName = vendorData?.storeName || vendorData?.businessName || (userProfile as any)?.businessName || 'BioCart Partner';
   const displayOwnerName = vendorData?.ownerName || (userProfile?.name && !['biocart', 'biocart vendor', 'biocart user'].includes(userProfile.name.toLowerCase()) ? userProfile.name : '');
   const displayLogo = vendorData?.logo || (userProfile as any)?.logoUrl || null;
 
-  const navItems = [
+  const navItems: { id: VendorSection; label: string; icon: React.FC<{ className?: string }>; nestedUnderProducts?: boolean; badge?: number }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'products', label: 'My Products', icon: Package },
+    { id: 'catalog', label: 'Upload Catalog', icon: Upload, nestedUnderProducts: true },
     { id: 'orders', label: 'My Orders', icon: ShoppingBag },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
     { id: 'coupons', label: 'Coupons', icon: Tag },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
+    { id: 'vendor-app', label: 'Vendor App / Download App', icon: Smartphone },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -90,22 +114,39 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
           </h1>
           <p className="text-sm text-gray-500 mt-2 truncate">{displayOwnerName}</p>
         </div>
-        <nav className="flex-1 px-4 space-y-2 overflow-y-auto">
+        <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto">
           {navItems.map((item) => (
             <button
               key={item.id}
-              onClick={() => { onSectionChange(item.id as VendorSection); setIsMobileOpen(false); }}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
+              onClick={() => { onSectionChange(item.id); setIsMobileOpen(false); }}
+              className={`w-full flex items-center justify-between gap-2 py-3 rounded-xl transition-all ${
+                item.nestedUnderProducts ? 'pl-8 pr-4 text-sm' : 'px-4'
+              } ${
                 activeSection === item.id ? 'bg-emerald-600 text-white font-semibold shadow-lg shadow-emerald-600/20' : 'text-slate-600 hover:text-slate-900 hover:bg-emerald-50'
               }`}
             >
-              <item.icon className="w-5 h-5" />
-              {item.label}
+              <span className="flex items-center gap-3 min-w-0">
+                <item.icon className={`${item.nestedUnderProducts ? 'w-4 h-4' : 'w-5 h-5'} shrink-0`} />
+                <span className="truncate text-left">{item.label}</span>
+              </span>
+              {typeof item.badge === 'number' && item.badge > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                  activeSection === item.id ? 'bg-white text-emerald-700' : 'bg-emerald-100 text-emerald-700'
+                }`}>
+                  {item.badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
         <div className="p-4 border-t border-gray-200">
-          <button onClick={() => { logout(); window.location.hash = ''; }} className="w-full flex items-center gap-3 px-4 py-3 text-red-600 hover:bg-red-50 rounded-xl transition-all">
+          <button
+            onClick={async () => {
+              await logout();
+              setTab('home');
+            }}
+            className="w-full flex items-center gap-3 px-4 py-3 text-red-600 hover:bg-red-50 rounded-xl transition-all cursor-pointer"
+          >
             <LogOut className="w-5 h-5" /> Sign Out
           </button>
         </div>

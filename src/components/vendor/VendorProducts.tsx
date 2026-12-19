@@ -110,9 +110,10 @@ export const VendorProducts: React.FC = () => {
       isBestSeller: false,
       isNewArrival: true,
       isSponsored: false,
-      homepageVisible: true,
-      shopVisible: true,
-      active: true,
+      homepageVisible: false,
+      shopVisible: false,
+      active: false,
+      approvalStatus: 'pending',
       stockQuantity: 100
     });
     setIsModalOpen(true);
@@ -143,7 +144,8 @@ export const VendorProducts: React.FC = () => {
         vendorId: resolvedVendorId,
         name: editingProduct.name.trim(),
         source: editingProduct.source || 'vendor_created',
-        approvalStatus: editingProduct.approvalStatus || (isNew ? 'pending' : 'pending')
+        approvalStatus: 'pending' as const,
+        ...(isNew ? { active: false, homepageVisible: false, shopVisible: false } : {}),
       };
       if (!isNew && editingProduct.id) {
         // Use submitProductChange Cloud Function for existing vendor products

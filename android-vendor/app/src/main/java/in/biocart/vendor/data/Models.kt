@@ -1,0 +1,330 @@
+package `in`.biocart.vendor.data
+
+data class VendorProfile(
+    val id: String = "",
+    val ownerUid: String = "",
+    val storeName: String = "",
+    val businessName: String = "",
+    val ownerName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val description: String = "",
+    val website: String = "",
+    val status: String = "",
+    val commissionRate: Double = 0.0,
+    val pickupAddressLine1: String = "",
+    val pickupCity: String = "",
+    val pickupState: String = "",
+    val pickupPincode: String = "",
+    val ekartPickupAlias: String = "",
+    val notifyOrders: Boolean = true,
+    val notifyLowStock: Boolean = true,
+    val notifySettlements: Boolean = true
+)
+
+data class VendorOrderItem(
+    val productId: String = "",
+    val name: String = "",
+    val variant: String? = null,
+    val quantity: Int = 0,
+    val price: Double = 0.0,
+    val total: Double = 0.0
+)
+
+data class FulfilmentInfo(
+    val name: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val city: String = "",
+    val state: String = "",
+    val zip: String = "",
+    val paymentMode: String = "",
+    val codAmountPaise: Long = 0L
+)
+
+data class VendorOrder(
+    val orderNumber: String = "",
+    val vendorId: String = "",
+    val status: String = "new",
+    val shipmentStatus: String = "pending",
+    val paymentMethod: String = "",
+    val paymentStatus: String = "",
+    val subtotal: Double = 0.0,
+    val commissionAmount: Double = 0.0,
+    val vendorPayable: Double = 0.0,
+    val netPayout: Double = 0.0,
+    val courierChargePaise: Long = 0L,
+    val trackingNumber: String? = null,
+    val awbNumber: String? = null,
+    val rejectionReason: String? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAt: String = "",
+    val items: List<VendorOrderItem> = emptyList(),
+    val fulfilment: FulfilmentInfo = FulfilmentInfo()
+)
+
+data class ShipmentRecord(
+    val id: String = "",
+    val orderNumber: String = "",
+    val vendorId: String = "",
+    val trackingNumber: String = "",
+    val waybill: String = "",
+    val status: String = "",
+    val carrier: String = "ekart",
+    val carrierStatus: String = "",
+    val labelUrl: String? = null,
+    val updatedAt: String = ""
+)
+
+data class TrackingScan(
+    val status: String = "",
+    val instructions: String = "",
+    val location: String = "",
+    val timestamp: String = ""
+)
+
+data class LiveTrackingResult(
+    val waybill: String = "",
+    val status: String = "",
+    val carrierStatus: String = "",
+    val expectedDeliveryDate: String? = null,
+    val scans: List<TrackingScan> = emptyList()
+)
+
+data class ProductRecord(
+    val id: String = "",
+    val vendorId: String = "",
+    val name: String = "",
+    val category: String = "",
+    val sku: String = "",
+    val price: Double = 0.0,
+    val mrp: Double = 0.0,
+    val stockQuantity: Int = 0,
+    val availableQuantity: Int = 0,
+    val reservedQuantity: Int = 0,
+    val stockStatus: String = "In Stock",
+    val image: String = "",
+    val active: Boolean = true,
+    val approvalStatus: String = "approved"
+)
+
+data class CatalogDraftItem(
+    val id: String,
+    val name: String = "",
+    val description: String = "",
+    val category: String = "",
+    val categoryId: String = "",
+    val originalPrice: String = "",
+    val mrp: String = "",
+    val price: String = "",
+    val imagePath: String = "",
+    val additionalImagePaths: List<String> = emptyList(),
+    val weight: String = "",
+    val unit: String = "",
+    val stockQuantity: String = "",
+    val variants: String = "",
+    val isUploadingImage: Boolean = false
+)
+
+data class CatalogSubmission(
+    val id: String = "",
+    val batchId: String = "",
+    val vendorId: String = "",
+    val name: String = "",
+    val description: String = "",
+    val category: String = "",
+    val categoryId: String = "",
+    val originalPrice: Double = 0.0,
+    val mrp: Double = 0.0,
+    val price: Double = 0.0,
+    val image: String = "",
+    val images: List<String> = emptyList(),
+    val weight: Double? = null,
+    val unit: String = "",
+    val stockQuantity: Int = 0,
+    val variants: List<String> = emptyList(),
+    val status: String = "PENDING_REVIEW",
+    val adminFeedback: String? = null,
+    val submittedAt: String? = null,
+    val updatedAt: String = ""
+)
+
+data class VendorNotification(
+    val id: String = "",
+    val userId: String = "",
+    val vendorId: String = "",
+    val type: String = "",
+    val title: String = "",
+    val message: String = "",
+    val orderId: String? = null,
+    val submissionId: String? = null,
+    val productId: String? = null,
+    val settlementId: String? = null,
+    val createdAt: String = "",
+    val read: Boolean = false
+)
+
+data class WalletSummary(
+    val availablePaise: Long = 0L,
+    val pendingPaise: Long = 0L,
+    val settlingPaise: Long = 0L,
+    val onHoldPaise: Long = 0L,
+    val paidOutPaise: Long = 0L,
+    val lifetimeGrossPaise: Long = 0L,
+    val adjustmentDuePaise: Long = 0L
+)
+
+data class SettlementRecord(
+    val id: String = "",
+    val cycleId: String = "",
+    val amountPaise: Long = 0L,
+    val status: String = "",
+    val utr: String? = null,
+    val paidOn: String? = null,
+    val orderCount: Int = 0,
+    val createdAt: String = ""
+)
+
+data class LedgerEntry(
+    val id: String = "",
+    val entryType: String = "",
+    val direction: String = "",
+    val amountPaise: Long = 0L,
+    val orderNumber: String? = null,
+    val description: String = "",
+    val status: String = "",
+    val createdAt: String = ""
+)
+
+data class CategoryOption(
+    val id: String,
+    val name: String,
+    val parentId: String? = null
+)
+
+data class AppReleaseManifest(
+    val id: String = "",
+    val packageName: String = "in.biocart.vendor",
+    val versionName: String = "",
+    val versionCode: Long = 0L,
+    val minSupportedVersionCode: Long = 1L,
+    val minAndroidVersion: String = "Android 7.0 (API 24)",
+    val mandatory: Boolean = false,
+    val active: Boolean = true,
+    val releaseNotes: String = "",
+    val apkStoragePath: String = "",
+    val apkDownloadUrl: String = "",
+    val apkSizeBytes: Long = 0L,
+    val apkSha256: String = "",
+    val certSha256: String = "",
+    val publishedAt: String = ""
+)
+
+enum class AppUpdateStage {
+    IDLE,
+    CHECKING,
+    UP_TO_DATE,
+    UPDATE_AVAILABLE,
+    DOWNLOADING,
+    VERIFYING,
+    READY_TO_INSTALL,
+    PERMISSION_REQUIRED,
+    FAILED
+}
+
+data class AppUpdateState(
+    val stage: AppUpdateStage = AppUpdateStage.IDLE,
+    val installedVersionName: String = "1.0.0",
+    val installedVersionCode: Long = 1L,
+    val latestRelease: AppReleaseManifest? = null,
+    val isMandatory: Boolean = false,
+    val dismissedOptional: Boolean = false,
+    val downloadPercent: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val errorMessage: String? = null
+)
+
+object AppUpdateEvaluator {
+    fun normalizeSha256(raw: String): String =
+        raw.replace(Regex("[^a-fA-F0-9]"), "").lowercase()
+
+    fun isUpdateAvailable(installedVersionCode: Long, release: AppReleaseManifest?): Boolean {
+        if (release == null || !release.active) return false
+        return release.versionCode > installedVersionCode && release.apkDownloadUrl.isNotBlank()
+    }
+
+    fun isMandatoryUpdate(installedVersionCode: Long, release: AppReleaseManifest?): Boolean {
+        if (!isUpdateAvailable(installedVersionCode, release) || release == null) return false
+        return release.mandatory || installedVersionCode < release.minSupportedVersionCode
+    }
+
+    fun doCertificatesMatch(
+        installedSignersSha256: List<String>,
+        archiveSignersSha256: List<String>,
+        manifestCertSha256: String
+    ): Boolean {
+        val archiveNorm = archiveSignersSha256.map(::normalizeSha256).filter { it.length == 64 }.toSet()
+        if (archiveNorm.isEmpty()) return false
+        val installedNorm = installedSignersSha256.map(::normalizeSha256).filter { it.length == 64 }.toSet()
+        if (installedNorm.isNotEmpty() && archiveNorm.intersect(installedNorm).isEmpty()) {
+            return false
+        }
+        val expectedManifest = normalizeSha256(manifestCertSha256)
+        if (expectedManifest.length == 64 && !archiveNorm.contains(expectedManifest)) {
+            return false
+        }
+        return true
+    }
+
+    fun doApkChecksumsMatch(computedSha256: String, expectedApkSha256: String): Boolean {
+        val expected = normalizeSha256(expectedApkSha256)
+        if (expected.length != 64) return true
+        return normalizeSha256(computedSha256) == expected
+    }
+}
+
+object CatalogValidator {
+    fun validateProduct(item: CatalogDraftItem): List<String> {
+        val errors = mutableListOf<String>()
+        if (item.imagePath.isBlank()) errors += "Upload a product image."
+        if (item.name.trim().isEmpty()) errors += "Enter a product name."
+        if (item.description.trim().isEmpty()) errors += "Enter a product description."
+        if (item.category.trim().isEmpty()) errors += "Choose a product category."
+        val orig = item.originalPrice.toDoubleOrNull()
+        val mrp = item.mrp.toDoubleOrNull()
+        val sell = item.price.toDoubleOrNull()
+        if (orig == null || orig <= 0 || mrp == null || mrp <= 0 || sell == null || sell <= 0) {
+            errors += "Original Price, MRP and BioCart Selling Price must be greater than zero."
+        } else if (sell > mrp) {
+            errors += "BioCart Selling Price cannot exceed MRP."
+        }
+        if (item.stockQuantity.isNotBlank()) {
+            val stock = item.stockQuantity.toIntOrNull()
+            if (stock == null || stock < 0) {
+                errors += "Stock Quantity must be a whole number 0 or greater."
+            }
+        }
+        return errors
+    }
+
+    fun resolveNotificationChannel(type: String): String {
+        return when {
+            type.startsWith("catalog_") || type.startsWith("vendor_application_") -> "biocart_vendor_catalog"
+            type == "vendor_low_stock" || type == "vendor_out_of_stock" -> "biocart_vendor_inventory"
+            type.startsWith("settlement_") || type == "payout_disbursed" -> "biocart_vendor_settlements"
+            else -> "biocart_vendor_orders"
+        }
+    }
+
+    fun resolveNotificationRoute(type: String, orderId: String?): String {
+        return when {
+            type.startsWith("catalog_") -> "catalog_history"
+            type == "vendor_low_stock" || type == "vendor_out_of_stock" -> "inventory"
+            type.startsWith("settlement_") || type == "payout_disbursed" -> "wallet"
+            !orderId.isNullOrBlank() -> "order_details/$orderId"
+            else -> "notifications"
+        }
+    }
+}
