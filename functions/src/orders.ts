@@ -488,15 +488,16 @@ export async function syncProductStockFlags(orderId: string) {
 }
 
 async function notifyVendorsOfNewOrder(orderId: string) {
+  // One notification per vendor sub-order, same deterministic id the Firestore trigger uses,
+  // so a vendor never gets two alerts (or two pushes) for one order. Only that vendor is addressed.
+  const { createVendorOrderNotification } = await import('./vendorNotifications');
   const subs = await db().collection('orders').doc(orderId).collection('vendor_orders').get();
   for (const d of subs.docs) {
-    const v = await db().collection('vendors').doc(d.id).get();
-    const ownerUid = v.data()?.ownerUid || d.id;
-    await db().collection('notifications').doc(`${orderId}_${d.id}_new_order`).set({
-      userId: ownerUid, vendorId: d.id, type: 'new_order', title: 'New order received',
-      message: `Order ${orderId}: ${d.data().items?.length || 0} item(s), ₹${d.data().subtotal}. Please accept it.`,
-      orderId, read: false, createdAt: nowIso(),
-    });
+    try {
+      await createVendorOrderNotification(orderId, d.id, 'new');
+    } catch (e: any) {
+      if (e?.code !== 6 && e?.code !== 'already-exists') throw e;
+    }
   }
 }
 

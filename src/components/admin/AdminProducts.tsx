@@ -207,6 +207,10 @@ export const AdminProducts: React.FC = () => {
         ...product,
         approvalStatus: 'approved',
         active: true,
+        // A vendor-created product is saved hidden; approving it must also make it visible in the shop,
+        // otherwise "approved" products never reach customers.
+        shopVisible: true,
+        homepageVisible: product.homepageVisible !== false || (product as any).source === 'vendor_created',
         approvedAt: new Date().toISOString()
       }, actor);
       addToast(`Product "${product.name}" approved for public storefront`, 'success');
@@ -232,15 +236,38 @@ export const AdminProducts: React.FC = () => {
     }
   };
 
+  const reviewChange = async (product: Product, action: 'approve' | 'reject') => {
+    let feedback = '';
+    if (action === 'reject') {
+      const reason = window.prompt(`Why are the vendor's edits to "${product.name}" not approved? (the vendor will see this)`);
+      if (reason === null) return;
+      if (!reason.trim()) { addToast('Please give the vendor a reason.', 'warning'); return; }
+      feedback = reason.trim();
+    }
+    try {
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../../config/firebase');
+      await httpsCallable(functions, 'reviewProductChange')({ productId: product.id, action, feedback });
+      addToast(action === 'approve' ? `Changes to "${product.name}" are now live.` : `Changes to "${product.name}" rejected; vendor informed.`, action === 'approve' ? 'success' : 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not save the decision. Please try again.', 'error');
+    }
+  };
+
+  const describeChange = (p: any) =>
+    Object.entries(p.pendingChanges || {})
+      .map(([k, v]) => `${k}: ${JSON.stringify(p[k] ?? '').slice(0, 60)} → ${JSON.stringify(v ?? '').slice(0, 60)}`)
+      .join('\n');
+
   const filteredProducts = products.filter((p) => {
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.sku.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
     const currentApproval = (p.approvalStatus || 'approved').toLowerCase();
-    const matchesApproval = approvalTab === 'all' || currentApproval === approvalTab;
+    const matchesApproval = approvalTab === 'all' || currentApproval === approvalTab || (approvalTab === 'pending' && (p as any).pendingChangesStatus === 'pending');
     return matchesSearch && matchesCategory && matchesApproval;
   });
 
-  const pendingApprovalsCount = products.filter(p => (p.approvalStatus || '').toLowerCase() === 'pending').length;
+  const pendingApprovalsCount = products.filter(p => (p.approvalStatus || '').toLowerCase() === 'pending' || (p as any).pendingChangesStatus === 'pending').length;
 
   // Products that still need a packed weight and box size (the courier charge is estimated without them).
   const missingParcel = products.filter((p) => p.active !== false && !hasParcelDetails(p as any));
@@ -487,6 +514,24 @@ export const AdminProducts: React.FC = () => {
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {(p as any).pendingChangesStatus === 'pending' && (
+                          <>
+                            <button
+                              onClick={() => reviewChange(p, 'approve')}
+                              title={`Vendor edits waiting for approval:\n${describeChange(p)}`}
+                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
+                            >
+                              Approve edits
+                            </button>
+                            <button
+                              onClick={() => reviewChange(p, 'reject')}
+                              title={`Vendor edits waiting for approval:\n${describeChange(p)}`}
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
+                            >
+                              Reject edits
+                            </button>
+                          </>
+                        )}
                         {(p.approvalStatus || '').toLowerCase() === 'pending' && (
                           <>
                             <button

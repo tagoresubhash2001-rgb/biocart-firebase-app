@@ -178,6 +178,11 @@ service cloud.firestore {
       );
       allow update: if isAdmin() || (
         isVendorOwner(existing().vendorId) &&
+        // A vendor may edit a product directly ONLY while it is not live (inactive and not approved).
+        // Changes to a live product go through the submitProductChange callable and wait for admin
+        // approval, so customers never see unapproved content.
+        existing().active == false &&
+        existing().get('approvalStatus', 'pending') != 'approved' &&
         // Immutability: deny changes to vendorId, approvalStatus (must remain pending or transition to pending), active, commissionRateBps
         incoming().vendorId == existing().vendorId &&
         incoming().approvalStatus == 'pending' &&
@@ -188,7 +193,7 @@ service cloud.firestore {
           'weightVariants', 'selectedVariant', 'category', 'categoryId', 'sku', 
           'features', 'benefits', 'usageInstructions', 'ingredients', 'materials', 
           'dimensions', 'badge', 'stockStatus', 'inStock', 'stockQuantity', 'faqs', 
-          'reviews', 'approvalStatus', 'approvalRequestedAt', 'source', 'updatedAt', 'codAllowed', 'minOrderQuantity', 'maxOrderQuantity', 'hsnCode',
+          'approvalStatus', 'approvalRequestedAt', 'source', 'updatedAt', 'codAllowed', 'minOrderQuantity', 'maxOrderQuantity', 'hsnCode',
           'weightGrams', 'lengthCm', 'widthCm', 'heightCm'
         ])
       );

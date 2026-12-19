@@ -12,6 +12,7 @@ import {
 import { AdminService } from '../../services/AdminService';
 import { Product } from '../../types';
 import { ProductCard } from './ProductCard';
+import { isPubliclyVisible } from '../../utils/productVisibility';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -119,7 +120,7 @@ export const ProductDetails: React.FC = () => {
     
     // 1. Same-category active products (excluding current product)
     const sameCategory = realtimeProducts.filter(
-      (p) => p.category === product.category && p.id !== product.id && p.active !== false
+      (p) => p.category === product.category && p.id !== product.id && isPubliclyVisible(p)
     );
 
     if (sameCategory.length >= 4) {
@@ -132,7 +133,7 @@ export const ProductDetails: React.FC = () => {
     sameCatIds.add(product.id);
 
     const relatedFallback = realtimeProducts.filter(
-      (p) => !sameCatIds.has(p.id) && p.active !== false
+      (p) => !sameCatIds.has(p.id) && isPubliclyVisible(p)
     );
 
     return [...sameCategory, ...relatedFallback.slice(0, needed)];
@@ -161,33 +162,33 @@ export const ProductDetails: React.FC = () => {
     
     if (name.includes('seed') || cat.includes('seeds')) {
       candidates = realtimeProducts.filter(p => 
-        p.id !== current.id && p.active !== false &&
+        p.id !== current.id && isPubliclyVisible(p) &&
         (p.category.toLowerCase().includes('potting') || 
          p.category.toLowerCase().includes('fertilizers') || 
          p.category.toLowerCase().includes('accessories'))
       );
     } else if (name.includes('compost') || cat.includes('fertilizers')) {
       candidates = realtimeProducts.filter(p => 
-        p.id !== current.id && p.active !== false &&
+        p.id !== current.id && isPubliclyVisible(p) &&
         (p.category.toLowerCase().includes('accessories') || 
          p.category.toLowerCase().includes('potting') || 
          p.name.toLowerCase().includes('neem'))
       );
     } else if (name.includes('cocopeat') || name.includes('peat') || cat.includes('potting')) {
       candidates = realtimeProducts.filter(p => 
-        p.id !== current.id && p.active !== false &&
+        p.id !== current.id && isPubliclyVisible(p) &&
         (p.category.toLowerCase().includes('fertilizers') || 
          p.category.toLowerCase().includes('seeds') || 
          p.category.toLowerCase().includes('accessories'))
       );
     } else if (name.includes('neem') || cat.includes('care')) {
       candidates = realtimeProducts.filter(p => 
-        p.id !== current.id && p.active !== false &&
+        p.id !== current.id && isPubliclyVisible(p) &&
         (p.category.toLowerCase().includes('fertilizers') || 
          p.category.toLowerCase().includes('accessories'))
       );
     } else {
-      candidates = realtimeProducts.filter(p => p.id !== current.id && p.category !== current.category && p.active !== false);
+      candidates = realtimeProducts.filter(p => p.id !== current.id && p.category !== current.category && isPubliclyVisible(p));
     }
     return candidates.slice(0, 2);
   };
@@ -397,11 +398,11 @@ export const ProductDetails: React.FC = () => {
           <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-2 text-xs" id="rating-row">
             <div className="flex items-center text-amber-500 gap-1 bg-amber-50 dark:bg-amber-950/20 px-2.5 py-1 rounded-lg">
               <Star className="w-3.5 h-3.5 fill-current" />
-              <span className="font-bold">{product.rating}</span>
+              <span className="font-bold">{(product.reviewsCount || 0) > 0 ? product.rating : 'New'}</span>
             </div>
             <span className="text-slate-300 dark:text-charcoal-800">|</span>
             <span className="text-charcoal-500 dark:text-slate-400 font-medium">
-              {product.reviewsCount} Customer Reviews
+              {product.reviewsCount ? `${product.reviewsCount} Customer Reviews` : 'No reviews yet'}
             </span>
             <span className="text-slate-300 dark:text-charcoal-800">|</span>
             

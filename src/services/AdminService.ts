@@ -72,7 +72,47 @@ export class AdminService {
   // ==========================================
 
   // --- Products ---
+  /**
+   * One shared live listener for the whole catalogue: every screen (storefront, cart, admin, vendor)
+   * sees the same up-to-date product list, and an admin change reaches all of them at once.
+   * Subscribers are reference-counted; the Firestore listener closes when the last one leaves.
+   */
+  private static productsShared: {
+    unsub: (() => void) | null;
+    last: Product[] | null;
+    error: Error | null;
+    subs: Set<{ cb: (p: Product[]) => void; onError?: (e: Error) => void }>;
+  } = { unsub: null, last: null, error: null, subs: new Set() };
+
   static subscribeToProducts(
+    callback: (products: Product[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    const shared = AdminService.productsShared;
+    const sub = { cb: callback, onError };
+    shared.subs.add(sub);
+    if (shared.last) queueMicrotask(() => shared.subs.has(sub) && callback(shared.last!));
+    if (!shared.unsub) {
+      shared.unsub = AdminService.openProductsListener(
+        (list) => { shared.last = list; shared.error = null; shared.subs.forEach((s) => s.cb(list)); },
+        (err) => {
+          shared.error = err; shared.unsub = null; shared.last = null;
+          shared.subs.forEach((s) => (s.onError ? s.onError(err) : s.cb([])));
+        }
+      );
+    }
+    return () => {
+      shared.subs.delete(sub);
+      if (shared.subs.size === 0 && shared.unsub) {
+        // Keep the listener briefly so route changes don't tear it down and re-open it.
+        setTimeout(() => {
+          if (shared.subs.size === 0 && shared.unsub) { shared.unsub(); shared.unsub = null; shared.last = null; }
+        }, 30_000);
+      }
+    };
+  }
+
+  private static openProductsListener(
     callback: (products: Product[]) => void,
     onError?: (err: Error) => void
   ): () => void {
@@ -84,7 +124,7 @@ export class AdminService {
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
         products.push({
-          id: docSnap.id,
+          ...data,          id: docSnap.id,
           name: data.name || '',
           category: data.category || 'Organic Fertilizers',
           categoryId: data.categoryId || '',
@@ -94,7 +134,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || docSnap.id,
-          rating: Number(data.rating) || 4.8,
+          rating: Number(data.rating) || 0,
           reviewsCount: Number(data.reviewsCount) || 0,
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
@@ -147,7 +187,7 @@ export class AdminService {
       if (docSnap.exists()) {
         const data = docSnap.data();
         return {
-          id: docSnap.id,
+          ...data,          id: docSnap.id,
           name: data.name || '',
           category: data.category || 'Organic Fertilizers',
           categoryId: data.categoryId || '',
@@ -157,7 +197,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || docSnap.id,
-          rating: Number(data.rating) || 4.8,
+          rating: Number(data.rating) || 0,
           reviewsCount: Number(data.reviewsCount) || 0,
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
@@ -196,7 +236,7 @@ export class AdminService {
         const foundDoc = querySnap.docs[0];
         const data = foundDoc.data();
         return {
-          id: foundDoc.id,
+          ...data,          id: foundDoc.id,
           name: data.name || '',
           category: data.category || 'Organic Fertilizers',
           categoryId: data.categoryId || '',
@@ -206,7 +246,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || foundDoc.id,
-          rating: Number(data.rating) || 4.8,
+          rating: Number(data.rating) || 0,
           reviewsCount: Number(data.reviewsCount) || 0,
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
@@ -536,7 +576,7 @@ export class AdminService {
       mrp: Number(product.mrp) || Number(product.price) || 0,
       discount: calcDiscount,
       sku: product.sku || `BC-${Date.now()}`,
-      rating: Number(product.rating) || 4.8,
+      rating: Number(product.rating) || 0,
       reviewsCount: Number(product.reviewsCount) || 0,
       image: product.image || '/assets/products/prod_vermicompost.png',
       images: Array.isArray(product.images) && product.images.length > 0 ? product.images : [product.image || '/assets/products/prod_vermicompost.png'],

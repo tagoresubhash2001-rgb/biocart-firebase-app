@@ -80,6 +80,76 @@ async function createVendorNotification(orderId: string, vendorId: string, statu
     });
 }
 
+/** Exported so the payment path uses the exact same de-duplicated notification as the trigger. */
+export const createVendorOrderNotification = createVendorNotification;
+
+/**
+ * Customer-facing order updates. One notification per (order, seller shipment, event), deterministic id,
+ * addressed only to the customer who placed the order. Written by the server; customers can only mark read.
+ */
+const CUSTOMER_LABELS: Record<string, [string, (o: string, seller: string) => string]> = {
+  confirmed: ['Order confirmed', (o) => `Thank you! Your order ${o} is confirmed and sent to the seller.`],
+  accepted: ['Seller accepted your order', (o, s) => `${s} accepted your order ${o} and is preparing it.`],
+  packed: ['Order packed', (o, s) => `${s} has packed your items from order ${o}.`],
+  shipped: ['Order shipped', (o, s) => `Your items from ${s} (order ${o}) are on the way.`],
+  out_for_delivery: ['Out for delivery', (o, s) => `Your items from ${s} (order ${o}) are out for delivery today.`],
+  delivered: ['Delivered', (o, s) => `Your items from ${s} (order ${o}) were delivered.`],
+  rejected: ['Seller could not fulfil items', (o, s) => `${s} could not fulfil part of order ${o}. The amount for those items will be refunded to your original payment method.`],
+  cancelled: ['Order cancelled', (o) => `Order ${o} was cancelled. Any amount paid will be refunded to your original payment method.`],
+};
+
+export async function createCustomerOrderNotification(orderId: string, vendorId: string, event: string, customerUid: string, sellerName: string) {
+  const label = CUSTOMER_LABELS[event];
+  if (!label || !customerUid) return;
+  const id = key(`customer:${orderId}:${event === 'confirmed' ? '*' : vendorId}:${event}`);
+  try {
+    await db().collection('notifications').doc(`customer_${id}`).create({
+      userId: customerUid,
+      audience: 'customer',
+      orderId,
+      ...(event === 'confirmed' ? {} : { sellerVendorId: vendorId }),
+      type: `customer_order_${event}`,
+      title: label[0],
+      message: label[1](orderId, sellerName || 'The seller'),
+      createdAt: new Date().toISOString(),
+      read: false,
+    });
+  } catch (error: any) {
+    if (error?.code !== 6 && error?.code !== 'already-exists') throw error;
+  }
+}
+
+function customerEventFor(beforeData: any, afterData: any): string | null {
+  const before = String(beforeData.status || ''), after = String(afterData.status || '');
+  if (before !== after) {
+    if (after === 'new') return 'confirmed';
+    if (['accepted', 'packed', 'delivered', 'rejected', 'cancelled'].includes(after)) return after;
+    if (after === 'shipped' || after === 'in_transit') return 'shipped';
+  }
+  const ob = String(beforeData.shipmentStatus || ''), oa = String(afterData.shipmentStatus || '');
+  if (ob !== oa) {
+    if (oa === 'in_transit') return 'shipped';
+    if (oa === 'out_for_delivery') return 'out_for_delivery';
+    if (oa === 'delivered') return 'delivered';
+  }
+  return null;
+}
+
+export const notifyCustomerOrderUpdate = onDocumentUpdated(
+  { document: 'orders/{orderId}/vendor_orders/{vendorId}', region: REGION },
+  async (event) => {
+    const beforeData = event.data?.before.data() || {};
+    const afterData = event.data?.after.data() || {};
+    const ev = customerEventFor(beforeData, afterData);
+    if (!ev) return;
+    let customerUid = String(afterData.userId || '');
+    if (!customerUid) customerUid = String((await db().collection('orders').doc(event.params.orderId).get()).data()?.userId || '');
+    let seller = String(afterData.vendorName || '');
+    if (!seller) seller = String((await db().collection('vendors').doc(event.params.vendorId).get()).data()?.storeName || '');
+    await createCustomerOrderNotification(event.params.orderId, event.params.vendorId, ev, customerUid, seller);
+  }
+);
+
 async function createStockNotification(
   productId: string,
   vendorId: string,

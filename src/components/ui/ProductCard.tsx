@@ -128,7 +128,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {product.shortDescription}
           </p>
 
-          {/* Rating */}
+          {/* Rating — shown only when real customer reviews exist */}
+          {(product.reviewsCount || 0) > 0 ? (
           <div className="flex items-center gap-1 text-xs text-amber-500 font-semibold" id={`rating-${product.id}`}>
             <div className="flex items-center">
               {[...Array(5)].map((_, i) => (
@@ -141,6 +142,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <span className="text-charcoal-800 dark:text-white font-bold ml-0.5">{product.rating}</span>
             <span className="text-charcoal-400 text-[10px] font-normal">({product.reviewsCount})</span>
           </div>
+          ) : (
+            <div className="text-[11px] text-charcoal-400" id={`rating-${product.id}`}>No reviews yet</div>
+          )}
         </div>
 
         {/* Pricing & Call-to-Actions */}

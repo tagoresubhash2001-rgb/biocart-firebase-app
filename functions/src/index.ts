@@ -360,8 +360,10 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
 
   // Check admin or vendor owner
   const userDoc = await db.collection('users').doc(callerUid).get();
-  const isAdminUser = userDoc.exists && (userDoc.data()?.role === 'admin' || userDoc.data()?.role === 'super_admin');
-  const isVendorOwnerUser = prodData.vendorId === callerUid;
+  const isAdminUser = userDoc.exists && (userDoc.data()?.role === 'admin' || userDoc.data()?.role === 'super_admin') && userDoc.data()?.status === 'active';
+  // Vendor id can differ from the login uid (e.g. the "biocart" store) — use the shared ownership check.
+  const { getCaller, callerOwnsVendor } = await import('./core');
+  const isVendorOwnerUser = !isAdminUser && (await callerOwnsVendor(await getCaller(request.auth as any), String(prodData.vendorId || '')));
 
   if (!isAdminUser && !isVendorOwnerUser) {
     throw new HttpsError('permission-denied', 'You do not own this product.');
@@ -391,16 +393,29 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
       }
     }
     cleanUpdates.updatedAt = nowIso;
-    // Any content change (name, price, images, …) needs admin approval again; vendors can never self-approve.
-    if (contentChanged || String(prodData.approvalStatus || '').toLowerCase() !== 'approved') {
+    const isLive = String(prodData.approvalStatus || 'approved').toLowerCase() === 'approved' && prodData.active !== false;
+    if (contentChanged && isLive) {
+      // A live product keeps selling with its approved content. The vendor's content edits wait in
+      // pendingChanges until an admin approves them (reviewProductChange); customers never see unapproved content.
+      const pending: Record<string, any> = { ...(prodData.pendingChanges || {}) };
+      for (const key of contentKeys) if (key in cleanUpdates) { pending[key] = cleanUpdates[key]; delete cleanUpdates[key]; }
+      cleanUpdates.pendingChanges = pending;
+      cleanUpdates.pendingChangesStatus = 'pending';
+      cleanUpdates.pendingChangesAt = nowIso;
+      cleanUpdates.pendingChangesBy = callerUid;
+      cleanUpdates.pendingChangesFeedback = null;
+      finalApprovalStatus = 'approved';
+    } else if (contentChanged || String(prodData.approvalStatus || '').toLowerCase() !== 'approved') {
+      // Not live yet (new / rejected product): content edits stay on the product, which stays hidden until approved.
       cleanUpdates.approvalStatus = 'pending';
       cleanUpdates.approvalRequestedAt = nowIso;
       finalApprovalStatus = 'pending';
     }
+    if (updates.archive === true) cleanUpdates.active = false; // vendor may take its own product off sale; only admin re-activates
 
-    // Never allow vendor to change owner, active flag, commission, or approval
+    // Never allow vendor to change owner, active flag (except archiving), commission, or approval
     delete cleanUpdates.vendorId;
-    delete cleanUpdates.active;
+    if (updates.archive !== true) delete cleanUpdates.active;
     delete cleanUpdates.commissionRateBps;
     delete cleanUpdates.approvedBy;
     delete cleanUpdates.approvedAt;
@@ -972,5 +987,6 @@ export {
 export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, retryVendorPayout } from './settlement';
 export { updateFinancialPolicy, setProductStock } from './policyAdmin';
 export { saveVendorCatalog, reviewVendorCatalogProduct, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
-export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange } from './vendorNotifications';
+export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
+export { reviewProductChange } from './productChanges';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';

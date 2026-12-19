@@ -2,8 +2,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Product } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { WishlistService } from '../services/WishlistService';
-import { SEED_PRODUCTS } from '../data/seedData';
 import { AdminService } from '../services/AdminService';
+import { isPubliclyVisible } from '../utils/productVisibility';
 
 export interface ToastMessage {
   id: string;
@@ -189,6 +189,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [activeProductDetails]);
 
+  // Keep the saved cart and the open product in step with the live catalogue: an admin price/stock/
+  // image change shows up immediately, and products taken off sale leave the cart with a clear message.
+  // (Checkout is priced on the server, so this is about what the customer sees, not what they pay.)
+  useEffect(() => {
+    let firstSnapshot = true;
+    const unsub = AdminService.subscribeToProducts((list) => {
+      if (!list.length && firstSnapshot) { firstSnapshot = false; return; } // offline/empty first load: keep the cart as-is
+      firstSnapshot = false;
+      const byId = new Map(list.map((p) => [p.id, p]));
+      const refresh = (item: Product): Product | null => {
+        const live = byId.get(item.id);
+        if (!live || !isPubliclyVisible(live)) return null;
+        const suffix = /\s\(([^()]+)\)$/.exec(item.name || '')?.[0] || '';
+        const name = suffix && !live.name.endsWith(suffix) ? `${live.name}${suffix}` : live.name;
+        return { ...item, name, price: live.price, mrp: live.mrp, discount: live.discount, image: live.image, images: live.images,
+          inStock: live.inStock, stockQuantity: live.stockQuantity, stockStatus: live.stockStatus, vendorId: live.vendorId, vendorName: live.vendorName };
+      };
+      setCart((prev) => {
+        if (!prev.length) return prev;
+        const removed: string[] = [];
+        const next = prev.flatMap((item) => { const r = refresh(item); if (!r) { removed.push(item.name); return []; } return [r]; });
+        if (removed.length) setTimeout(() => addToast(`${removed.join(', ')} is no longer available and was removed from your cart.`, 'warning'), 0);
+        const changed = removed.length > 0 || next.some((n, i) => n.price !== prev[i]?.price || n.inStock !== prev[i]?.inStock || n.name !== prev[i]?.name || n.image !== prev[i]?.image);
+        return changed ? next : prev;
+      });
+      setActiveProductDetails((cur) => {
+        if (!cur) return cur;
+        const live = byId.get(cur.id);
+        return live ? { ...cur, ...live } : cur;
+      });
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [activeOrderTrackId, setActiveOrderTrackId] = useState<string | null>(null);
@@ -251,20 +286,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const productId = urlParams.get('product');
           if (productId) {
             AdminService.getProductById(productId).then(remoteProd => {
-              if (remoteProd) {
+              if (remoteProd && isPubliclyVisible(remoteProd)) {
                 setActiveProductDetails(remoteProd);
               } else if (import.meta.env.VITE_USE_SEED_FALLBACK === 'true') {
-                const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId);
-                if (canonicalMatch) {
-                  setActiveProductDetails(canonicalMatch);
-                }
+                import('../data/seedData').then(({ SEED_PRODUCTS }) => { const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId); if (canonicalMatch) setActiveProductDetails(canonicalMatch); });
               }
             }).catch(() => {
               if (import.meta.env.VITE_USE_SEED_FALLBACK === 'true') {
-                const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId);
-                if (canonicalMatch) {
-                  setActiveProductDetails(canonicalMatch);
-                }
+                import('../data/seedData').then(({ SEED_PRODUCTS }) => { const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId); if (canonicalMatch) setActiveProductDetails(canonicalMatch); });
               }
             });
           }

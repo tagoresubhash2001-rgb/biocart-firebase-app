@@ -17,6 +17,7 @@ import {
   Megaphone, ExternalLink
 } from 'lucide-react';
 import { renderSafeLineBreaks } from '../utils/textUtils';
+import { isHomepageVisible } from '../utils/productVisibility';
 
 export const Home: React.FC = () => {
   const { cms } = useHomepageCMS();
@@ -104,13 +105,7 @@ export const Home: React.FC = () => {
 
   // Production Catalog Policy: In production, prioritize live approved Firestore inventory.
   // SEED_PRODUCTS are preserved as an explicit fallback during initial catalog cold-start or offline dev.
-  const activeProducts = realtimeProducts.filter(
-    (p) =>
-      p.active !== false &&
-      p.homepageVisible !== false &&
-      p.approvalStatus !== 'pending' &&
-      p.approvalStatus !== 'rejected'
-  );
+  const activeProducts = realtimeProducts.filter(isHomepageVisible);
 
 
   const getExactlyNine = (filterFn?: (p: Product) => boolean, seedOffset: number = 0): Product[] => {

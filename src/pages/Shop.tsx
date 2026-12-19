@@ -10,6 +10,7 @@ import { AdminService } from '../services/AdminService';
 import { SEED_PRODUCTS } from '../data/seedData';
 import { matchesCategoryFilter, MASTER_CATEGORIES } from '../data/categoryCatalog';
 import { CategoryCircularNav } from '../components/ui/CategoryCircularNav';
+import { isShopVisible } from '../utils/productVisibility';
 import { 
   Search, SlidersHorizontal, Grid3X3, Grid2X2, ArrowUpDown, 
   AlertCircle
@@ -101,13 +102,7 @@ export const Shop: React.FC = () => {
     return [...defaultList, ...activeCats];
   }, [realtimeCategories]);
 
-  const allProducts = realtimeProducts.filter(
-    (p) =>
-      p.active !== false &&
-      p.shopVisible !== false &&
-      p.approvalStatus !== 'pending' &&
-      p.approvalStatus !== 'rejected'
-  );
+  const allProducts = realtimeProducts.filter(isShopVisible);
 
 
   const filteredProducts = useMemo(() => {

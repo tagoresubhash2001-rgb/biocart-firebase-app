@@ -181,22 +181,14 @@ export const VendorProducts: React.FC = () => {
 
   const handleArchiveProduct = async (id: string) => {
     try {
-      // Soft-delete / Archive (active: false, archivedAt)
-      await AdminService.saveProduct({ id, active: false, archivedAt: new Date().toISOString() } as any, actor);
-      addToast('Product archived successfully', 'info');
+      // Take the product off sale through the server (vendors cannot write live products directly).
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../../config/firebase');
+      await httpsCallable(functions, 'submitProductChange')({ productId: id, updates: { archive: true } });
+      addToast('Product removed from sale. Ask BioCart admin if you want it back on sale.', 'info');
       setDeleteConfirmId(null);
     } catch (err: any) {
-      addToast('Failed to archive product', 'warning');
-    }
-  };
-
-  const handleToggleFlag = async (product: Product, flag: keyof Product) => {
-    try {
-      const updated = { ...product, [flag]: !product[flag] };
-      await AdminService.saveProduct(updated, actor);
-      addToast(`Updated ${product.name}`, 'success');
-    } catch (err) {
-      addToast('Failed to update product flag', 'warning');
+      addToast(err?.message || 'Could not remove the product. Please try again.', 'warning');
     }
   };
 
@@ -360,38 +352,24 @@ export const VendorProducts: React.FC = () => {
                       }`}>
                         {p.approvalStatus || 'Approved'}
                       </span>
+                      {(p as any).pendingChangesStatus === 'pending' && (
+                        <span className="block mt-1 text-[10px] font-semibold text-amber-700">Your edits are waiting for admin approval</span>
+                      )}
+                      {(p as any).pendingChangesStatus === 'rejected' && (p as any).pendingChangesFeedback && (
+                        <span className="block mt-1 text-[10px] font-semibold text-rose-700">Edits not approved: {(p as any).pendingChangesFeedback}</span>
+                      )}
                     </td>
                     <td className="p-3">
                       <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => handleToggleFlag(p, 'isFeatured')}
-                          title="Toggle Featured"
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
-                            p.isFeatured ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40' : 'bg-slate-800 text-[#777777]'
-                          }`}
-                        >
-                          Featured
-                        </button>
-                        <button
-                          onClick={() => handleToggleFlag(p, 'isBestSeller')}
-                          title="Toggle Best Seller"
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
-                            p.isBestSeller ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-slate-800 text-[#777777]'
-                          }`}
-                        >
-                          BestSeller
-                        </button>
+                        {p.isFeatured && <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-500/20 text-blue-700 border border-blue-500/40" title="Set by BioCart admin">Featured</span>}
+                        {p.isBestSeller && <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/20 text-amber-700 border border-amber-500/40" title="Set by BioCart admin">BestSeller</span>}
+                        {!p.isFeatured && !p.isBestSeller && <span className="text-[10px] text-[#777777]">—</span>}
                       </div>
                     </td>
                     <td className="p-3 text-center">
-                      <button
-                        onClick={() => handleToggleFlag(p, 'active')}
-                        className={`p-1.5 rounded-lg transition-colors ${
-                          p.active !== false ? 'text-emerald-400 hover:bg-emerald-950/40' : 'text-slate-600 hover:bg-slate-800'
-                        }`}
-                      >
+                      <span title={p.active !== false ? 'Visible to customers' : 'Not visible to customers'} className={`inline-flex p-1.5 rounded-lg ${p.active !== false ? 'text-emerald-600' : 'text-slate-500'}`}>
                         {p.active !== false ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                      </button>
+                      </span>
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1">
