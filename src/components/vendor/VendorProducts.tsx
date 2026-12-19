@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { MultiImageGalleryManager } from '../ui/MultiImageGalleryManager';
 
-export const VendorProducts: React.FC = () => {
+export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ onOpenBulkUpload }) => {
   const { userProfile, firebaseUser } = useAuth();
   const { vendorId, loading: vendorLoading } = useVendor();
   const [codEnabledByAdmin, setCodEnabledByAdmin] = useState(false);
@@ -230,6 +230,7 @@ export const VendorProducts: React.FC = () => {
           <p className="text-xs text-[#777777]">Real-time CRUD operations controlling customer shop catalog & homepage cards.</p>
         </div>
 
+        <div className="flex flex-wrap gap-2">
         <button
           onClick={handleOpenCreateModal}
           className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg shadow-emerald-950/50 flex items-center gap-2 transition-all"
@@ -237,6 +238,17 @@ export const VendorProducts: React.FC = () => {
           <Plus className="w-4 h-4" />
           Add New Product
         </button>
+        {onOpenBulkUpload && (
+          <button
+            type="button"
+            onClick={onOpenBulkUpload}
+            className="px-4 py-2 border border-emerald-600 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold rounded-xl flex items-center gap-2 transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            Upload Bulk Products
+          </button>
+        )}
+        </div>
       </div>
 
       {/* Filter & Search Bar */}

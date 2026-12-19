@@ -5,9 +5,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
-import { LayoutDashboard, Package, ShoppingBag, Wallet, Settings, Tag, LogOut, Menu, X, Upload, Bell, Smartphone } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingBag, Wallet, Settings, Tag, LogOut, Menu, X, Upload, Bell, Smartphone, Boxes, Undo2, Store } from 'lucide-react';
 
-export type VendorSection = 'dashboard' | 'products' | 'catalog' | 'orders' | 'coupons' | 'wallet' | 'notifications' | 'vendor-app' | 'settings';
+export type VendorSection = 'dashboard' | 'products' | 'catalog' | 'orders' | 'returns' | 'inventory' | 'coupons' | 'wallet' | 'notifications' | 'vendor-app' | 'store' | 'settings';
 
 interface Props {
   activeSection: VendorSection;
@@ -46,12 +46,15 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
   const navItems: { id: VendorSection; label: string; icon: React.FC<{ className?: string }>; nestedUnderProducts?: boolean; badge?: number }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'products', label: 'My Products', icon: Package },
-    { id: 'catalog', label: 'Upload Catalog', icon: Upload, nestedUnderProducts: true },
+    { id: 'catalog', label: 'Bulk Upload', icon: Upload, nestedUnderProducts: true },
+    { id: 'inventory', label: 'Inventory', icon: Boxes, nestedUnderProducts: true },
     { id: 'orders', label: 'My Orders', icon: ShoppingBag },
+    { id: 'returns', label: 'Returns & Cancellations', icon: Undo2 },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
     { id: 'coupons', label: 'Coupons', icon: Tag },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
-    { id: 'vendor-app', label: 'Vendor App / Download App', icon: Smartphone },
+    { id: 'vendor-app', label: 'Download App', icon: Smartphone },
+    { id: 'store', label: 'Store (Coming Soon)', icon: Store },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 

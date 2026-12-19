@@ -59,8 +59,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        val route = intent?.getStringExtra(BioCartMessagingService.EXTRA_ROUTE)
-        val orderId = intent?.getStringExtra(BioCartMessagingService.EXTRA_ORDER_ID)
+        // Foreground taps carry our own extras; when the app was in the background or closed, Android shows
+        // the FCM notification itself and the tap delivers the FCM data keys ("route", "orderId") instead.
+        val allowed = setOf("order_details", "orders", "notifications", "catalog_history", "inventory", "wallet")
+        val route = (intent?.getStringExtra(BioCartMessagingService.EXTRA_ROUTE)
+            ?: intent?.getStringExtra("route"))?.takeIf { it in allowed }
+        val orderId = (intent?.getStringExtra(BioCartMessagingService.EXTRA_ORDER_ID)
+            ?: intent?.getStringExtra("orderId"))?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{1,80}$")) }
         if (!route.isNullOrBlank()) {
             pendingRoute.value = if (route == "order_details" && !orderId.isNullOrBlank()) {
                 "order_details/$orderId"

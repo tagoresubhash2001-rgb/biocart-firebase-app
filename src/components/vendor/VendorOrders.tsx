@@ -13,7 +13,7 @@ import {
 import { ShippingService, TrackingResult } from '../../services/ShippingService';
 import { BulkShippingLabelService } from '../../services/BulkShippingLabelService';
 import { VendorPackingSlipModal } from './VendorPackingSlipModal';
-import { ShipmentItem } from '../../types';
+import { ShipmentItem } from '../../types';
 import { sellerOrderStatusLabel } from '../../constants/orderStatus';
 
 export type OrderWorkflowStatus = 'new' | 'accepted' | 'processing' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'rejected';
@@ -68,7 +68,7 @@ const ORDER_STAGES: { key: OrderWorkflowStatus; label: string; color: string }[]
   { key: 'rejected', label: sellerOrderStatusLabel('rejected'), color: 'bg-slate-100 text-slate-700 border-slate-300' },
 ];
 
-export const VendorOrders: React.FC = () => {
+export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'all' }) => {
   const { vendorId, vendorData } = useVendor();
   const { addToast } = useApp();
 
@@ -185,6 +185,8 @@ export const VendorOrders: React.FC = () => {
 
       // 2. Order Status
       const currentStatus = (o.orderStatus || o.status || 'new').toLowerCase();
+      const isReturnLike = ['rejected', 'cancelled'].includes(currentStatus) || ['rto', 'returned', 'cancelled'].includes(String(o.shipmentStatus || '').toLowerCase());
+      if (mode === 'returns' && !isReturnLike) return false;
       const statusMatch = statusFilter === 'all' || currentStatus === statusFilter;
 
       // 3. Shipment Status
@@ -213,7 +215,7 @@ export const VendorOrders: React.FC = () => {
 
       return searchMatch && statusMatch && shipmentMatch && awbMatch && dateMatch;
     });
-  }, [orders, shipments, searchQuery, statusFilter, shipmentFilter, awbFilter, dateFilter]);
+  }, [orders, shipments, searchQuery, statusFilter, shipmentFilter, awbFilter, dateFilter, mode]);
 
   // Order Lifecycle Transition Handler
   const handleTransitionStatus = async (order: VendorOrderSlice, nextStatus: OrderWorkflowStatus) => {
@@ -451,8 +453,11 @@ export const VendorOrders: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-emerald-600" />
-            Vendor Order Processing & EKART Logistics
+            {mode === 'returns' ? 'Returns & Cancellations' : 'Vendor Order Processing & EKART Logistics'}
           </h1>
+          {mode === 'returns' && (
+            <p className="text-xs text-slate-500 mt-1">Orders you rejected, orders cancelled before shipping, and parcels returning to you. Refunds to the customer are handled by BioCart automatically.</p>
+          )}
           <p className="text-xs text-slate-500">
             Accept incoming orders, pack products, print BioCart packing slips, allocate EKART AWBs, and download batch 4×6 labels.
           </p>

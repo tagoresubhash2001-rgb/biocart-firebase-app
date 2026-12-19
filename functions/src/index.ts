@@ -986,7 +986,7 @@ export {
 } from './ekart';
 export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, retryVendorPayout } from './settlement';
 export { updateFinancialPolicy, setProductStock } from './policyAdmin';
-export { saveVendorCatalog, reviewVendorCatalogProduct, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
+export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
 export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
 export { reviewProductChange } from './productChanges';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';

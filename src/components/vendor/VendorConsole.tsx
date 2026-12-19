@@ -10,6 +10,8 @@ import { VendorCoupons } from './VendorCoupons';
 import { UploadCatalog } from './UploadCatalog';
 import { VendorNotifications } from './VendorNotifications';
 import { VendorAppDownload } from './VendorAppDownload';
+import { VendorInventory } from './VendorInventory';
+import { VendorStoreComingSoon } from './VendorStoreComingSoon';
 import { RoleGuard } from '../../guards/RoleGuard';
 import { useVendor } from '../../hooks/useVendor';
 import { BioCartLoader } from '../ui/BioCartLoader';
@@ -19,6 +21,9 @@ const VALID_VENDOR_SECTIONS: VendorSection[] = [
   'products',
   'catalog',
   'orders',
+  'returns',
+  'inventory',
+  'store',
   'notifications',
   'coupons',
   'wallet',
@@ -139,9 +144,12 @@ const VendorConsoleContent: React.FC = () => {
   const renderContent = () => {
     switch (activeSection) {
       case 'dashboard': return <VendorDashboardHome />;
-      case 'products': return <VendorProducts />;
+      case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} />;
       case 'catalog': return <UploadCatalog />;
       case 'orders': return <VendorOrders />;
+      case 'returns': return <VendorOrders mode="returns" />;
+      case 'inventory': return <VendorInventory />;
+      case 'store': return <VendorStoreComingSoon />;
       case 'notifications': return <VendorNotifications onNavigateSection={handleSectionChange} />;
       case 'coupons': return <VendorCoupons />;
       case 'wallet': return <VendorWallet />;

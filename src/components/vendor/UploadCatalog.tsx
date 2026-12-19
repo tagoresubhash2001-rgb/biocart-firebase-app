@@ -40,6 +40,10 @@ type CatalogDraft = {
   variants: string;
 };
 
+/** Most products in one bulk submission — same limit as the server (functions/src/catalog.ts MAX_BATCH). */
+export const MAX_BATCH = 200;
+const PAGE_SIZE = 20;
+
 const createBatchId = () => crypto.randomUUID().replaceAll('-', '');
 const newProduct = (): CatalogDraft => ({
   id: crypto.randomUUID().replaceAll('-', ''),
@@ -59,13 +63,72 @@ const newProduct = (): CatalogDraft => ({
 });
 
 const money = (n: string) => (n === '' ? 0 : Number(n));
-const readImage = (file: File) =>
+const readRaw = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Could not read image.'));
     reader.readAsDataURL(file);
   });
+/**
+ * Shrinks a photo before upload (longest side 1600 px, WebP/JPEG ~85%). A 5 MB phone photo becomes
+ * ~200–400 KB, so 200 products upload quickly even on mobile data. Falls back to the original file.
+ */
+const readImage = async (file: File): Promise<string> => {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size < 500_000) { bitmap.close(); return readRaw(file); }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, 'image/webp', 0.85));
+    const out = blob && blob.type === 'image/webp' ? blob : await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+    return out && out.size < file.size ? readRaw(out) : readRaw(file);
+  } catch {
+    return readRaw(file);
+  }
+};
+
+/** CSV columns for the downloadable template / import (images are added per row after import). */
+const CSV_COLUMNS = ['name', 'category', 'description', 'original_price', 'mrp', 'selling_price', 'weight', 'unit', 'stock', 'variants'] as const;
+
+const parseCsv = (text: string): string[][] => {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((c) => c.trim())) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+};
+
+const downloadCsvTemplate = () => {
+  const sample = ['Organic Vermicompost 5 kg', 'Organic Fertilizers', 'Rich, odour-free compost for home gardens.', '450', '499', '399', '5', 'kg', '50', '5 kg, 10 kg'];
+  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const csv = [CSV_COLUMNS.join(','), sample.map(esc).join(',')].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'biocart-bulk-products-template.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
 
 const STATUS_STYLE: Record<string, string> = {
   PENDING_REVIEW: 'bg-amber-100 text-amber-800 border border-amber-200',
@@ -118,7 +181,7 @@ export const UploadCatalog: React.FC = () => {
       const saved = localStorage.getItem(`biocart_catalog_draft_${firebaseUser.uid}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.items) && parsed.items.length) setItems(parsed.items.slice(0, 100));
+        if (Array.isArray(parsed.items) && parsed.items.length) setItems(parsed.items.slice(0, MAX_BATCH));
         if (parsed.batchId) setBatchId(parsed.batchId);
       }
     } catch {
@@ -198,14 +261,69 @@ export const UploadCatalog: React.FC = () => {
     }
   };
 
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = items.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const firstErrorPage = useMemo(() => {
+    const i = items.findIndex((p) => errors[p.id]?.length);
+    return i < 0 ? -1 : Math.floor(i / PAGE_SIZE);
+  }, [items, errors]);
+
+  const importCsv = async (file?: File) => {
+    if (!file) return;
+    try {
+      const rows = parseCsv(await file.text());
+      if (rows.length < 2) { setMessage({ text: 'The CSV file has no product rows.', tone: 'error' }); return; }
+      const header = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
+      const col = (name: string) => header.indexOf(name);
+      if (col('name') < 0) { setMessage({ text: 'The CSV must have a "name" column. Download the template to see the format.', tone: 'error' }); return; }
+      const byName = new Map(activeCategories.map((c) => [c.name.trim().toLowerCase(), c]));
+      const unknownCats = new Set<string>();
+      const imported: CatalogDraft[] = rows.slice(1).map((r) => {
+        const v = (name: string) => (col(name) >= 0 ? String(r[col(name)] ?? '').trim() : '');
+        const cat = byName.get(v('category').toLowerCase());
+        if (v('category') && !cat) unknownCats.add(v('category'));
+        return {
+          ...newProduct(),
+          name: v('name').slice(0, 200),
+          category: cat?.name || '',
+          categoryId: cat?.id || '',
+          description: v('description').slice(0, 5000),
+          originalPrice: v('original_price'),
+          mrp: v('mrp'),
+          price: v('selling_price') || v('price'),
+          weight: v('weight'),
+          unit: v('unit'),
+          stockQuantity: v('stock'),
+          variants: v('variants'),
+        };
+      }).filter((p) => p.name);
+      const blankStart = items.length === 1 && !items[0].name && !items[0].image;
+      const base = blankStart ? [] : items;
+      const room = MAX_BATCH - base.length;
+      if (room <= 0) { setMessage({ text: `This batch already has ${MAX_BATCH} products. Submit it first, then import the rest.`, tone: 'error' }); return; }
+      setItems([...base, ...imported.slice(0, room)]);
+      setPage(Math.floor(base.length / PAGE_SIZE));
+      setMessage({
+        text: `${Math.min(room, imported.length)} product(s) imported. Now add a photo to each one.` +
+          (imported.length > room ? ` ${imported.length - room} row(s) were left out (limit ${MAX_BATCH} per batch).` : '') +
+          (unknownCats.size ? ` Unknown categories (pick them by hand): ${Array.from(unknownCats).slice(0, 5).join(', ')}.` : ''),
+        tone: imported.length > room || unknownCats.size ? 'error' : 'success',
+      });
+    } catch {
+      setMessage({ text: 'Could not read that file. Save it as CSV (comma separated) and try again.', tone: 'error' });
+    }
+  };
+
   const uploadImage = async (product: CatalogDraft, file?: File) => {
     if (!file || !vendorId) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setErrors((x) => ({ ...x, [product.id]: ['Choose a JPG, PNG, or WebP image file.'] }));
       return;
     }
-    if (file.size > 6 * 1024 * 1024) {
-      setErrors((x) => ({ ...x, [product.id]: ['Images must be 6 MB or smaller.'] }));
+    if (file.size > 15 * 1024 * 1024) {
+      setErrors((x) => ({ ...x, [product.id]: ['Photos must be 15 MB or smaller (we shrink them automatically).'] }));
       return;
     }
     setErrors((x) => ({ ...x, [product.id]: [] }));
@@ -244,13 +362,13 @@ export const UploadCatalog: React.FC = () => {
     }
     for (let i = 0; i < chosen.length; i++) {
       const file = chosen[i];
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024) {
         setUploading((x) => {
           const next = { ...x };
           delete next[product.id];
           return next;
         });
-        setMessage({ text: 'Each image must be JPG, PNG, or WebP and no larger than 6 MB.', tone: 'error' });
+        setMessage({ text: 'Each photo must be JPG, PNG or WebP and no larger than 15 MB.', tone: 'error' });
         return;
       }
       setUploading((x) => ({
@@ -310,6 +428,8 @@ export const UploadCatalog: React.FC = () => {
       if (e.length) next[p.id] = e;
     });
     setErrors(next);
+    const firstBad = items.findIndex((p) => next[p.id]);
+    if (firstBad >= 0) setPage(Math.floor(firstBad / PAGE_SIZE)); // show the page with the first problem
     return Object.keys(next).length === 0;
   };
 
@@ -318,8 +438,8 @@ export const UploadCatalog: React.FC = () => {
       setMessage({ text: 'An active vendor account is required to submit a catalog.', tone: 'error' });
       return;
     }
-    if (!items.length || items.length > 100) {
-      setMessage({ text: 'Add between 1 and 100 products per batch.', tone: 'error' });
+    if (!items.length || items.length > MAX_BATCH) {
+      setMessage({ text: `Add between 1 and ${MAX_BATCH} products per batch.`, tone: 'error' });
       return;
     }
     if (Object.keys(uploading).length) {
@@ -335,12 +455,13 @@ export const UploadCatalog: React.FC = () => {
   };
 
   const save = async (submit: boolean) => {
+    if (busy) return; // double click / double tap guard (the server also ignores a repeated submit)
     if (!vendorId || !firebaseUser) {
       setMessage({ text: 'An active vendor account is required to submit a catalog.', tone: 'error' });
       return;
     }
-    if (!items.length || items.length > 100) {
-      setMessage({ text: 'Add between 1 and 100 products per batch.', tone: 'error' });
+    if (!items.length || items.length > MAX_BATCH) {
+      setMessage({ text: `Add between 1 and ${MAX_BATCH} products per batch.`, tone: 'error' });
       return;
     }
     if (Object.keys(uploading).length) {
@@ -441,7 +562,7 @@ export const UploadCatalog: React.FC = () => {
             Upload Product Catalog
           </h1>
           <p className="text-sm text-slate-500 mt-2 max-w-2xl">
-            Add 1 to 100 products per batch. Each product image is uploaded individually, and each item goes through independent BioCart admin review before publishing.
+            Add up to {MAX_BATCH} products in one go — fill the form below or import a CSV file. Nothing goes live until BioCart admin approves each product.
           </p>
         </div>
         <div className="flex rounded-xl bg-slate-100 p-1 self-start">
@@ -620,18 +741,47 @@ export const UploadCatalog: React.FC = () => {
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3">
             <p className="text-sm text-emerald-950">
-              Add 1–100 products. Each image uploads separately and drafts are preserved automatically in this browser.
+              Add up to {MAX_BATCH} products. Your work is saved automatically in this browser; use Save Draft to keep it on BioCart too.
             </p>
             <div className="flex items-center gap-3 shrink-0">
               <span className="text-xs font-mono text-emerald-800">Batch {batchId.slice(0, 8)}</span>
               <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-xs font-bold text-emerald-900">
-                {items.length} / 100 Products
+                {items.length} / {MAX_BATCH} Products
               </span>
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={downloadCsvTemplate}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+              Download CSV template
+            </button>
+            <label className="px-3.5 py-2 rounded-lg border border-emerald-600 bg-white hover:bg-emerald-50 text-xs font-semibold text-emerald-800 cursor-pointer">
+              Import products from CSV
+              <input type="file" accept=".csv,text/csv" className="sr-only"
+                onChange={(e) => { void importCsv(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+            </label>
+            {firstErrorPage >= 0 && (
+              <span className="text-xs font-semibold text-rose-700">Some products need fixing (page {firstErrorPage + 1}).</span>
+            )}
+          </div>
+
+          {pageCount > 1 && (
+            <nav className="flex flex-wrap items-center gap-1.5" aria-label="Product pages">
+              {Array.from({ length: pageCount }, (_, i) => {
+                const hasErr = items.slice(i * PAGE_SIZE, i * PAGE_SIZE + PAGE_SIZE).some((p) => errors[p.id]?.length);
+                return (
+                  <button key={i} type="button" onClick={() => setPage(i)} aria-current={i === safePage}
+                    className={`min-w-9 px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${i === safePage ? 'bg-emerald-700 text-white' : hasErr ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                    {i * PAGE_SIZE + 1}–{Math.min(items.length, (i + 1) * PAGE_SIZE)}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
           <div className="space-y-5">
-            {items.map((p, index) => (
+            {pageItems.map((p, pageIndex) => { const index = safePage * PAGE_SIZE + pageIndex; return (
               <article key={p.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <header className="px-5 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
                   <div>
@@ -657,7 +807,7 @@ export const UploadCatalog: React.FC = () => {
                     <label className="block text-sm font-semibold text-slate-700">
                       Product Image <span className="text-rose-600">*</span>
                       <span className="block font-normal text-xs text-slate-500 mt-0.5">
-                        JPG, PNG or WebP · max 6 MB
+                        JPG, PNG or WebP · shrunk automatically
                       </span>
                     </label>
                     <label className="group cursor-pointer block aspect-square rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 overflow-hidden relative">
@@ -862,7 +1012,7 @@ export const UploadCatalog: React.FC = () => {
                   </div>
                 </div>
               </article>
-            ))}
+            ); })}
           </div>
 
           <datalist id="biocart-units">
@@ -877,8 +1027,8 @@ export const UploadCatalog: React.FC = () => {
           <div className="flex flex-col sm:flex-row justify-between gap-3">
             <button
               type="button"
-              disabled={items.length >= 100}
-              onClick={() => setItems((old) => [...old, newProduct()])}
+              disabled={items.length >= MAX_BATCH}
+              onClick={() => { setItems((old) => (old.length >= MAX_BATCH ? old : [...old, newProduct()])); setPage(Math.floor(items.length / PAGE_SIZE)); }}
               className="inline-flex items-center justify-center gap-2 px-5 py-3 border border-emerald-700 text-emerald-800 hover:bg-emerald-50 font-bold rounded-xl disabled:opacity-40 cursor-pointer"
             >
               <Plus className="w-4 h-4" />

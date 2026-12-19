@@ -21,6 +21,9 @@ type CatalogProduct = {
   variants?: string[];
 };
 
+/** Most products a vendor can send in one bulk submission. Keep in step with the web and Android forms. */
+export const MAX_BATCH = 200;
+
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
@@ -216,8 +219,8 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
   const vendorId = clean(request.data?.vendorId, 128);
   const products = request.data?.products;
   const caller = await vendorContext(request.auth, vendorId);
-  if (!Array.isArray(products) || products.length < 1 || products.length > 100) {
-    throw new HttpsError('invalid-argument', 'A batch must contain 1–100 products.');
+  if (!Array.isArray(products) || products.length < 1 || products.length > MAX_BATCH) {
+    throw new HttpsError('invalid-argument', `A batch must contain 1–${MAX_BATCH} products.`);
   }
   const batchId = clean(request.data?.batchId, 80) || db().collection('vendor_catalog_batches').doc().id;
   if (!/^[a-zA-Z0-9_-]{12,80}$/.test(batchId)) {
@@ -239,8 +242,23 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
     if (prior.vendorId !== vendorId || prior.authenticatedUserId !== caller.uid) {
       throw new HttpsError('permission-denied', 'A submission ID belongs to another vendor.');
     }
-    if (!['DRAFT', 'REVISION_REQUIRED'].includes(String(prior.status))) {
-      throw new HttpsError('failed-precondition', 'This product is already in review or has been finalized.');
+  });
+  // Safe retry: if the network dropped after a successful submit (or the button was pressed twice),
+  // the same batch arrives again with every product already PENDING_REVIEW in this batch → answer
+  // "done" without writing anything or notifying admins a second time.
+  if (
+    status === 'PENDING_REVIEW' &&
+    existing.every((snap) => snap.exists && snap.data()!.status === 'PENDING_REVIEW' && snap.data()!.batchId === batchId)
+  ) {
+    return { success: true, batchId, count: normalized.length, status, alreadySubmitted: true };
+  }
+  existing.forEach((snap) => {
+    if (!snap.exists) return;
+    if (!['DRAFT', 'REVISION_REQUIRED'].includes(String(snap.data()!.status))) {
+      throw new HttpsError(
+        'failed-precondition',
+        `“${snap.data()!.name || 'A product'}” is already in review or finished. Remove it from this batch and submit again.`
+      );
     }
   });
   for (let i = 0; i < normalized.length; i += 400) {
@@ -327,6 +345,11 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
 /** Admin actions apply to one product record at a time. Approval never publishes. */
 export const reviewVendorCatalogProduct = onCall({ region: REGION }, async (request) => {
   const admin = await requireAdmin(request.auth);
+  return reviewOneSubmission(admin, request.data || {});
+});
+
+async function reviewOneSubmission(admin: { uid: string }, input: any) {
+  const request = { data: input };
   const id = clean(request.data?.submissionId, 80);
   const action = clean(request.data?.action, 32);
   const ref = db().collection('vendor_catalog_submissions').doc(id);
@@ -502,6 +525,54 @@ export const reviewVendorCatalogProduct = onCall({ region: REGION }, async (requ
     editedProduct,
   });
   return { success: true, status: action };
+}
+
+/**
+ * Admin bulk decision on many products of a vendor batch (up to 200).
+ * action: APPROVE_AND_PUBLISH | APPROVED | REVISION_REQUIRED | REJECTED (feedback required for the last two).
+ * Each product is handled independently with the same single-product logic, so one bad item never blocks
+ * the rest, and a repeated click is harmless (already-published items report alreadyPublished).
+ */
+export const reviewVendorCatalogBatch = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
+  const admin = await requireAdmin(request.auth);
+  const ids: string[] = Array.isArray(request.data?.submissionIds)
+    ? Array.from(new Set(request.data.submissionIds.map((x: unknown) => clean(x, 80)).filter(Boolean)))
+    : [];
+  const action = clean(request.data?.action, 32);
+  const feedback = clean(request.data?.feedback, 2000);
+  if (!ids.length || ids.length > MAX_BATCH) throw new HttpsError('invalid-argument', `Select 1–${MAX_BATCH} products.`);
+  if (!['APPROVE_AND_PUBLISH', 'APPROVED', 'REVISION_REQUIRED', 'REJECTED'].includes(action)) {
+    throw new HttpsError('invalid-argument', 'Unsupported bulk action.');
+  }
+  if (['REVISION_REQUIRED', 'REJECTED'].includes(action) && !feedback) {
+    throw new HttpsError('invalid-argument', 'Write the reason the vendor will see.');
+  }
+  const results: { submissionId: string; ok: boolean; error?: string; productId?: string }[] = [];
+  const queue = [...ids];
+  const worker = async () => {
+    while (queue.length) {
+      const submissionId = queue.shift()!;
+      try {
+        if (action === 'APPROVE_AND_PUBLISH') {
+          const snap = await db().collection('vendor_catalog_submissions').doc(submissionId).get();
+          const st = String(snap.data()?.status || '');
+          if (st !== 'APPROVED' && st !== 'PUBLISHED') await reviewOneSubmission(admin, { submissionId, action: 'APPROVED', feedback });
+          const r: any = await reviewOneSubmission(admin, { submissionId, action: 'publish' });
+          results.push({ submissionId, ok: true, productId: r.productId });
+        } else {
+          await reviewOneSubmission(admin, { submissionId, action, feedback });
+          results.push({ submissionId, ok: true });
+        }
+      } catch (e: any) {
+        results.push({ submissionId, ok: false, error: String(e?.message || e).slice(0, 200) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, ids.length) }, worker));
+  await audit(admin.uid, 'vendor_catalog_bulk_review', 'catalog_batch', ids[0], {
+    action, count: ids.length, failed: results.filter((r) => !r.ok).length,
+  });
+  return { success: true, done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok), results };
 });
 
 export const submitVendorApplication = onCall({ region: REGION }, async (request) => {

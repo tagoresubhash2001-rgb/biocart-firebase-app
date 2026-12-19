@@ -46,6 +46,9 @@ export const VendorCatalogApprovals: React.FC = () => {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [batchFilter, setBatchFilter] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkFeedback, setBulkFeedback] = useState('');
 
   useEffect(() => {
     const a = onSnapshot(
@@ -109,8 +112,75 @@ export const VendorCatalogApprovals: React.FC = () => {
       (!vendor || x.vendorId === vendor) &&
       (!category || x.category === category) &&
       (!from || String(x.submittedAt || '').slice(0, 10) >= from) &&
-      (!to || String(x.submittedAt || '').slice(0, 10) <= to)
+      (!to || String(x.submittedAt || '').slice(0, 10) <= to) &&
+      (!batchFilter || x.batchId === batchFilter)
   );
+
+  // One row per vendor upload batch: vendor, date, how many products, how many still waiting.
+  const batches = useMemo(() => {
+    const map = new Map<string, { id: string; vendorName: string; submittedAt: string; total: number; waiting: number }>();
+    for (const r of rows) {
+      if (!r.batchId) continue;
+      const b = map.get(r.batchId) || {
+        id: r.batchId,
+        vendorName: r.vendorName || r.vendorId || '',
+        submittedAt: String(r.submittedAt || ''),
+        total: 0,
+        waiting: 0,
+      };
+      b.total += 1;
+      if (['PENDING_REVIEW', 'UNDER_REVIEW'].includes(r.status)) b.waiting += 1;
+      if (String(r.submittedAt || '') > b.submittedAt) b.submittedAt = String(r.submittedAt || '');
+      map.set(r.batchId, b);
+    }
+    return [...map.values()].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  }, [rows]);
+
+  const reviewable = (r: any) => ['PENDING_REVIEW', 'UNDER_REVIEW', 'REVISION_REQUIRED', 'APPROVED'].includes(r.status);
+  const visibleSelectable = filtered.filter(reviewable).slice(0, 200);
+  const toggleChecked = (id: string) =>
+    setChecked((old) => {
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id);
+      else if (next.size < 200) next.add(id);
+      return next;
+    });
+
+  const bulkAct = async (action: 'APPROVE_AND_PUBLISH' | 'APPROVED' | 'REVISION_REQUIRED' | 'REJECTED') => {
+    const ids = [...checked];
+    if (!ids.length || busy) return;
+    if (['REVISION_REQUIRED', 'REJECTED'].includes(action) && !bulkFeedback.trim()) {
+      setNotice('Write the reason the vendor will see before asking for changes or rejecting.');
+      return;
+    }
+    const label =
+      action === 'APPROVE_AND_PUBLISH' ? 'approve and publish' : action === 'APPROVED' ? 'approve (not publish yet)' : action === 'REJECTED' ? 'reject' : 'send back for changes';
+    if (!window.confirm(`${label} ${ids.length} product(s)?`)) return;
+    setBusy(true);
+    setNotice(`Working on ${ids.length} product(s)…`);
+    try {
+      const res: any = await httpsCallable(functions, 'reviewVendorCatalogBatch', { timeout: 540000 })({
+        submissionIds: ids,
+        action,
+        feedback: bulkFeedback.trim(),
+      });
+      const failed: any[] = res.data?.failed || [];
+      setNotice(
+        failed.length
+          ? `${res.data?.done || 0} done, ${failed.length} could not be processed: ${failed
+              .slice(0, 3)
+              .map((f) => f.error)
+              .join(' | ')}`
+          : `${res.data?.done || ids.length} product(s) updated.`
+      );
+      setChecked(new Set(failed.map((f) => f.submissionId)));
+      if (!failed.length) setBulkFeedback('');
+    } catch (e: any) {
+      setNotice(e?.message || 'Bulk action failed. Nothing was changed for products that show their old status.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const act = async (action: string) => {
     if (!selected) return;
@@ -371,9 +441,94 @@ export const VendorCatalogApprovals: React.FC = () => {
             </label>
           </div>
 
+          {batches.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4">
+              <p className="text-sm font-bold text-slate-900 mb-2">Upload batches</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setBatchFilter('')}
+                  className={`shrink-0 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    !batchFilter ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  All batches
+                </button>
+                {batches.slice(0, 30).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBatchFilter(batchFilter === b.id ? '' : b.id)}
+                    className={`shrink-0 text-left px-3 py-2 rounded-xl border text-xs cursor-pointer ${
+                      batchFilter === b.id ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'
+                    }`}
+                  >
+                    <span className="block font-bold text-slate-800">{b.vendorName}</span>
+                    <span className="block text-slate-500">
+                      {b.submittedAt ? new Date(b.submittedAt).toLocaleDateString('en-IN') : '—'} · {b.total} products
+                      {b.waiting ? ` · ${b.waiting} waiting` : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={visibleSelectable.length > 0 && visibleSelectable.every((r) => checked.has(r.id))}
+                  onChange={(e) =>
+                    setChecked(e.target.checked ? new Set(visibleSelectable.map((r) => r.id)) : new Set())
+                  }
+                />
+                Select all shown ({visibleSelectable.length})
+              </label>
+              <span className="text-sm text-slate-500">{checked.size} selected</span>
+            </div>
+            {checked.size > 0 && (
+              <div className="flex flex-col lg:flex-row gap-2">
+                <input
+                  value={bulkFeedback}
+                  onChange={(e) => setBulkFeedback(e.target.value)}
+                  placeholder="Reason for the vendor (needed to reject or ask for changes)"
+                  className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} onClick={() => void bulkAct('APPROVE_AND_PUBLISH')} className={primary}>
+                    <Check className="w-4 h-4" />
+                    Approve &amp; publish
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void bulkAct('APPROVED')} className={secondary}>
+                    Approve only
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void bulkAct('REVISION_REQUIRED')} className={secondary}>
+                    Ask for changes
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void bulkAct('REJECTED')} className={secondary}>
+                    Reject
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-3">
             {filtered.map((row) => (
               <article key={row.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-4">
+                {reviewable(row) ? (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${row.name}`}
+                    checked={checked.has(row.id)}
+                    onChange={() => toggleChecked(row.id)}
+                    className="self-start mt-1 w-4 h-4"
+                  />
+                ) : (
+                  <span className="w-4 shrink-0" />
+                )}
                 <SecureStorageImage
                   storagePath={row.editedProduct?.editedImage || row.image}
                   alt={`Vendor submitted ${row.name}`}

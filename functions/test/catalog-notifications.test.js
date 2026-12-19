@@ -131,7 +131,7 @@ function seedStore() {
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
-test('Phase 1 & 7: Vendor catalog upload, 100-product batch, validation, and cross-vendor isolation', async () => {
+test('Phase 1 & 7: Vendor catalog upload, 200-product batch, validation, and cross-vendor isolation', async () => {
   seedStore();
   const authA = tok('vendorA', true, 'vendora@biocart.in');
   const authB = tok('vendorB', true, 'vendorb@biocart.in');
@@ -219,10 +219,10 @@ test('Phase 1 & 7: Vendor catalog upload, 100-product batch, validation, and cro
   assert.equal(draftRes.status, 'DRAFT');
   assert.equal(store.get('products/vendor_sub_000000000001'), undefined);
 
-  // Submit 100 products in one batch
+  // Submit 200 products in one batch
   const batch100Id = 'batch_100_00000001';
   const batch100 = [];
-  for (let i = 1; i <= 100; i++) {
+  for (let i = 1; i <= 200; i++) {
     const sid = `sub_batch_${String(i).padStart(4, '0')}`;
     const img = await call('uploadVendorCatalogAsset', authA, {
       vendorId: 'vendorA',
@@ -253,35 +253,77 @@ test('Phase 1 & 7: Vendor catalog upload, 100-product batch, validation, and cro
     submit: true,
     products: batch100,
   });
-  assert.equal(sub100.count, 100);
+  assert.equal(sub100.count, 200);
   assert.equal(sub100.status, 'PENDING_REVIEW');
   // Never auto-published
   assert.equal(store.get('products/vendor_sub_batch_0001'), undefined);
   // Admin notified
   assert.ok(store.get(`notifications/${batch100Id}_catalog_admin1`));
 
-  // Duplicate resubmission blocked while PENDING_REVIEW
+  // Pressing Submit twice (network retry) is safe: same batch returns alreadySubmitted, no duplicates
+  const retry = await call('saveVendorCatalog', authA, {
+    vendorId: 'vendorA',
+    batchId: batch100Id,
+    submit: true,
+    products: batch100,
+  });
+  assert.equal(retry.alreadySubmitted, true);
+  // Re-using an in-review product inside a DIFFERENT batch is blocked
   await assert.rejects(
     () =>
       call('saveVendorCatalog', authA, {
         vendorId: 'vendorA',
-        batchId: batch100Id,
+        batchId: 'batch_other_000001',
         submit: true,
         products: [batch100[0]],
       }),
     /already in review/
   );
 
-  // 101 products rejected
+  // Vendor cannot bulk-approve their own batch
+  await assert.rejects(
+    () => call('reviewVendorCatalogBatch', authA, { submissionIds: [batch100[0].id], action: 'APPROVE_AND_PUBLISH' })
+  );
+  // Reject needs a reason
+  const adminTok = tok('admin1', true, 'sinfoxmedia@gmail.com');
+  await assert.rejects(
+    () => call('reviewVendorCatalogBatch', adminTok, { submissionIds: [batch100[0].id], action: 'REJECTED' }),
+    /reason/
+  );
+  // Admin bulk: reject 2 with a reason, approve & publish the other 198 in one call
+  const rej = await call('reviewVendorCatalogBatch', adminTok, {
+    submissionIds: [batch100[198].id, batch100[199].id],
+    action: 'REJECTED',
+    feedback: 'Photo is blurry',
+  });
+  assert.equal(rej.done, 2);
+  const bulk = await call('reviewVendorCatalogBatch', adminTok, {
+    submissionIds: batch100.slice(0, 198).map((p) => p.id),
+    action: 'APPROVE_AND_PUBLISH',
+  });
+  assert.equal(bulk.done, 198, JSON.stringify(bulk.failed?.slice(0, 2)));
+  assert.equal(bulk.failed.length, 0);
+  assert.equal(store.get('products/vendor_sub_batch_0001').approvalStatus, 'approved');
+  assert.equal(store.get('products/vendor_sub_batch_0198').vendorId, 'vendorA');
+  assert.equal(store.get('products/vendor_sub_batch_0199'), undefined);
+  assert.equal(store.get('vendor_catalog_submissions/sub_batch_0200').status, 'REJECTED');
+  // Running the same bulk publish again changes nothing (idempotent)
+  const again = await call('reviewVendorCatalogBatch', adminTok, {
+    submissionIds: batch100.slice(0, 3).map((p) => p.id),
+    action: 'APPROVE_AND_PUBLISH',
+  });
+  assert.equal(again.failed.length, 0);
+
+  // 201 products rejected
   await assert.rejects(
     () =>
       call('saveVendorCatalog', authA, {
         vendorId: 'vendorA',
         batchId: 'batch_over_limit_1',
         submit: false,
-        products: Array.from({ length: 101 }, (_, idx) => ({ id: `over_limit_${String(idx).padStart(4, '0')}` })),
+        products: Array.from({ length: 201 }, (_, idx) => ({ id: `over_limit_${String(idx).padStart(4, '0')}` })),
       }),
-    /1–100 products/
+    /1–200 products/
   );
 });
 
