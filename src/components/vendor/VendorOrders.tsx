@@ -13,7 +13,8 @@ import {
 import { ShippingService, TrackingResult } from '../../services/ShippingService';
 import { BulkShippingLabelService } from '../../services/BulkShippingLabelService';
 import { VendorPackingSlipModal } from './VendorPackingSlipModal';
-import { ShipmentItem } from '../../types';
+import { ShipmentItem } from '../../types';
+import { sellerOrderStatusLabel } from '../../constants/orderStatus';
 
 export type OrderWorkflowStatus = 'new' | 'accepted' | 'processing' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'rejected';
 export type ShipmentWorkflowStatus = 'pending' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'exception';
@@ -57,14 +58,14 @@ interface VendorOrderSlice {
 }
 
 const ORDER_STAGES: { key: OrderWorkflowStatus; label: string; color: string }[] = [
-  { key: 'new', label: 'New', color: 'bg-blue-50 text-blue-700 border-blue-200' },
-  { key: 'accepted', label: 'Accepted', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  { key: 'processing', label: 'Processing', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { key: 'packed', label: 'Packed', color: 'bg-amber-50 text-amber-700 border-amber-200' },
-  { key: 'shipped', label: 'Shipped', color: 'bg-purple-50 text-purple-700 border-purple-200' },
-  { key: 'delivered', label: 'Delivered', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  { key: 'cancelled', label: 'Cancelled', color: 'bg-red-50 text-red-700 border-red-200' },
-  { key: 'rejected', label: 'Rejected', color: 'bg-slate-100 text-slate-700 border-slate-300' },
+  { key: 'new', label: sellerOrderStatusLabel('new'), color: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { key: 'accepted', label: sellerOrderStatusLabel('accepted'), color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { key: 'processing', label: sellerOrderStatusLabel('processing'), color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  { key: 'packed', label: sellerOrderStatusLabel('packed'), color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { key: 'shipped', label: sellerOrderStatusLabel('shipped'), color: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { key: 'delivered', label: sellerOrderStatusLabel('delivered'), color: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  { key: 'cancelled', label: sellerOrderStatusLabel('cancelled'), color: 'bg-red-50 text-red-700 border-red-200' },
+  { key: 'rejected', label: sellerOrderStatusLabel('rejected'), color: 'bg-slate-100 text-slate-700 border-slate-300' },
 ];
 
 export const VendorOrders: React.FC = () => {

@@ -5,12 +5,16 @@ const path = require('path');
 const crypto = require('crypto');
 const fake = require('./fakeAdmin.cjs');
 const FN_DIR = process.argv[2] || path.join(__dirname, '..', '..', 'functions');
+// FCM is mocked: every multicast is recorded in global.__pushes (no real push is ever sent).
+global.__pushes = [];
+const messagingMock = { getMessaging: () => ({ sendEachForMulticast: async (m) => { global.__pushes.push(m); return { successCount: m.tokens.length, failureCount: 0, responses: m.tokens.map(() => ({ success: true })) }; } }) };
 const orig = Module._load;
 Module._load = function (req) {
   if (req === 'firebase-admin/firestore') return fake.firestoreMod;
   if (req === 'firebase-admin/auth') return fake.authMod;
   if (req === 'firebase-admin/storage') return fake.storageMod;
   if (req === 'firebase-admin/app') return fake.appMod;
+  if (req === 'firebase-admin/messaging') return messagingMock;
   if (req === 'firebase-admin') return fake.adminRoot;
   return orig.apply(this, arguments);
 };
@@ -387,10 +391,62 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
     !blockedShip.ok && /Shipment creation is blocked\. Please complete the onboarding process/.test(blockedShip.err) && !sBlocked.awb && sBlocked.status === 'booking_failed' && /onboarding/.test(sBlocked.lastError || '') && vendorOrder(o9.data.orderId, ravi).status === 'packed' && !vendorOrder(o9.data.orderId, ravi).awbNumber && vendorOrder(o9.data.orderId, ravi).courierChargePaise === 11800,
     `err="${blockedShip.err}" | shipment=${sBlocked.status} awb=${sBlocked.awb || 'none'} | order=${vendorOrder(o9.data.orderId, ravi).status}`);
 
+  // ---------- targeted routing: one order across 3 vendors (launch-week Part 2) ----------
+  const lakshmi = (await call('createVendorAccount', ADMIN, { businessName: 'Lakshmi Naturals', ownerName: 'Lakshmi', email: 'lakshmi@nat.in', phone: '9000000003', commissionRate: 10 })).data.uid;
+  P('t3a', 'Vamsi Jaggery', 300, vamsi, { codAllowed: true, weightGrams: 500 });
+  P('t3b', 'Ravi Millets', 300, ravi, { codAllowed: true, weightGrams: 500 });
+  P('t3c', 'Lakshmi Turmeric', 300, lakshmi, { codAllowed: true, weightGrams: 500 });
+  await call('updateFinancialPolicy', ADMIN, { codEnabled: true });
+  const o3v = await call('createOrder', tok('cust3'), { items: [{ productId: 't3a', quantity: 1 }, { productId: 't3b', quantity: 2 }, { productId: 't3c', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000300' });
+  await call('updateFinancialPolicy', ADMIN, { codEnabled: false });
+  const oid3v = o3v.data?.orderId;
+  const subs3 = [vamsi, ravi, lakshmi].map((v) => vendorOrder(oid3v, v));
+  const ownItems = (so, pid) => so && (so.items || []).length === 1 && so.items[0].productId === pid;
+  check('ROUTE-3V split', 'Order with items from 3 vendors → 3 seller orders, each holding only that seller\'s item and the full delivery address',
+    o3v.ok && ownItems(subs3[0], 't3a') && ownItems(subs3[1], 't3b') && ownItems(subs3[2], 't3c') && subs3.every((so) => so.fulfilment?.zip === '522001' && so.fulfilment?.phone && so.fulfilment?.address),
+    `ok=${o3v.ok} ${o3v.err || ''} items=${subs3.map((so) => (so?.items || []).map((i) => i.productId).join('+')).join(' | ')}`);
+  // Firestore triggers fire too (creation + any status change) — they must not add a second alert.
+  for (const v of [vamsi, ravi, lakshmi]) {
+    await fn.notifyVendorNewOrder.run({ params: { orderId: oid3v, vendorId: v }, data: { data: () => vendorOrder(oid3v, v) } });
+    await fn.notifyVendorOrderStatus.run({ params: { orderId: oid3v, vendorId: v }, data: { before: { data: () => ({ ...vendorOrder(oid3v, v), status: 'awaiting_payment' }) }, after: { data: () => vendorOrder(oid3v, v) } } });
+  }
+  const notesFor = (uid) => [...store.entries()].filter(([k, n]) => k.startsWith('notifications/') && n.orderId === oid3v && n.userId === uid);
+  const perVendor = [vamsi, ravi, lakshmi].map((v) => notesFor(v));
+  check('ROUTE-3V notify', 'Each of the 3 vendors gets exactly ONE new-order notification, addressed to that vendor only',
+    perVendor.every((list, i) => list.length === 1 && list[0][1].vendorId === [vamsi, ravi, lakshmi][i]) && [...store.entries()].filter(([k, n]) => k.startsWith('notifications/') && n.orderId === oid3v && n.vendorId).length === 3,
+    perVendor.map((l) => l.length).join('/'));
+  for (const v of [vamsi, ravi, lakshmi]) store.set(`vendor_push_tokens/${v}/tokens/t1`, { token: `fcm_${v}_aaaaaaaaaaaaaaaaaaaa`, platform: 'android' });
+  global.__pushes.length = 0; const pushes = global.__pushes;
+  for (const [k, n] of perVendor.flat()) await fn.sendVendorPushNotification.run({ params: { notificationId: k.replace('notifications/', '') }, data: { data: () => n } });
+  for (const [k, n] of perVendor.flat()) await fn.sendVendorPushNotification.run({ params: { notificationId: k.replace('notifications/', '') }, data: { data: () => n } }); // retry → no second push
+  check('ROUTE-3V push', 'Push goes to each vendor\'s own device only, once per event (retries do not re-send); tap opens the order',
+    pushes.length === 3 && [vamsi, ravi, lakshmi].every((v) => pushes.filter((m) => m.tokens.length === 1 && m.tokens[0] === `fcm_${v}_aaaaaaaaaaaaaaaaaaaa` && m.data.orderId === oid3v && m.data.vendorId === v).length === 1),
+    `pushes=${pushes.length} tokens=${pushes.map((m) => m.tokens.join(',')).join(' | ')}`);
+  const LAK = tok(lakshmi);
+  const peek = await call('updateVendorOrderStatus', LAK, { orderId: oid3v, vendorId: vamsi, newStatus: 'accepted' });
+  check('ROUTE-3V isolation', 'Vendor C cannot act on Vendor A\'s part of the same order', !peek.ok && vendorOrder(oid3v, vamsi).status === 'new', peek.err);
+  // Customer side: accepted by Vamsi → one customer notification (re-delivery of the event does not duplicate it)
+  const beforeAcc = { ...vendorOrder(oid3v, vamsi) };
+  await call('updateVendorOrderStatus', tok(vamsi), { orderId: oid3v, vendorId: vamsi, newStatus: 'accepted' });
+  for (let i = 0; i < 2; i++) await fn.notifyCustomerOrderUpdate.run({ params: { orderId: oid3v, vendorId: vamsi }, data: { before: { data: () => beforeAcc }, after: { data: () => vendorOrder(oid3v, vamsi) } } });
+  const custNotes = [...store.entries()].filter(([k, n]) => k.startsWith('notifications/customer_') && n.orderId === oid3v);
+  check('ROUTE-3V customer', 'Customer gets one "Seller accepted your order" update, addressed only to the customer',
+    custNotes.length === 1 && custNotes[0][1].userId === 'cust3' && custNotes[0][1].type === 'customer_order_accepted',
+    JSON.stringify(custNotes.map(([, n]) => ({ u: n.userId, t: n.type }))));
+
   // ---------- security odds ----------
   store.set(`users/${vamsi}`, { ...get(`users/${vamsi}`) });
+  const honeyBefore = { ...get('products/honey') };
   const sp = await call('submitProductChange', VAMSI, { productId: 'honey', updates: { approvalStatus: 'approved', active: true, vendorId: ravi, description: 'x' } });
-  check('BC-ADM-032', 'Vendor edit cannot self-approve or change owner', get('products/honey').approvalStatus === 'pending' && get('products/honey').vendorId === vamsi, `status=${get('products/honey').approvalStatus} owner=${get('products/honey').vendorId === vamsi ? 'unchanged' : 'CHANGED'}`);
+  check('BC-ADM-032', 'Vendor edit cannot self-approve or change owner; edit to a LIVE product waits for admin (live content unchanged)',
+    sp.ok && get('products/honey').approvalStatus === 'approved' && get('products/honey').vendorId === vamsi && get('products/honey').description === honeyBefore.description && get('products/honey').pendingChanges?.description === 'x' && get('products/honey').pendingChangesStatus === 'pending',
+    `status=${get('products/honey').approvalStatus} owner=${get('products/honey').vendorId === vamsi ? 'unchanged' : 'CHANGED'} live desc unchanged=${get('products/honey').description === honeyBefore.description} pending=${JSON.stringify(get('products/honey').pendingChanges)}`);
+  const vendorReview = await call('reviewProductChange', VAMSI, { productId: 'honey', action: 'approve' });
+  const adminReview = await call('reviewProductChange', ADMIN, { productId: 'honey', action: 'approve' });
+  const adminReview2 = await call('reviewProductChange', ADMIN, { productId: 'honey', action: 'approve' });
+  check('SYNC-01', 'Only admin can approve the edit; approval applies it to the live product once (second call is a no-op)',
+    !vendorReview.ok && adminReview.ok && get('products/honey').description === 'x' && !get('products/honey').pendingChanges && adminReview2.ok && adminReview2.data.alreadyDone === true,
+    `vendor=${vendorReview.err?.slice(0, 40)} desc=${get('products/honey').description} again=${adminReview2.data?.alreadyDone}`);
   const adminOnly = await call('updateOrderStatus', CUST, { orderId: oid, newStatus: 'delivered' });
   const derived = await call('updateOrderStatus', ADMIN, { orderId: oid, newStatus: 'delivered' });
   check('BC-ROLE-008', 'Order status cannot be forced by customer or admin (derived from shipments)', !adminOnly.ok && !derived.ok, `${adminOnly.err?.slice(0, 40)} | ${derived.err?.slice(0, 60)}`);

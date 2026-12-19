@@ -48,15 +48,13 @@ import { AddressEntity } from '../types/backend';
 import { ProductCard } from '../components/ui/ProductCard';
 import { ShippingService, TrackingResult } from '../services/ShippingService';
 import { BioCartLoader } from '../components/ui/BioCartLoader';
+import { CustomerNotifications } from '../components/ui/CustomerNotifications';
+import { parentOrderStatusLabel } from '../constants/orderStatus';
 
 type DashboardTab = 'overview' | 'profile' | 'orders' | 'track' | 'wishlist' | 'addresses' | 'security';
 
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  awaiting_payment: 'Awaiting payment', confirmed: 'Confirmed', processing: 'Being packed',
-  partially_shipped: 'Partly shipped', shipped: 'Shipped', partially_delivered: 'Partly delivered',
-  delivered: 'Delivered', cancelled: 'Cancelled', payment_expired: 'Payment not completed',
-};
-const orderStatusLabel = (st?: string) => ORDER_STATUS_LABELS[String(st || '').toLowerCase()] || (st ? String(st) : 'Processing');
+// Shared status vocabulary (same list the vendor and admin screens use).
+const orderStatusLabel = parentOrderStatusLabel;
 
 export const Dashboard: React.FC = () => {
   const {
@@ -892,6 +890,8 @@ export const Dashboard: React.FC = () => {
                 <h3 className="font-display font-bold text-2xl text-slate-900">Welcome, {user.name}</h3>
                 <p className="text-sm text-slate-500 mt-1">Here is a quick snapshot of your BioCart green shopping account.</p>
               </div>
+
+              {user?.uid && <CustomerNotifications uid={user.uid} onOpenOrder={() => setActiveTab('orders')} />}
 
               {/* Real Metrics Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
