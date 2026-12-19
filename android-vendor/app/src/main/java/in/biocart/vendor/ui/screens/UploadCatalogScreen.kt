@@ -74,7 +74,7 @@ fun UploadCatalogScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     SectionHeader(
                         title = "Upload Product Catalog",
-                        subtitle = "Batch ${state.batchId.take(8)} · ${state.catalogDrafts.size} / 100 products"
+                        subtitle = "Batch ${state.batchId.take(8)} · ${state.catalogDrafts.size} / 200 products"
                     )
                 }
                 TextButton(onClick = onOpenHistory) { Text("History") }
@@ -122,12 +122,12 @@ fun UploadCatalogScreen(
         item {
             OutlinedButton(
                 onClick = onAddProduct,
-                enabled = state.catalogDrafts.size < 100 && !state.catalogBusy,
+                enabled = state.catalogDrafts.size < 200 && !state.catalogBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("Add Product (${state.catalogDrafts.size}/100)")
+                Text("Add Product (${state.catalogDrafts.size}/200)")
             }
         }
 

@@ -28,14 +28,22 @@ import `in`.biocart.vendor.ui.theme.BioCartMuted
 @Composable
 fun OrdersScreen(
     state: VendorUiState,
-    onOpenOrder: (String) -> Unit
+    onOpenOrder: (String) -> Unit,
+    returnsOnly: Boolean = false
 ) {
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("all") }
-    val statuses = listOf("all", "new", "accepted", "processing", "packed", "shipped", "delivered", "cancelled", "rejected")
+    val statuses = if (returnsOnly) listOf("all", "cancelled", "rejected")
+        else listOf("all", "new", "accepted", "processing", "packed", "shipped", "delivered", "cancelled", "rejected")
+    val returnShipment = setOf("rto", "rto_initiated", "rto_delivered", "returned", "cancelled")
+    val source = remember(state.orders, returnsOnly) {
+        if (!returnsOnly) state.orders else state.orders.filter { o ->
+            o.status.lowercase() in setOf("cancelled", "rejected") || o.shipmentStatus.lowercase() in returnShipment
+        }
+    }
 
-    val filtered = remember(state.orders, query, statusFilter) {
-        state.orders.filter { o ->
+    val filtered = remember(source, query, statusFilter) {
+        source.filter { o ->
             val stOk = statusFilter == "all" || o.status.equals(statusFilter, ignoreCase = true)
             val q = query.trim().lowercase()
             val qOk = q.isEmpty() ||
@@ -51,7 +59,8 @@ fun OrdersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionHeader("Orders", "${state.orders.size} vendor order(s) synced in real time")
+            if (returnsOnly) SectionHeader("Returns & Cancellations", "${source.size} cancelled, rejected or returned order(s)")
+            else SectionHeader("Orders", "${state.orders.size} vendor order(s) synced in real time")
         }
 
         item {

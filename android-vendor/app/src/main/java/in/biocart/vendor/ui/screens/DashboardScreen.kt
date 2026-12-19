@@ -132,6 +132,11 @@ fun DashboardScreen(
                 QuickChip("Shipping", Icons.Outlined.LocalShipping, Modifier.weight(1f)) { onNavigate("shipping") }
                 QuickChip("Wallet", Icons.Outlined.AccountBalanceWallet, Modifier.weight(1f)) { onNavigate("wallet") }
             }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickChip("Returns", Icons.Outlined.History, Modifier.weight(1f)) { onNavigate("returns") }
+                QuickChip("Store (Soon)", Icons.Outlined.Dashboard, Modifier.weight(1f)) { onNavigate("store") }
+            }
         }
 
         item {

@@ -324,7 +324,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addDraftProduct() {
         _state.update { st ->
-            if (st.catalogDrafts.size >= 100) return@update st
+            if (st.catalogDrafts.size >= 200) return@update st
             val updated = st.catalogDrafts + CatalogDraftItem(id = newId())
             saveLocalDrafts(repo.currentUser()?.uid, st.batchId, updated)
             st.copy(catalogDrafts = updated)
@@ -495,7 +495,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
             val savedBatch = obj.optString("batchId").ifBlank { newId() }
             val arr = obj.optJSONArray("items") ?: return
             val list = buildList {
-                for (i in 0 until minOf(arr.length(), 100)) {
+                for (i in 0 until minOf(arr.length(), 200)) {
                     val o = arr.getJSONObject(i)
                     val addArr = o.optJSONArray("additionalImagePaths")
                     val extra = buildList {

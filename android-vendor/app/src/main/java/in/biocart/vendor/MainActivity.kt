@@ -294,6 +294,16 @@ fun BioCartVendorAppRoot(
                     onOpenOrder = { orderId -> navController.navigate("order_details/$orderId") }
                 )
             }
+            composable("returns") {
+                OrdersScreen(
+                    state = state,
+                    onOpenOrder = { orderId -> navController.navigate("order_details/$orderId") },
+                    returnsOnly = true
+                )
+            }
+            composable("store") {
+                StoreComingSoonScreen()
+            }
             composable("order_details/{orderId}") { entry ->
                 val orderId = entry.arguments?.getString("orderId").orEmpty()
                 val order = state.orders.firstOrNull { it.orderNumber == orderId }
