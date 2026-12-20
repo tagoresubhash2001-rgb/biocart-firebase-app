@@ -157,6 +157,9 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const qty = (so.items || []).reduce((s: number, it: any) => s + (it.quantity || 1), 0) || 1;
   const today = new Date().toISOString().slice(0, 10);
   const sellerAddr = vendor.addresses?.registeredAddress || vendor.addresses?.pickupAddress || {};
+  const dropPhone = cleanPhone(f.phone);
+  if (!dropPhone) throw new HttpsError('failed-precondition', "The customer's delivery phone number is not a valid 10-digit number. Contact BioCart support to correct it, then book again.");
+  const parent = (await ref.parent.parent!.get()).data() || {};
   const payload = {
     seller_name: vendor.storeName || vendor.businessName || 'BioCart Seller',
     seller_address: ([sellerAddr.addressLine1 || sellerAddr.line1 || sellerAddr.address || sellerAddr.street, sellerAddr.city, sellerAddr.state, sellerAddr.pinCode || sellerAddr.pincode || sellerAddr.zip].filter(Boolean).join(', ') || 'India') + (!vendor.legal?.gstin && vendor.legal?.udyam ? ` (Udyam: ${vendor.legal.udyam})` : ''),
@@ -166,7 +169,9 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     invoice_number: `${orderId}-${vendorId.slice(0, 8)}`,
     invoice_date: today,
     consignee_name: f.name,
-    consignee_alternate_phone: f.phone,
+    // EKART requires this field and rejects it when it equals the delivery phone
+    // ("Phone and Alternate Phone cannot be same").
+    consignee_alternate_phone: alternatePhone(dropPhone, [parent.billingAddress?.phone, parent.shippingAddress?.alternatePhone, pickup.phone, BIOCART_SUPPORT_PHONE]),
     payment_mode: f.paymentMode === 'COD' ? 'COD' : 'Prepaid',
     category_of_goods: 'Organic products',
     products_desc: (so.items || []).map((i: any) => `${i.name} x${i.quantity}`).join(', ').slice(0, 200),
@@ -178,7 +183,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     quantity: qty,
     weight, length: L, width: W, height: H,
     return_reason: '',
-    drop_location: { name: f.name, phone: Number(cleanPhone(f.phone)), address: f.address, city: f.city, state: f.state, country: 'India', pin: Number(f.zip) },
+    drop_location: { name: f.name, phone: Number(dropPhone), address: f.address, city: f.city, state: f.state, country: 'India', pin: Number(f.zip) },
     pickup_location: { name: alias },
     return_location: { name: alias },
   };
@@ -391,6 +396,17 @@ export const pollEkartShipments = onSchedule({ schedule: 'every 3 hours', region
 });
 
 /** Normalised vendor pickup address fields across legacy and current shapes. */
+const BIOCART_SUPPORT_PHONE = '9494080479';
+
+/** First valid 10-digit number that differs from the delivery phone (EKART refuses equal numbers). */
+export function alternatePhone(dropPhone: string, candidates: any[]): string {
+  for (const c of candidates) {
+    const p = cleanPhone(c);
+    if (p && p !== dropPhone) return p;
+  }
+  return '';
+}
+
 function vendorPickupDetails(v: any) {
   const pa = v?.addresses?.pickupAddress;
   const ra = v?.addresses?.registeredAddress;

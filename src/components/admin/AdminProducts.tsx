@@ -24,6 +24,8 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { MultiImageGalleryManager } from '../ui/MultiImageGalleryManager';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../../config/firebase';
 
 export const AdminProducts: React.FC = () => {
   const { userProfile } = useAuth();
@@ -205,6 +207,15 @@ export const AdminProducts: React.FC = () => {
 
   const handleApproveProduct = async (product: Product) => {
     try {
+      // A new seller's products stay hidden until the seller's store itself is approved (Admin → Vendors).
+      const vendorId = (product as any).vendorId;
+      if (vendorId && vendorId !== 'biocart') {
+        const v = await getDoc(doc(db, 'vendors', vendorId));
+        if (!v.exists() || !['active', 'approved'].includes(String(v.data()?.status || '').toLowerCase())) {
+          addToast('This seller is not approved yet. Approve the seller in Vendors first, then approve the product.', 'warning');
+          return;
+        }
+      }
       await AdminService.saveProduct({
         ...product,
         approvalStatus: 'approved',

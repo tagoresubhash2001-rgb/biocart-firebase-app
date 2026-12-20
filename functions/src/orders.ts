@@ -26,6 +26,7 @@ import {
 import { cashfreeRequest, CashfreeApiError } from './cashfreeApi';
 import { checkServiceability } from './ekartApi';
 import { unitWeightGrams } from './weight';
+import { stockFlags } from './policyAdmin';
 import { buildCourierEstimate, productBoxCm, CourierRates } from './courierRates';
 
 interface CartItem { productId: string; quantity: number; variant: string | null }
@@ -84,6 +85,7 @@ function buildPlan(
     const pd = productDocs[i];
     const p = pd.exists ? pd.data() : null;
     if (!p || !isProductApproved(p)) throw new HttpsError('failed-precondition', `"${p?.name || it.productId}" is no longer available. Please remove it from your cart.`, { productId: it.productId });
+    if (p.soldOut === true) throw new HttpsError('out-of-range', `"${p.name}" is sold out. Please remove it from your cart.`, { productId: it.productId });
     const price = Number(p.price);
     if (!Number.isFinite(price) || price <= 0) throw new HttpsError('failed-precondition', `"${p.name}" has no valid price.`, { productId: it.productId });
     const vendorId = vendorIdOf(p);
@@ -477,10 +479,10 @@ export async function syncProductStockFlags(orderId: string) {
       ]);
       if (!inv.exists || !prod.exists) return;
       const available = Math.max(0, Number(inv.data()?.availableQuantity ?? 0));
-      const stockStatus = available > 0 ? (available <= 10 ? 'Low Stock' : 'In Stock') : 'Out of Stock';
       const p = prod.data() || {};
-      if (p.stockStatus === stockStatus && p.inStock === available > 0) return;
-      await prod.ref.update({ inStock: available > 0, stockStatus, updatedAt: nowIso() });
+      const { inStock, stockStatus } = stockFlags(available, p.soldOut === true);
+      if (p.stockStatus === stockStatus && p.inStock === inStock) return;
+      await prod.ref.update({ inStock, stockStatus, updatedAt: nowIso() });
     }));
   } catch (e) {
     console.warn(`[stock] could not refresh product stock flags for ${orderId}`, e);

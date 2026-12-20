@@ -373,6 +373,11 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
     if (current.status !== 'APPROVED') {
       throw new HttpsError('failed-precondition', 'Approve this submission before publishing.');
     }
+    // A new seller can prepare products before approval, but nothing goes live until the store is approved.
+    const sellerStatus = String((await db().collection('vendors').doc(current.vendorId).get()).data()?.status || '').toLowerCase();
+    if (!['active', 'approved'].includes(sellerStatus)) {
+      throw new HttpsError('failed-precondition', 'This seller is not approved yet. Approve the seller in Admin → Vendors first, then publish.');
+    }
     const p = current.editedProduct || current;
     const productId = `vendor_${id}`;
     const assetPaths = [p.editedImage || p.image, ...(p.images || [])].filter(Boolean);

@@ -440,11 +440,41 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
     }
     cleanUpdates.updatedAt = nowIso;
     const isLive = String(prodData.approvalStatus || 'approved').toLowerCase() === 'approved' && prodData.active !== false;
+    // Owner rule (20 Dec 2026): once a product is approved, the seller may change price, MRP, pack
+    // quantity, weight and box size without admin approval. Only a NEW size/weight option, and changes
+    // to name, photos, description and other listing text, wait for admin review.
+    const directKeys = ['price', 'mrp', 'netQuantity', 'netUnit', 'quantityLabel', 'weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'minOrderQuantity', 'maxOrderQuantity'];
+    if (isLive && 'weightVariants' in cleanUpdates) {
+      const before = new Set((Array.isArray(prodData.weightVariants) ? prodData.weightVariants : []).map((x: any) => String(x)));
+      const next = Array.isArray(cleanUpdates.weightVariants) ? cleanUpdates.weightVariants.map((x: any) => String(x)) : [];
+      if (next.length && next.every((x: string) => before.has(x))) directKeys.push('weightVariants', 'selectedVariant'); // only removing / reordering sizes
+    }
+    if (isLive) {
+      const price = Number(cleanUpdates.price ?? prodData.price);
+      const mrp = Number(cleanUpdates.mrp ?? prodData.mrp ?? price);
+      if ('price' in cleanUpdates || 'mrp' in cleanUpdates) {
+        if (!Number.isFinite(price) || price <= 0) throw new HttpsError('invalid-argument', 'Selling price must be more than ₹0.');
+        if (Number.isFinite(mrp) && mrp > 0 && price > mrp) throw new HttpsError('invalid-argument', 'Selling price cannot be more than the MRP.');
+      }
+      for (const k of ['weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'netQuantity']) {
+        if (k in cleanUpdates && cleanUpdates[k] !== null && cleanUpdates[k] !== '' && !(Number(cleanUpdates[k]) > 0)) throw new HttpsError('invalid-argument', `${k} must be a number above 0.`);
+      }
+      // keep the "% OFF" shown to customers in step with the new price / MRP
+      if ('price' in cleanUpdates || 'mrp' in cleanUpdates) cleanUpdates.discount = mrp > 0 ? Math.max(0, Math.round((1 - price / mrp) * 100)) : 0;
+      // a direct change supersedes the same field in an older proposal still waiting for review
+      const old = prodData.pendingChanges;
+      if (old && typeof old === 'object' && directKeys.some((k) => k in cleanUpdates && k in old)) {
+        const rest = Object.fromEntries(Object.entries(old).filter(([k]) => !(k in cleanUpdates && directKeys.includes(k))));
+        cleanUpdates.pendingChanges = Object.keys(rest).length ? rest : null;
+        if (!Object.keys(rest).length) cleanUpdates.pendingChangesStatus = null;
+      }
+    }
+    contentChanged = Object.keys(cleanUpdates).some((k) => contentKeys.includes(k) && !(isLive && directKeys.includes(k)));
     if (contentChanged && isLive) {
       // A live product keeps selling with its approved content. The vendor's content edits wait in
       // pendingChanges until an admin approves them (reviewProductChange); customers never see unapproved content.
-      const pending: Record<string, any> = { ...(prodData.pendingChanges || {}) };
-      for (const key of contentKeys) if (key in cleanUpdates) { pending[key] = cleanUpdates[key]; delete cleanUpdates[key]; }
+      const pending: Record<string, any> = { ...(('pendingChanges' in cleanUpdates ? cleanUpdates.pendingChanges : prodData.pendingChanges) || {}) };
+      for (const key of contentKeys) if (key in cleanUpdates && !directKeys.includes(key)) { pending[key] = cleanUpdates[key]; delete cleanUpdates[key]; }
       cleanUpdates.pendingChanges = pending;
       cleanUpdates.pendingChangesStatus = 'pending';
       cleanUpdates.pendingChangesAt = nowIso;
@@ -1086,7 +1116,7 @@ export {
   ekartWebhook, pollEkartShipments, registerEkartPickupAddress, registerEkartWebhook, setCourierCharge,
 } from './ekart';
 export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, retryVendorPayout } from './settlement';
-export { updateFinancialPolicy, setProductStock } from './policyAdmin';
+export { updateFinancialPolicy, setProductStock, setProductSoldOut } from './policyAdmin';
 export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
 export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
 export { reviewProductChange } from './productChanges';

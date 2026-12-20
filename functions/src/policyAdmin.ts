@@ -50,6 +50,19 @@ export const updateFinancialPolicy = onCall({ region: REGION }, async (request) 
   return { success: true, policy: await loadPolicy() };
 });
 
+/** One rule for everyone (owner, 20 Dec 2026): 10 units or fewer available = Low Stock. */
+export const LOW_STOCK_AT = 10;
+
+/**
+ * Customer-facing stock flags. A product the seller or admin marked "Sold out" shows Sold out and
+ * cannot be bought, whatever the stock count says (the count itself is kept).
+ */
+export function stockFlags(available: number, soldOut: boolean) {
+  const inStock = !soldOut && available > 0;
+  const stockStatus = !inStock ? 'Out of Stock' : available <= LOW_STOCK_AT ? 'Low Stock' : 'In Stock';
+  return { inStock, stockStatus };
+}
+
 /**
  * Stock on hand → inventory, without breaking open reservations.
  * availableQuantity = stockOnHand − reservedQuantity (never negative).
@@ -63,12 +76,37 @@ export async function applyStockOnHand(productId: string, stockOnHand: number) {
     const reserved = Math.max(0, Number(inv.data()?.reservedQuantity || 0));
     const available = Math.max(0, stockOnHand - reserved);
     const ts = nowIso();
-    const stockStatus = available > 0 ? (available <= 10 ? 'Low Stock' : 'In Stock') : 'Out of Stock';
-    t.set(invRef, { productId, vendorId: prod.data()!.vendorId || 'biocart', quantity: stockOnHand, availableQuantity: available, reservedQuantity: reserved, stockStatus, inStock: available > 0, updatedAt: ts }, { merge: true });
-    t.update(prodRef, { stockQuantity: stockOnHand, inStock: available > 0, stockStatus, updatedAt: ts });
+    const { inStock, stockStatus } = stockFlags(available, prod.data()!.soldOut === true);
+    t.set(invRef, { productId, vendorId: prod.data()!.vendorId || 'biocart', quantity: stockOnHand, availableQuantity: available, reservedQuantity: reserved, stockStatus, inStock, updatedAt: ts }, { merge: true });
+    t.update(prodRef, { stockQuantity: stockOnHand, inStock, stockStatus, updatedAt: ts });
     return { productId, stockOnHand, reserved, available };
   });
 }
+
+/** Seller (own product) or admin: switch "Sold out" on or off. The stock count is not changed. */
+export const setProductSoldOut = onCall({ region: REGION }, async (request) => {
+  const caller = await getCaller(request.auth);
+  const productId = String(request.data?.productId || '');
+  const soldOut = request.data?.soldOut === true;
+  if (!productId) throw new HttpsError('invalid-argument', 'Product is required.');
+  const prodRef = db().collection('products').doc(productId);
+  const invRef = db().collection('inventory').doc(productId);
+  const prod = await prodRef.get();
+  if (!prod.exists) throw new HttpsError('not-found', 'Product not found.');
+  const admin = isAdminCaller(caller);
+  if (!admin && !(await callerOwnsVendor(caller, prod.data()!.vendorId || 'biocart'))) throw new HttpsError('permission-denied', 'Not your product.');
+  const result = await db().runTransaction(async (t) => {
+    const inv = await t.get(invRef);
+    const available = Math.max(0, Number(inv.data()?.availableQuantity ?? 0));
+    const { inStock, stockStatus } = stockFlags(available, soldOut);
+    const ts = nowIso();
+    t.update(prodRef, { soldOut, soldOutBy: soldOut ? (admin ? 'admin' : 'vendor') : null, soldOutAt: soldOut ? ts : null, inStock, stockStatus, updatedAt: ts });
+    if (inv.exists) t.update(invRef, { inStock, stockStatus, updatedAt: ts });
+    return { available, inStock, stockStatus };
+  });
+  await audit(caller.uid, soldOut ? 'product_marked_sold_out' : 'product_back_in_stock', 'product', productId, { by: admin ? 'admin' : 'vendor' });
+  return { success: true, soldOut, ...result };
+});
 
 export const setProductStock = onCall({ region: REGION }, async (request) => {
   const caller = await getCaller(request.auth);
