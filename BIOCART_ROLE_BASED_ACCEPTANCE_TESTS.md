@@ -71,6 +71,9 @@ Automated run on this PC against the local Firebase emulators (live data never t
 | R14 | Admin flags (Best Seller / New Arrival / Featured), promotion ribbons and product promotions change the customer home page live, no reload | PASS-auto (R2-SYNC-01/02) |
 | R15 | Android v1.0.2 (code 3): "Continue with Google" button, friendly login errors, quantity field; signed with the same key | PASS-auto (build, unit tests, apksigner: SHA-256 dcc6e9f2…fbf1) |
 | R16 | Android Google sign-in and login on a real phone | NOT VERIFIED — no Android phone/emulator on this PC; needs one tap-through on a phone |
+| R17 | Go-live (20 Dec 2026, owner approved) | Website released to biocart.in (live build index-cjq3yn_q.js verified); all 59 Cloud Functions ready; APK 1.0.2 code 3 LIVE in Admin (uploaded SHA-256 b9ef4f35…ceaf = local build) |
+
+**Deploy incident, 20 Dec 2026 ~08:40–08:55 UTC:** a full `firebase deploy --only functions` rolled out ~58 new revisions at once and hit Google Cloud's regional CPU quota ("Quota exceeded for total allowable CPU per project per region"). Functions whose rollout failed answered 503, including createOrder / createCashfreeOrder (checkout). Fixed by redeploying checkout first, lowering every function to maxInstances 2 (configured CPU 194 → ~148) and redeploying the rest in batches of 3. No order, checkout session or payment event was created or changed in that window (checked in live Firestore), so nothing got stuck. From now on deploy functions with `scripts/deploy-functions-batched.ps1`, never all at once.
 
 ## CEO dashboard
 
