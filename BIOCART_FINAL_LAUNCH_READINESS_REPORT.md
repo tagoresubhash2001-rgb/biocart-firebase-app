@@ -70,5 +70,5 @@ Branch `release/vendor-ecosystem-live-2026-12-18` (pushed to GitHub `tagoresubha
 5. No Store Audit module exists in the code; not built.
 6. Main JS bundle still ~760 KB (see Performance report).
 7. Merge of the release branch into GitHub `main` — **done** (fast-forward to `3e611cf`, 20 Dec).
-8. Mislabelled "v1.0.0" release entry (holds the 1.0.1 binary) — owner may Deactivate it or leave it; original 1.0.0 APK not recoverable from Storage (§3b).
+8. Mislabelled "v1.0.0" release entry (holds the 1.0.1 binary) — **Deactivated** on 20 Dec at the owner's request; v1.0.1 remains the live release. Original 1.0.0 APK not recoverable from Storage (§3b).
 9. In-app update prompt from 1.0.0 → 1.0.1 on a real phone **not verified** (no device).
