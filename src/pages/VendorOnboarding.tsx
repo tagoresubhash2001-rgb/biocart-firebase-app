@@ -221,6 +221,9 @@ export const VendorOnboarding: React.FC = () => {
     }
     setBusy(true);
     try {
+      // A token from before the email link was tapped still says "not verified": refresh it first.
+      await firebaseUser.reload().catch(() => undefined);
+      await firebaseUser.getIdToken(true).catch(() => undefined);
       await httpsCallable(functions, 'registerVendorStore')({
         firmName: form.firmName, ownerName: form.ownerName, phone: form.phone,
         addressLine1: form.addressLine1, city: form.city, state: form.state, pinCode: form.pinCode,

@@ -573,6 +573,9 @@ class VendorRepository(
     }
 
     suspend fun registerVendorStore(form: OnboardingForm) {
+        // A token issued before the email link was tapped still says "not verified": refresh it first.
+        auth.currentUser?.reload()?.await()
+        auth.currentUser?.getIdToken(true)?.await()
         functions.getHttpsCallable("registerVendorStore").call(
             hashMapOf(
                 "source" to "android",
