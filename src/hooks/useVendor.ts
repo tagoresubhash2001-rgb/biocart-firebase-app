@@ -13,6 +13,10 @@ export interface UseVendorResult {
   refetch: () => Promise<void>;
 }
 
+// 'pending' (owner rule, 20 Dec 2026): a newly registered seller can use the console before approval.
+// Nothing of theirs reaches customers until an admin approves the store and each product.
+const USABLE_STATUSES = ['active', 'approved', 'pending'];
+
 export function useVendor(): UseVendorResult {
   const { userProfile, firebaseUser, isAuthenticating } = useAuth();
   const [vendorId, setVendorId] = useState<string | null>(null);
@@ -87,7 +91,7 @@ export function useVendor(): UseVendorResult {
         const profileVendorSnap = await getDoc(profileVendorRef);
         if (profileVendorSnap.exists()) {
           const data = profileVendorSnap.data();
-          if (data.status === 'active' || data.status === 'approved') {
+          if (USABLE_STATUSES.includes(data.status)) {
             setVendorId(profileVendorSnap.id);
             setVendorData(data);
             setLoading(false);
@@ -101,7 +105,7 @@ export function useVendor(): UseVendorResult {
       const directDoc = await getDoc(directDocRef);
       if (directDoc.exists()) {
         const data = directDoc.data();
-        if (data.status === 'active' || data.status === 'approved') {
+        if (USABLE_STATUSES.includes(data.status)) {
           setVendorId(directDoc.id);
           setVendorData(data);
           setLoading(false);
@@ -124,7 +128,7 @@ export function useVendor(): UseVendorResult {
       if (!ownerSnap.empty) {
         const docSnap = ownerSnap.docs[0];
         const data = docSnap.data();
-        if (data.status === 'active' || data.status === 'approved') {
+        if (USABLE_STATUSES.includes(data.status)) {
           setVendorId(docSnap.id);
           setVendorData(data);
           setLoading(false);
@@ -149,7 +153,7 @@ export function useVendor(): UseVendorResult {
         if (emailSnap.size === 1) {
           const docSnap = emailSnap.docs[0];
           const data = docSnap.data();
-          if (data.status === 'active' || data.status === 'approved') {
+          if (USABLE_STATUSES.includes(data.status)) {
             setVendorId(docSnap.id);
             setVendorData(data);
             setLoading(false);

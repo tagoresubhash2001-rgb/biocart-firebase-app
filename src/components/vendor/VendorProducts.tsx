@@ -94,8 +94,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
       price: 199,
       mrp: 299,
       sku: `BC-PROD-${Date.now().toString().slice(-6)}`,
-      rating: 4.8,
-      reviewsCount: 12,
+      rating: 0,
+      reviewsCount: 0, // real reviews only
       image: '/assets/products/prod_vermicompost.png',
       images: ['/assets/products/prod_vermicompost.png'],
       shortDescription: '',

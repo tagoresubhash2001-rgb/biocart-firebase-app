@@ -67,12 +67,15 @@ export const DEFAULT_POLICY: MarketplacePolicy = {
   shippingFeePaise: 9900,
   freeShippingThresholdPaise: 149900,
   freeShippingEnabled: true,
-  codMinOrderPaise: 0,
+  codMinOrderPaise: 99900, // owner rule 20 Dec 2026: COD only for order totals of ₹999 or more
   codMaxOrderPaise: 500000,
   codEnabled: false,
   payoutHoldDaysAfterDelivery: 0,
   reservationMinutes: 20,
 };
+
+/** Owner rule: Cash on Delivery is never offered below ₹999, whatever the stored setting says. */
+export const COD_FLOOR_PAISE = 99900;
 
 export async function loadPolicy(): Promise<MarketplacePolicy> {
   const snap = await db().collection('settings').doc('financialPolicy').get();
@@ -84,7 +87,7 @@ export async function loadPolicy(): Promise<MarketplacePolicy> {
     freeShippingThresholdPaise: int(d.freeShippingThresholdPaise, DEFAULT_POLICY.freeShippingThresholdPaise),
     freeShippingEnabled: d.freeShippingEnabled !== false,
     codEnabled: d.codEnabled === true,
-    codMinOrderPaise: int(d.codMinOrderPaise, DEFAULT_POLICY.codMinOrderPaise),
+    codMinOrderPaise: Math.max(COD_FLOOR_PAISE, int(d.codMinOrderPaise, DEFAULT_POLICY.codMinOrderPaise)),
     codMaxOrderPaise: int(d.codMaxOrderPaise, DEFAULT_POLICY.codMaxOrderPaise) || DEFAULT_POLICY.codMaxOrderPaise,
     payoutHoldDaysAfterDelivery: int(d.payoutHoldDaysAfterDelivery, DEFAULT_POLICY.payoutHoldDaysAfterDelivery),
     reservationMinutes: int(d.reservationMinutes, DEFAULT_POLICY.reservationMinutes) || DEFAULT_POLICY.reservationMinutes,

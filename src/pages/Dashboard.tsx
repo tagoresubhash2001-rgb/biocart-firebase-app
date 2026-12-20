@@ -49,6 +49,7 @@ import { ProductCard } from '../components/ui/ProductCard';
 import { ShippingService, TrackingResult } from '../services/ShippingService';
 import { BioCartLoader } from '../components/ui/BioCartLoader';
 import { CustomerNotifications } from '../components/ui/CustomerNotifications';
+import { OrderReviewPanel } from '../components/ui/OrderReviewPanel';
 import { parentOrderStatusLabel } from '../constants/orderStatus';
 
 type DashboardTab = 'overview' | 'profile' | 'orders' | 'track' | 'wishlist' | 'addresses' | 'security';
@@ -1339,6 +1340,11 @@ export const Dashboard: React.FC = () => {
                         <span className="text-emerald-700">₹{selectedOrderDetails.totalAmount || selectedOrderDetails.total || 0}</span>
                       </div>
                     </div>
+
+                    {/* Real reviews: per product and whole order, after delivery */}
+                    {firebaseUser?.uid && (
+                      <OrderReviewPanel order={selectedOrderDetails} uid={firebaseUser.uid} toast={addToast} />
+                    )}
 
                     {/* Shipping Address Snapshot */}
                     {selectedOrderDetails.shippingAddress && (

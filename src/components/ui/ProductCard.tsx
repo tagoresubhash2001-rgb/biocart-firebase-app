@@ -104,11 +104,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </button>
         </div>
 
-        {/* Out of Stock overlay if applicable */}
+        {/* Sold out / out of stock overlay (owner rule: a product marked Sold out shows "Sold out") */}
         {!product.inStock && (
           <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px] flex items-center justify-center">
             <span className="bg-charcoal-900/95 text-white text-[10px] font-extrabold px-3 py-1.5 rounded-xl uppercase tracking-widest shadow-lg">
-              Out of Stock
+              {product.soldOut ? 'Sold out' : 'Out of Stock'}
             </span>
           </div>
         )}
@@ -184,7 +184,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </p>
           )}
 
-          {/* Action Buttons */}
+          {/* Action Buttons — hidden when the product cannot be bought */}
+          {!product.inStock ? (
+            <div className="py-2.5 text-center text-xs font-extrabold uppercase tracking-widest text-slate-500 bg-slate-100 dark:bg-charcoal-800 rounded-xl" data-testid="sold-out-label">
+              {product.soldOut ? 'Sold out' : 'Out of stock'}
+            </div>
+          ) : (
           <div className="grid grid-cols-2 gap-2" id={`btn-grid-${product.id}`}>
             <button
               onClick={(e) => {
@@ -210,6 +215,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <span className="!text-white">Buy Now</span>
             </button>
           </div>
+          )}
         </div>
       </div>
     </motion.div>

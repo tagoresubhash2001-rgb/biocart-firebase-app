@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { db, REGION } from './core';
+import { LOW_STOCK_AT } from './policyAdmin';
 
 function key(value: string) {
   return createHash('sha256').update(value).digest('hex').slice(0, 48);
@@ -22,7 +23,8 @@ async function isAuthorizedVendorRecipient(vendorId: string, userId: string): Pr
     db().collection('vendors').doc(vendorId).get(),
     db().collection('users').doc(userId).get(),
   ]);
-  if (!vendorSnap.exists || !['active', 'approved'].includes(String(vendorSnap.data()?.status))) return false;
+  // Pending sellers still get their own catalog / approval pushes (they cannot have orders before approval).
+  if (!vendorSnap.exists || !['active', 'approved', 'pending'].includes(String(vendorSnap.data()?.status))) return false;
   if (!userSnap.exists || userSnap.data()?.role !== 'vendor' || userSnap.data()?.status !== 'active') return false;
   const v = vendorSnap.data()!;
   const u = userSnap.data()!;
@@ -49,18 +51,19 @@ function resolveNotificationTarget(n: Record<string, any>): { channelId: string;
 async function createVendorNotification(orderId: string, vendorId: string, status: string) {
   const ownerUid = await vendorOwner(vendorId);
   if (!ownerUid) return;
+  // Titles say what happened AND which order, so a vendor can tell alerts apart in the phone's tray.
   const labels: Record<string, [string, string]> = {
-    new: ['New Order Received', `Order ${orderId} is ready for you to accept and process.`],
-    accepted: ['Order Processing', `Order ${orderId} has been accepted.`],
-    processing: ['Order Processing', `Order ${orderId} is being processed.`],
-    packed: ['Order Packed', `Order ${orderId} is packed and ready for EKART booking.`],
-    pickup_scheduled: ['Pickup Scheduled', `Courier pickup scheduled for order ${orderId}.`],
-    picked_up: ['Shipment Picked Up', `Shipment for order ${orderId} has been picked up.`],
-    in_transit: ['Shipment In Transit', `Shipment for order ${orderId} is in transit.`],
-    delivered: ['Delivered', `Order ${orderId} has been delivered.`],
-    cancelled: ['Order Cancelled', `Order ${orderId} has been cancelled.`],
-    rejected: ['Order Rejected', `Order ${orderId} has been rejected.`],
-    shipment_cancelled: ['Shipment Cancelled', `Courier shipment for order ${orderId} was cancelled.`],
+    new: [`🛒 New order ${orderId}`, `A customer placed order ${orderId}. Open it to accept and pack the items.`],
+    accepted: [`Order ${orderId} accepted`, `You accepted order ${orderId}. Pack the items and book the EKART pickup.`],
+    processing: [`Order ${orderId} in progress`, `Order ${orderId} is being prepared.`],
+    packed: [`Order ${orderId} packed`, `Order ${orderId} is packed. Book the EKART pickup next.`],
+    pickup_scheduled: [`Pickup booked · ${orderId}`, `EKART will collect order ${orderId} from your pickup address.`],
+    picked_up: [`Picked up · ${orderId}`, `EKART has collected the parcel for order ${orderId}.`],
+    in_transit: [`Out for delivery · ${orderId}`, `The parcel for order ${orderId} is out for delivery.`],
+    delivered: [`✅ Delivered · ${orderId}`, `Order ${orderId} reached the customer. Your earning moves to the next Tuesday payout.`],
+    cancelled: [`Order ${orderId} cancelled`, `Order ${orderId} was cancelled. Do not ship it.`],
+    rejected: [`Order ${orderId} rejected`, `Order ${orderId} was rejected. The customer is refunded for these items.`],
+    shipment_cancelled: [`Pickup cancelled · ${orderId}`, `The EKART shipment for order ${orderId} was cancelled.`],
   };
   const label = labels[status];
   if (!label) return;
@@ -160,17 +163,17 @@ async function createStockNotification(
 ) {
   if (!vendorId || vendorId === 'biocart') return;
   const isEmpty = available === 0 && wasAvailable > 0;
-  const isLow = available > 0 && available <= 10 && wasAvailable > 10;
+  const isLow = available > 0 && available <= LOW_STOCK_AT && wasAvailable > LOW_STOCK_AT;
   if (!isEmpty && !isLow) return;
   const ownerUid = await vendorOwner(vendorId);
   if (!ownerUid) return;
 
   const kind = isEmpty ? 'empty' : 'low';
   const id = key(`stock:${productId}:${kind}:${updatedAt || Math.floor(Date.now() / 60000)}`);
-  const title = isEmpty ? 'Out of Stock Alert' : 'Low Stock Alert';
+  const title = isEmpty ? `Out of stock · ${productName || 'A product'}` : `Low stock · ${productName || 'A product'}`;
   const message = isEmpty
-    ? `${productName || 'A product'} is now out of stock.`
-    : `${productName || 'A product'} has only ${available} unit(s) left.`;
+    ? `${productName || 'A product'} has 0 left to sell. Customers see "Out of stock" until you add stock.`
+    : `${productName || 'A product'} has only ${available} left to sell. Add stock in the Stock tab.`;
 
   try {
     await db()
@@ -371,19 +374,11 @@ export const notifyVendorShipmentUpdate = onDocumentUpdated(
 export const notifyVendorStockChange = onDocumentUpdated(
   { document: 'products/{productId}', region: REGION },
   async (event) => {
-    const before = event.data?.before.data() || {};
-    const after = event.data?.after.data() || {};
-    const wasAvailable = Number(before.stockQuantity || 0);
-    const available = Number(after.stockQuantity || 0);
-    if (wasAvailable === available) return;
-    await createStockNotification(
-      event.params.productId,
-      String(after.vendorId || ''),
-      String(after.name || 'A product'),
-      available,
-      wasAvailable,
-      String(after.updatedAt || '')
-    );
+    // Owner rule (20 Dec 2026): ONE stock alert, worked out from the live available quantity in
+    // inventory/{id} (notifyVendorInventoryChange). This product trigger used to send a second,
+    // differently-counted alert for the same change, so it no longer sends anything. It stays
+    // exported so deploys do not delete and re-create the function.
+    void event;
   }
 );
 
@@ -396,10 +391,12 @@ export const notifyVendorInventoryChange = onDocumentUpdated(
     const available = Number(after.availableQuantity || 0);
     if (wasAvailable === available) return;
     const productId = String(after.productId || event.params.inventoryId);
+    let name = String(after.name || '');
+    if (!name) name = String((await db().collection('products').doc(productId).get()).data()?.name || 'A product');
     await createStockNotification(
       productId,
       String(after.vendorId || ''),
-      String(after.name || productId),
+      name,
       available,
       wasAvailable,
       String(after.updatedAt || '')

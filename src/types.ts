@@ -44,6 +44,8 @@ export interface Product {
   heightCm?: number;
   stockStatus: 'In Stock' | 'Low Stock' | 'Out of Stock';
   inStock: boolean;
+  /** Seller or admin switched "Sold out" on: shown as Sold out, cannot be bought, stock count kept. */
+  soldOut?: boolean;
   quantityInCart?: number;
   badge?: string;
   materials?: string;
@@ -136,7 +138,8 @@ export interface VendorEntity {
   email: string;
   phone: string;
   logo?: string;
-  status: 'pending' | 'active' | 'suspended';
+  status: 'pending' | 'active' | 'suspended' | 'rejected';
+  rejectionReason?: string;
   legal?: {
     pan?: string;
     gstin?: string;

@@ -158,12 +158,24 @@ export const VendorOnboarding: React.FC = () => {
   const { firebaseUser, userProfile, sendEmailVerification } = useAuth();
   const { setAuthModalOpen, setAuthModalMode, setSubView, addToast } = useApp();
   const { vendorId } = useVendor();
+  // Owner rule (20 Dec 2026): firm name, owner name, phone, email (the signed-in account), pickup
+  // address + PIN, GSTIN (optional — Udyam when there is no GSTIN) and bank details. No documents.
   const [form, setForm] = useState({
-    storeName: '',
+    firmName: '',
     ownerName: userProfile?.name || '',
     phone: '',
-    category: '',
-    message: '',
+    addressLine1: '',
+    city: '',
+    state: '',
+    pinCode: '',
+    gstin: '',
+    udyam: '',
+    beneficiaryName: '',
+    bankName: '',
+    accountNumber: '',
+    confirmAccountNumber: '',
+    ifscCode: '',
+    accountType: 'current',
   });
   const [application, setApplication] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -203,10 +215,21 @@ export const VendorOnboarding: React.FC = () => {
       addToast('Verify your email address before applying.', 'error');
       return;
     }
+    if (form.accountNumber !== form.confirmAccountNumber) {
+      addToast('The two account numbers do not match.', 'warning');
+      return;
+    }
     setBusy(true);
     try {
-      await httpsCallable(functions, 'submitVendorApplication')(form);
-      addToast('Vendor application submitted for review.', 'success');
+      await httpsCallable(functions, 'registerVendorStore')({
+        firmName: form.firmName, ownerName: form.ownerName, phone: form.phone,
+        addressLine1: form.addressLine1, city: form.city, state: form.state, pinCode: form.pinCode,
+        gstin: form.gstin, udyam: form.udyam, source: 'web',
+        bank: { beneficiaryName: form.beneficiaryName, bankName: form.bankName, accountNumber: form.accountNumber, ifscCode: form.ifscCode, accountType: form.accountType },
+      });
+      addToast('Your store is registered! You can add products now; customers see them after BioCart approves your store.', 'success');
+      await firebaseUser.getIdToken(true).catch(() => undefined);
+      setTimeout(() => window.location.reload(), 1200);
     } catch (err: any) {
       addToast(err?.message || 'Could not submit your application.', 'error');
     } finally {
@@ -298,10 +321,10 @@ export const VendorOnboarding: React.FC = () => {
               <li>• Legal business details (Proprietorship / Partnership / LLP / Pvt Ltd / FPO)</li>
               <li>• PAN and GSTIN or Udyam registration details (where applicable)</li>
               <li>• Valid Indian pickup warehouse address with 6-digit serviceable PIN code</li>
-              <li>• Bank account details verified during Admin commercial onboarding</li>
+              <li>• Payout bank account (account number + IFSC). No document uploads needed.</li>
             </ul>
             <p className="text-xs text-slate-500 pt-2 border-t border-emerald-200/70">
-              Note: This application does not collect bank credentials online. Bank and commission terms are confirmed with BioCart Administration prior to activation.
+              Bank details are stored privately and checked by BioCart before the first payout. BioCart never asks for passwords or OTPs. Commission is confirmed when your store is approved.
             </p>
           </div>
         </div>
@@ -383,11 +406,11 @@ export const VendorOnboarding: React.FC = () => {
             <div className="bg-white rounded-2xl border border-emerald-200 p-8 shadow-sm space-y-4">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
                 <CheckCircle2 className="w-4 h-4" />
-                Active BioCart Vendor
+                BioCart Seller
               </div>
-              <h3 className="text-xl font-bold text-slate-900">Your vendor account is active</h3>
+              <h3 className="text-xl font-bold text-slate-900">Your seller store is registered</h3>
               <p className="text-sm text-slate-600">
-                Open your Vendor Console to upload product catalogs, track submission approvals, and fulfill customer orders.
+                Open your Vendor Console (or the BioCart Vendor app) to add products and stock. If your store is still waiting for approval, customers will see it as soon as BioCart approves it.
               </p>
               <button
                 type="button"
@@ -400,65 +423,64 @@ export const VendorOnboarding: React.FC = () => {
             </div>
           ) : firebaseUser ? (
             <form onSubmit={submit} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm grid sm:grid-cols-2 gap-4">
-              <Field label="Business / Store Name">
-                <input
-                  required
-                  maxLength={120}
-                  value={form.storeName}
-                  onChange={(e) => setForm({ ...form, storeName: e.target.value })}
-                  className={input}
-                />
+              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700">Your business</p>
+              <Field label="Firm / business name *">
+                <input required maxLength={120} value={form.firmName} onChange={(e) => setForm({ ...form, firmName: e.target.value })} className={input} />
               </Field>
-              <Field label="Contact Person">
-                <input
-                  required
-                  maxLength={120}
-                  value={form.ownerName}
-                  onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
-                  className={input}
-                />
+              <Field label="Owner name *">
+                <input required maxLength={120} value={form.ownerName} onChange={(e) => setForm({ ...form, ownerName: e.target.value })} className={input} />
               </Field>
-              <Field label="Phone">
-                <input
-                  required
-                  type="tel"
-                  maxLength={32}
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className={input}
-                />
+              <Field label="Mobile number *">
+                <input required type="tel" inputMode="numeric" maxLength={14} placeholder="10-digit mobile" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={input} />
               </Field>
-              <Field label="Primary Product Category">
-                <select
-                  required
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  className={input}
-                >
-                  <option value="">Select a category</option>
-                  {[
-                    'Organic Fertilizers',
-                    'Potting Mix & Coir',
-                    'Seeds & Planting',
-                    'Plant Care & Bio-Pesticides',
-                    'Gardening Accessories',
-                    'Healthy Living',
-                    'Other',
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
+              <Field label="Email">
+                <input disabled value={firebaseUser.email || ''} className={`${input} bg-slate-50 text-slate-500`} />
+              </Field>
+              <Field label="GSTIN (optional)">
+                <input maxLength={15} placeholder="36ABCDE1234F1Z5" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
+              </Field>
+              <Field label={form.gstin ? 'Udyam number (optional)' : 'Udyam number * (needed without GSTIN)'}>
+                <input required={!form.gstin} maxLength={19} placeholder="UDYAM-TS-02-0012345" value={form.udyam} onChange={(e) => setForm({ ...form, udyam: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
+              </Field>
+
+              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700 pt-2">Pickup address (EKART collects parcels here)</p>
+              <Field label="Address line *" className="sm:col-span-2">
+                <input required maxLength={300} value={form.addressLine1} onChange={(e) => setForm({ ...form, addressLine1: e.target.value })} className={input} />
+              </Field>
+              <Field label="City *">
+                <input required maxLength={80} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className={input} />
+              </Field>
+              <Field label="State *">
+                <input required maxLength={80} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className={input} />
+              </Field>
+              <Field label="PIN code *">
+                <input required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '') })} className={input} />
+              </Field>
+              <div />
+
+              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700 pt-2">Payout bank account</p>
+              <Field label="Account holder name *">
+                <input required maxLength={120} value={form.beneficiaryName} onChange={(e) => setForm({ ...form, beneficiaryName: e.target.value })} className={input} />
+              </Field>
+              <Field label="Bank name *">
+                <input required maxLength={120} value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} className={input} />
+              </Field>
+              <Field label="Account number *">
+                <input required inputMode="numeric" autoComplete="off" maxLength={18} value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value.replace(/\D/g, '') })} className={`${input} font-mono`} />
+              </Field>
+              <Field label="Re-enter account number *">
+                <input required inputMode="numeric" autoComplete="off" maxLength={18} value={form.confirmAccountNumber} onChange={(e) => setForm({ ...form, confirmAccountNumber: e.target.value.replace(/\D/g, '') })} className={`${input} font-mono`} />
+              </Field>
+              <Field label="IFSC code *">
+                <input required maxLength={11} placeholder="SBIN0001234" value={form.ifscCode} onChange={(e) => setForm({ ...form, ifscCode: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
+              </Field>
+              <Field label="Account type">
+                <select value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value })} className={input}>
+                  <option value="current">Current</option>
+                  <option value="savings">Savings</option>
                 </select>
               </Field>
-              <Field label="Business Overview & Certifications (optional)" className="sm:col-span-2">
-                <textarea
-                  rows={4}
-                  maxLength={2000}
-                  value={form.message}
-                  onChange={(e) => setForm({ ...form, message: e.target.value })}
-                  placeholder="Share your product line, GST/Udyam/FCO details, and dispatch city"
-                  className={input}
-                />
-              </Field>
+              <p className="sm:col-span-2 text-xs text-slate-500">No documents to upload. You can use the seller app and add products right away; customers see your store once BioCart approves it.</p>
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200">
                 <span>Signed in as {firebaseUser.email || firebaseUser.phoneNumber}.</span>
                 {firebaseUser.emailVerified ? (
@@ -482,7 +504,7 @@ export const VendorOnboarding: React.FC = () => {
                 disabled={busy || !firebaseUser.emailVerified}
                 className="sm:col-span-2 justify-self-start rounded-xl px-6 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold disabled:opacity-50 cursor-pointer"
               >
-                {busy ? 'Submitting…' : 'Submit Vendor Application'}
+                {busy ? 'Registering…' : 'Register my store'}
               </button>
             </form>
           ) : (

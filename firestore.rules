@@ -44,7 +44,10 @@ service cloud.firestore {
             get(/databases/$(database)/documents/vendors/$(vendorId)).data.ownerUid == request.auth.uid
           )
         ) &&
-        get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in ['active', 'approved'];
+        // 'pending' (owner rule, 20 Dec 2026): a newly registered seller can use the app — profile,
+        // catalog drafts, stock — before approval. Nothing of theirs reaches customers: products go live
+        // only through admin approval, and createOrder refuses sellers that are not active.
+        get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in ['active', 'approved', 'pending'];
     }
 
     // FIXED: this previously returned `true` unconditionally for everyone
@@ -292,9 +295,13 @@ service cloud.firestore {
     }
 
     // 11. Product Reviews
+    // Reviews are written only by the submitProductReview function (verified, delivered buyers).
+    // Customers see published reviews; the author sees their own; only admins edit, hide or delete.
+    // Vendors have no write access.
     match /reviews/{reviewId} {
-      allow read: if true;
-      allow create: if isVerifiedAccount() && isOwner(incoming().userId) && isValidReview(incoming()) && incoming().isApproved == false;
+      allow read: if resource.data.status == 'published' || isAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if false;
       allow update, delete: if isAdmin();
     }
 
@@ -469,7 +476,8 @@ service cloud.firestore {
     // createVendorAccount Cloud Function (Admin SDK, bypasses rules) —
     // clients never create a vendor doc directly.
     match /vendors/{vendorId} {
-      allow get: if isAdmin() || isVendorOwner(vendorId);
+      // The owner can always read their own store record (also while rejected, to see the reason).
+      allow get: if isAdmin() || isVendorOwner(vendorId) || (isSignedIn() && request.auth.uid == vendorId);
       allow list: if isAdmin();
       allow create: if isAdmin();
       // Bank details cannot be written from client (strictly excluded from allow-list and barred via !hasAny)

@@ -6,7 +6,7 @@ import { db, functions } from '../../config/firebase';
 import { useVendor } from '../../hooks/useVendor';
 import { useApp } from '../../context/AppContext';
 
-type Row = { id: string; name: string; sku?: string; available: number; reserved: number; productStock: number };
+type Row = { id: string; name: string; sku?: string; available: number; reserved: number; productStock: number; soldOut: boolean };
 
 /**
  * Vendor stock on hand. Reads the vendor's own products and inventory records live; a change goes
@@ -38,7 +38,7 @@ export const VendorInventory: React.FC = () => {
     .map((p: any) => {
       const inv = inventory[p.id] || {};
       return { id: p.id, name: p.name, sku: p.sku, available: Number(inv.availableQuantity ?? p.stockQuantity ?? 0),
-        reserved: Number(inv.reservedQuantity || 0), productStock: Number(p.stockQuantity || 0) };
+        reserved: Number(inv.reservedQuantity || 0), productStock: Number(p.stockQuantity || 0), soldOut: p.soldOut === true };
     })
     .filter((r) => !search.trim() || `${r.name} ${r.sku || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((x, y) => x.available - y.available), [products, inventory, search]);
@@ -60,6 +60,19 @@ export const VendorInventory: React.FC = () => {
     }
   };
 
+  const toggleSoldOut = async (r: Row) => {
+    if (saving) return;
+    setSaving(r.id);
+    try {
+      await httpsCallable(functions, 'setProductSoldOut')({ productId: r.id, soldOut: !r.soldOut });
+      addToast(!r.soldOut ? `Customers now see "Sold out" for "${r.name}". Your stock number is kept.` : `"${r.name}" can be bought again.`, 'success');
+    } catch (e: any) {
+      addToast(e?.message || 'Could not change Sold out. Please try again.', 'warning');
+    } finally {
+      setSaving('');
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div>
@@ -75,7 +88,7 @@ export const VendorInventory: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
-            <tr><th className="p-3 text-left">Product</th><th className="p-3">Available</th><th className="p-3">Reserved</th><th className="p-3">Set stock on hand</th></tr>
+            <tr><th className="p-3 text-left">Product</th><th className="p-3">Available</th><th className="p-3">Reserved</th><th className="p-3">Set stock on hand</th><th className="p-3">Sold out</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
@@ -94,9 +107,16 @@ export const VendorInventory: React.FC = () => {
                     </button>
                   </div>
                 </td>
+                <td className="p-3 text-center">
+                  <button type="button" role="switch" aria-checked={r.soldOut} onClick={() => toggleSoldOut(r)} disabled={saving === r.id}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer disabled:opacity-40 ${r.soldOut ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                    data-testid={`vendor-soldout-${r.id}`}>
+                    {r.soldOut ? 'Sold out: ON' : 'Off'}
+                  </button>
+                </td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={4} className="p-10 text-center text-slate-500">No products yet. Add products from Bulk Upload.</td></tr>}
+            {!rows.length && <tr><td colSpan={5} className="p-10 text-center text-slate-500">No products yet. Add products from Bulk Upload.</td></tr>}
           </tbody>
         </table>
       </div>

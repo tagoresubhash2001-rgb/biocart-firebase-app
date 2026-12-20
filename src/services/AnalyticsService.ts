@@ -85,7 +85,7 @@ export interface MarketplaceFinancialSummary {
 export interface VendorFinancialSummary {
   vendorId: string;
   storeName: string;
-  status: 'active' | 'pending' | 'suspended';
+  status: 'active' | 'pending' | 'suspended' | 'rejected';
   // Order counts
   totalOrders: number;
   completedOrders: number;

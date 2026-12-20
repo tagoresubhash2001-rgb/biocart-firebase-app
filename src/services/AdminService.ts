@@ -384,8 +384,9 @@ export class AdminService {
             legal: d.legal || {},
             addresses: d.addresses || {},
             settlement: d.settlement || {},
-            status: d.status === 'pending' || d.status === 'suspended' ? d.status : 'active',
+            status: ['pending', 'suspended', 'rejected'].includes(d.status) ? d.status : 'active',
             commission: d.commission || { baseRateBps: Math.round(Number(d.commissionRate ?? d.commissionPercent ?? 10) * 100) },
+            ...(d.rejectionReason ? { rejectionReason: d.rejectionReason } : {}),
             createdAt: d.createdAt || new Date().toISOString(),
             updatedAt: d.updatedAt || new Date().toISOString()
         });

@@ -478,7 +478,7 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
           userId: current.authenticatedUserId,
           vendorId: current.vendorId,
           type: 'catalog_published',
-          title: 'Catalog product published',
+          title: `🟢 Live now · ${p.name || current.name}`,
           message: `Your product “${p.name || current.name}” is now live in the BioCart catalog.`,
           submissionId: id,
           productId,
@@ -536,8 +536,15 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
         userId: current.authenticatedUserId,
         vendorId: current.vendorId,
         type: `catalog_${action.toLowerCase()}`,
-        title: `Catalog ${action.toLowerCase().replaceAll('_', ' ')}`,
-        message: feedback || `Your product “${current.name}” has been ${action.toLowerCase().replaceAll('_', ' ')}.`,
+        title: ({
+          UNDER_REVIEW: `In review · ${current.name}`,
+          REVISION_REQUIRED: `Changes needed · ${current.name}`,
+          APPROVED: `Approved · ${current.name}`,
+          REJECTED: `Not approved · ${current.name}`,
+        } as Record<string, string>)[action] || `Product update · ${current.name}`,
+        message: feedback
+          ? (action === 'REVISION_REQUIRED' ? `BioCart asks you to fix: ${feedback}` : feedback)
+          : `Your product “${current.name}” is ${action.toLowerCase().replaceAll('_', ' ')}.`,
         submissionId: id,
         createdAt: now,
         read: false,

@@ -159,6 +159,12 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
       <main className="flex-1 md:ml-64 p-4 md:p-8 overflow-x-hidden">
         <ErrorBoundary>
           <div className="max-w-7xl mx-auto">
+            {vendorData?.status === 'pending' && (
+              <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="vendor-pending-banner">
+                <strong>Your store is waiting for BioCart approval.</strong> You can add products, photos and stock now.
+                Customers will see your store, and orders and payouts start, once BioCart approves it.
+              </div>
+            )}
             {children}
           </div>
         </ErrorBoundary>

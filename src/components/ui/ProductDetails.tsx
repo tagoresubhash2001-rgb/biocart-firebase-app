@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '../../config/firebase';
+import { STAR_MEANING } from '../../constants/reviewReasons';
 import { optimizedImage, retryOriginal } from '../../utils/optimizedImage';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
@@ -63,6 +66,20 @@ export const ProductDetails: React.FC = () => {
     });
     return () => unsub();
   }, []);
+
+  // Real, published reviews of this product (written only by verified buyers through the server).
+  const [liveReviews, setLiveReviews] = useState<any[]>([]);
+  React.useEffect(() => {
+    const pid = activeProductDetails?.id;
+    if (!pid) { setLiveReviews([]); return; }
+    return onSnapshot(
+      query(collection(db, 'reviews'), where('productId', '==', pid), where('status', '==', 'published')),
+      (s) => setLiveReviews(s.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+        .filter((r) => r.kind !== 'order')
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))),
+      () => setLiveReviews([]),
+    );
+  }, [activeProductDetails?.id]);
 
   // Reset local state when active product changes
   useEffect(() => {
@@ -428,7 +445,7 @@ export const ProductDetails: React.FC = () => {
                   ? 'bg-amber-500 animate-pulse'
                   : 'bg-rose-500'
               }`} />
-              {product.stockStatus}
+              {product.soldOut ? 'Sold out' : product.stockStatus}
             </span>
           </div>
 
@@ -487,6 +504,12 @@ export const ProductDetails: React.FC = () => {
           {/* Action Purchase Block */}
           <div className="space-y-3 pt-2" id="purchase-actions-box">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              {!product.inStock ? (
+                // Owner rule: Sold out (seller or admin) → no Add to cart / Buy now; the stock number is kept.
+                <div className="flex-grow py-3.5 px-6 text-center rounded-xl bg-slate-100 dark:bg-charcoal-800 text-slate-600 dark:text-slate-300 font-extrabold uppercase tracking-widest text-sm" data-testid="details-sold-out">
+                  {product.soldOut ? 'Sold out' : 'Out of stock'}
+                </div>
+              ) : (<>
               {/* Quantity Selector */}
               <div className="flex items-center justify-between border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-charcoal-900 p-1 w-full sm:w-auto">
                 <button
@@ -526,6 +549,7 @@ export const ProductDetails: React.FC = () => {
               >
                 <span className="!text-white">Buy Now</span>
               </button>
+              </>)}
 
               {/* Wishlist Button */}
               <button
@@ -741,9 +765,9 @@ export const ProductDetails: React.FC = () => {
 
           {activeTab === 'reviews' && (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4 max-w-3xl">
-              {product.reviews && product.reviews.length > 0 ? (
+              {liveReviews.length > 0 ? (
                 <div className="space-y-3">
-                  {product.reviews.map((rev) => (
+                  {liveReviews.map((rev) => (
                     <div key={rev.id} className="p-4 bg-slate-50 dark:bg-charcoal-800/20 border border-slate-150 dark:border-white/5 rounded-2xl space-y-2">
                       <div className="flex justify-between items-start">
                         <div className="flex items-center gap-2.5">
@@ -761,9 +785,27 @@ export const ProductDetails: React.FC = () => {
                           ))}
                         </div>
                       </div>
-                      <p className="text-xs text-charcoal-600 dark:text-slate-300 leading-relaxed italic">
-                        "{rev.comment}"
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">{STAR_MEANING[rev.rating] || ''}</span>
+                        {(rev.reasons || []).map((r: string) => (
+                          <span key={r} className="text-[10px] font-semibold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-full">{r}</span>
+                        ))}
+                        <span className="text-[10px] font-semibold text-emerald-700">✓ Verified buyer</span>
+                      </div>
+                      {rev.comment && (
+                        <p className="text-xs text-charcoal-600 dark:text-slate-300 leading-relaxed">
+                          {rev.comment}
+                        </p>
+                      )}
+                      {(rev.photos || []).length > 0 && (
+                        <div className="flex gap-2">
+                          {(rev.photos || []).map((src: string, i: number) => (
+                            <a key={i} href={src} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 block">
+                              <img src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="w-full h-full object-cover" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

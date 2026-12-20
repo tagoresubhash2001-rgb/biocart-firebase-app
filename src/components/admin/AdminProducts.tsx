@@ -86,8 +86,8 @@ export const AdminProducts: React.FC = () => {
       price: 199,
       mrp: 299,
       sku: `BC-PROD-${Date.now().toString().slice(-6)}`,
-      rating: 4.8,
-      reviewsCount: 12,
+      rating: 0,
+      reviewsCount: 0, // real reviews only
       image: '/assets/products/prod_vermicompost.png',
       images: ['/assets/products/prod_vermicompost.png'],
       shortDescription: '',
@@ -264,6 +264,18 @@ export const AdminProducts: React.FC = () => {
       addToast(action === 'approve' ? `Changes to "${product.name}" are now live.` : `Changes to "${product.name}" rejected; vendor informed.`, action === 'approve' ? 'success' : 'info');
     } catch (err: any) {
       addToast(err?.message || 'Could not save the decision. Please try again.', 'error');
+    }
+  };
+
+  const toggleSoldOut = async (product: Product) => {
+    try {
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../../config/firebase');
+      const next = !product.soldOut;
+      await httpsCallable(functions, 'setProductSoldOut')({ productId: product.id, soldOut: next });
+      addToast(next ? `"${product.name}" now shows Sold out to customers.` : `"${product.name}" can be bought again.`, 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not change Sold out. Please try again.', 'error');
     }
   };
 
@@ -490,8 +502,17 @@ export const AdminProducts: React.FC = () => {
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
                         p.inStock ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
                       }`}>
-                        {p.stockStatus}
+                        {p.soldOut ? 'Sold out' : p.stockStatus}
                       </span>
+                      <span className="block text-[9px] text-[#777777] mt-0.5">{p.stockQuantity ?? 0} in stock</span>
+                      <button
+                        onClick={() => toggleSoldOut(p)}
+                        title="Sold out hides Add to cart for customers; the stock number is kept"
+                        className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${p.soldOut ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-slate-800 text-[#999] border-slate-700'}`}
+                        data-testid={`admin-soldout-${p.id}`}
+                      >
+                        {p.soldOut ? 'Sold out: ON' : 'Mark sold out'}
+                      </button>
                     </td>
                     <td className="p-3">
                       <div className="flex items-center justify-center gap-1">
