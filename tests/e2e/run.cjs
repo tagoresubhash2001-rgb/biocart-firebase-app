@@ -30,7 +30,7 @@ process.on('SIGINT', () => { cleanup(); process.exit(130); });
 
 writeIfMissing(secretFile, ['EKART_CLIENT_ID=EKART_TEST', 'EKART_USERNAME=test@biocart.test', 'EKART_PASSWORD=test-not-real', 'EKART_WEBHOOK_SECRET=whsec_test_1234567890', 'CASHFREE_APP_ID=TESTAPP', 'CASHFREE_SECRET_KEY=cfsk_test_secret', 'CASHFREE_ENVIRONMENT=SANDBOX', ''].join('\n'));
 const mock = path.join(__dirname, 'mock-external.cjs').replace(/\\/g, '/');
-fs.writeFileSync(envFile, `NODE_OPTIONS=--require ${mock}\n`); if (!created.includes(envFile)) created.push(envFile);
+fs.writeFileSync(envFile, `NODE_OPTIONS='--require "${mock}"'\n`); if (!created.includes(envFile)) created.push(envFile);
 const control = path.join(os.tmpdir(), 'biocart-mock-control.json');
 try { fs.unlinkSync(control); } catch { /* none */ }
 
@@ -40,6 +40,6 @@ run('npx', ['vite', 'build', '--outDir', 'dist-e2e'], { env: { ...process.env, V
 const extra = process.argv.slice(2).join(' ');
 // Use the installed Firebase CLI when there is one, otherwise fetch it with npx.
 const hasFirebase = spawnSync('firebase', ['--version'], { shell: process.platform === 'win32' }).status === 0;
-run(hasFirebase ? 'firebase' : 'npx', [...(hasFirebase ? [] : ['firebase-tools']), 'emulators:exec', '--only', 'auth,firestore,functions,storage', '--project', 'bio-cart', `node tests/e2e/suite.cjs ${extra}`], { env: { ...process.env, BIOCART_MOCK_CONTROL: control } });
+run(hasFirebase ? 'firebase' : 'npx', [...(hasFirebase ? [] : ['firebase-tools']), 'emulators:exec', '--only', 'auth,firestore,functions,storage', '--project', 'bio-cart', process.platform === 'win32' ? `"node tests/e2e/suite.cjs ${extra}"` : `node tests/e2e/suite.cjs ${extra}`], { env: { ...process.env, BIOCART_MOCK_CONTROL: control } });
 cleanup();
 console.log('\nAll end-to-end tests passed.');

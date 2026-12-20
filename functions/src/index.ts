@@ -11,7 +11,43 @@ const storage = getStorage();
 function maskedBank(s: any) {
   const acc = String(s?.accountNumber || '');
   return { bankName: s?.bankName || '', ifscCode: s?.ifscCode || '', beneficiaryName: s?.beneficiaryName || '', accountType: s?.accountType || '',
-    accountNumberMasked: acc.length > 4 ? `•••• ${acc.slice(-4)}` : '', hasBankDetails: Boolean(acc && s?.ifscCode) };
+    accountNumberMasked: acc.length > 4 ? `•••• ${acc.slice(-4)}` : '', hasBankDetails: Boolean(acc && s?.ifscCode),
+    verificationStatus: s?.verificationStatus || (acc && s?.ifscCode ? 'verified' : 'missing') };
+}
+
+/**
+ * Bank fields from a form: blank fields are dropped (a blank "account number" box means "keep the saved one",
+ * never "erase it"), and filled ones are validated.
+ */
+export function cleanSettlementInput(raw: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const str = (v: any) => (typeof v === 'string' || typeof v === 'number') ? String(v).trim() : '';
+  const beneficiaryName = str(raw.beneficiaryName).slice(0, 120);
+  const bankName = str(raw.bankName).slice(0, 120);
+  const accountNumber = str(raw.accountNumber).replace(/[\s-]/g, '');
+  const ifscCode = str(raw.ifscCode).toUpperCase().replace(/\s/g, '');
+  const accountType = str(raw.accountType).toLowerCase();
+  const cycle = str(raw.cycle);
+  if (accountNumber) {
+    if (!/^\d{9,18}$/.test(accountNumber)) throw new HttpsError('invalid-argument', 'Account number must be 9 to 18 digits.');
+    out.accountNumber = accountNumber;
+  }
+  if (ifscCode) {
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) throw new HttpsError('invalid-argument', 'IFSC must be 11 characters, like SBIN0001234.');
+    out.ifscCode = ifscCode;
+  }
+  if (beneficiaryName) out.beneficiaryName = beneficiaryName;
+  if (bankName) out.bankName = bankName;
+  if (accountType && ['savings', 'current'].includes(accountType)) out.accountType = accountType;
+  if (cycle && ['weekly', 'biweekly', 'monthly'].includes(cycle)) out.cycle = cycle;
+  return out;
+}
+
+function maskedForAudit(s: Record<string, string> | null) {
+  if (!s) return null;
+  const { accountNumber, ...rest } = s;
+  return { ...rest, ...(accountNumber ? { accountNumberMasked: `•••• ${accountNumber.slice(-4)}` } : {}) };
 }
 
 
@@ -381,7 +417,17 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
       'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant',
       'category', 'categoryId', 'subCategory', 'sku', 'features', 'benefits', 'usageInstructions', 'howToUse', 'ingredients',
       'materials', 'dimensions', 'badge', 'faqs', 'tags', 'unit', 'weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'hsnCode', 'minOrderQuantity', 'maxOrderQuantity',
+      'quantityLabel', 'netQuantity', 'netUnit', 'seoTitle', 'seoDescription',
     ];
+    // Net quantity: keep the shown label in step with the number + unit the vendor typed.
+    if ((updates.netQuantity !== undefined && updates.netQuantity !== null && updates.netQuantity !== '') || (updates.netUnit !== undefined && updates.netUnit !== null && updates.netUnit !== '')) {
+      const { formatQuantity, normalizeUnit } = await import('./productText');
+      const q = updates.netQuantity ?? prodData.netQuantity;
+      const u = normalizeUnit(updates.netUnit ?? prodData.netUnit);
+      const label = formatQuantity(q, u);
+      if (!label) throw new HttpsError('invalid-argument', 'Enter the quantity (e.g. 500) and its unit (g, kg, ml, L, pcs or pack).');
+      updates.netQuantity = Number(q); updates.netUnit = u; updates.quantityLabel = label;
+    }
     // Operational keys a vendor may change without a fresh admin review
     const operationalKeys = ['stockStatus', 'inStock', 'stockQuantity', 'stock', 'codAllowed'];
     const same = (a: any, b: any) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -931,12 +977,17 @@ export const updateVendorCommercials = onCall({ region: 'asia-southeast1' }, asy
   }
 
   const batch = db.batch();
-  if (settlement && typeof settlement === 'object') {
+  const cleanSettlement = settlement && typeof settlement === 'object' ? cleanSettlementInput(settlement) : null;
+  const verifyBank = (request.data as any)?.verifyBank === true;
+  if ((cleanSettlement && Object.keys(cleanSettlement).length > 0) || verifyBank) {
     const privRef = vendorRef.collection('private').doc('settlement');
     const priv = (await privRef.get()).data() || {};
     const legacy = currentData.settlement || {};
-    const full = { ...legacy, ...priv, ...settlement };
-    delete (full as any).accountNumberMasked; delete (full as any).hasBankDetails;
+    const full: any = { ...legacy, ...priv, ...(cleanSettlement || {}) };
+    delete full.accountNumberMasked; delete full.hasBankDetails;
+    // Details saved by an administrator are verified by that administrator.
+    full.verificationStatus = full.accountNumber && full.ifscCode ? 'verified' : 'missing';
+    full.verifiedBy = request.auth.uid; full.verifiedAt = nowIso;
     batch.set(privRef, { ...full, updatedAt: nowIso }, { merge: true });
     updates['settlement'] = maskedBank(full);
   }
@@ -955,7 +1006,8 @@ export const updateVendorCommercials = onCall({ region: 'asia-southeast1' }, asy
     details: {
       oldBps: currentData.commission?.baseRateBps,
       newBps: finalBps,
-      settlementUpdates: settlement || null
+      settlementUpdates: maskedForAudit(cleanSettlement),
+      bankVerified: verifyBank
     },
     createdAt: nowIso
   });
@@ -966,8 +1018,57 @@ export const updateVendorCommercials = onCall({ region: 'asia-southeast1' }, asy
     success: true,
     vendorId: cleanVendorId,
     baseRateBps: finalBps,
-    commissionRate: finalBps !== undefined ? finalBps / 100 : undefined
+    commissionRate: finalBps !== undefined ? finalBps / 100 : undefined,
+    settlement: updates['settlement'] || undefined
   };
+});
+
+// ==========================================================
+// submitVendorBankDetails — the vendor saves their own payout bank account. Stored privately
+// (vendors/{id}/private/settlement); the vendor document only carries a masked copy. New details
+// wait for an administrator to verify them before a payout is sent to them.
+// ==========================================================
+export const submitVendorBankDetails = onCall({ region: 'asia-southeast1' }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Please sign in again.');
+  const uid = request.auth.uid;
+  const vendorId = String(request.data?.vendorId || '').trim();
+  if (!vendorId || vendorId.includes('/')) throw new HttpsError('invalid-argument', 'vendorId is required.');
+  const [userSnap, vendorSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    db.collection('vendors').doc(vendorId).get(),
+  ]);
+  if (!vendorSnap.exists) throw new HttpsError('not-found', 'Vendor store not found.');
+  const u = userSnap.data() || {};
+  const v = vendorSnap.data() || {};
+  const owns = v.ownerUid === uid || vendorId === uid || (u.role === 'vendor' && u.vendorId === vendorId);
+  if (!owns || u.status !== 'active') throw new HttpsError('permission-denied', 'You can only change the bank details of your own store.');
+
+  const clean = cleanSettlementInput(request.data?.settlement);
+  const privRef = db.collection('vendors').doc(vendorId).collection('private').doc('settlement');
+  const priv = (await privRef.get()).data() || {};
+  const full: any = { ...(v.settlement || {}), ...priv, ...clean };
+  delete full.accountNumberMasked; delete full.hasBankDetails;
+  for (const [field, label] of [['beneficiaryName', 'Account holder name'], ['bankName', 'Bank name'], ['accountNumber', 'Account number'], ['ifscCode', 'IFSC code']]) {
+    if (!full[field]) throw new HttpsError('invalid-argument', `${label} is required.`);
+  }
+  const changed = ['beneficiaryName', 'bankName', 'accountNumber', 'ifscCode', 'accountType'].some((k) => (clean as any)[k] !== undefined && (clean as any)[k] !== priv[k]);
+  const ts = new Date().toISOString();
+  if (changed) {
+    full.verificationStatus = 'pending';
+    full.submittedBy = uid; full.submittedAt = ts;
+    delete full.verifiedBy; delete full.verifiedAt;
+  }
+  const batch = db.batch();
+  batch.set(privRef, { ...full, updatedAt: ts });
+  batch.update(vendorSnap.ref, { settlement: maskedBank(full), updatedAt: ts });
+  const auditRef = db.collection('audit_logs').doc();
+  batch.set(auditRef, {
+    id: auditRef.id, userId: uid, userEmail: request.auth.token.email || '',
+    action: changed ? `Vendor "${v.storeName || vendorId}" submitted new bank details for verification` : `Vendor "${v.storeName || vendorId}" re-saved bank details (no change)`,
+    resourceType: 'vendor', resourceId: vendorId, details: { settlement: maskedForAudit(clean) }, createdAt: ts,
+  });
+  await batch.commit();
+  return { success: true, changed, settlement: maskedBank(full) };
 });
 
 // ==========================================================

@@ -21,6 +21,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Security rules', await node('rules.cjs')]);
     console.log('\n===== Browser flows (customer → vendor → admin) =====');
     summary.push(['Browser flows', await node('flows.cjs', [base])]);
+    console.log('\n===== Round-2 role checks (login, reset, bank, print, quantity/SEO, live sync) =====');
+    summary.push(['Round-2 role checks', await node('round2.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

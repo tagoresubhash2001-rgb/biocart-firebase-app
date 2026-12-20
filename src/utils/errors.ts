@@ -35,7 +35,15 @@ export function normalizeError(error: any): AppError {
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return new AppError('Invalid email or password. Please double-check your credentials.', 'auth', code);
+    case 'auth/invalid-login-credentials':
+      return new AppError('Email or password is incorrect. If you joined with Google, use "Continue with Google" instead.', 'auth', code);
+    case 'auth/missing-password':
+      return new AppError('Please enter your password.', 'auth', code);
+    case 'auth/no-password-provider':
+      return new AppError(message, 'auth', code);
+    case 'auth/provider-already-linked':
+    case 'auth/credential-already-in-use':
+      return new AppError('A password is already set for this account. Use "Change Password" or the reset link instead.', 'auth', code);
     case 'auth/email-already-in-use':
       return new AppError('An account with this email already exists.', 'auth', code);
     case 'auth/weak-password':

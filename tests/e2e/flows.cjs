@@ -158,6 +158,7 @@ const cartText = async (page, mustInclude) => {
 
   await step('CUS-03', 'Browse → search → product page', async () => {
     await go(cp, '/shop');
+    await cp.waitForFunction(() => /Wild Forest Honey/.test(document.body.innerText) && /Rule Eight Organic Millet/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
     let t = await bodyText(cp);
     expect(/Wild Forest Honey/.test(t) && /Rule Eight Organic Millet/.test(t), 'seeded products are not listed in the shop');
     const box = cp.locator('input[placeholder*="Search" i]').filter({ visible: true }).first();

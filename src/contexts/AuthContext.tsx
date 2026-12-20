@@ -326,7 +326,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startLoading('Sending reset link...');
     try {
       await AuthService.resetPassword(email);
-      showNotification('Password reset link sent to your email', 'success');
+      // Firebase does not reveal whether the address has a password (email-enumeration protection),
+      // so the message covers both cases honestly.
+      showNotification('If this email has a BioCart password, a reset link is on its way from noreply@bio-cart.firebaseapp.com (check Spam too). Accounts created with Google have no password — use "Continue with Google".', 'success');
     } catch (err: any) {
       const norm = normalizeError(err);
       showNotification(norm.message, 'error');

@@ -69,6 +69,10 @@ export interface Product {
   // Product SEO extensions
   seoTitle?: string;
   seoDescription?: string;
+  /** Net quantity in one pack, shown under the price, e.g. "500 g" (from netQuantity + netUnit). */
+  quantityLabel?: string;
+  netQuantity?: number;
+  netUnit?: string;
   targetKeyword?: string;
   secondaryKeywords?: string[];
   canonicalUrl?: string;
@@ -181,6 +185,9 @@ export interface VendorEntity {
     ifscCode?: string;
     accountType?: string;
     beneficiaryName?: string;
+    accountNumberMasked?: string;
+    hasBankDetails?: boolean;
+    verificationStatus?: 'verified' | 'pending' | 'missing';
   };
   counters?: {
     totalOrders: number;

@@ -22,6 +22,7 @@ import { AdminService } from '../../services/AdminService';
 import { MASTER_CATEGORIES } from '../../data/categoryCatalog';
 import { CategoryItem } from '../../types';
 import { SecureStorageImage } from '../ui/SecureStorageImage';
+import { normalizeUnit, formatQuantity, buildSeoTitle, buildSeoDescription } from '../../utils/productText';
 
 type CatalogDraft = {
   id: string;
@@ -93,7 +94,7 @@ const readImage = async (file: File): Promise<string> => {
 };
 
 /** CSV columns for the downloadable template / import (images are added per row after import). */
-const CSV_COLUMNS = ['name', 'category', 'description', 'original_price', 'mrp', 'selling_price', 'weight', 'unit', 'stock', 'variants'] as const;
+const CSV_COLUMNS = ['name', 'category', 'description', 'original_price', 'mrp', 'selling_price', 'quantity', 'unit', 'stock', 'variants'] as const;
 
 const parseCsv = (text: string): string[][] => {
   const rows: string[][] = [];
@@ -293,8 +294,9 @@ export const UploadCatalog: React.FC = () => {
           originalPrice: v('original_price'),
           mrp: v('mrp'),
           price: v('selling_price') || v('price'),
-          weight: v('weight'),
-          unit: v('unit'),
+          // "quantity" / "net_quantity" are accepted as names for the weight column too
+          weight: v('weight') || v('quantity') || v('net_quantity'),
+          unit: normalizeUnit(v('unit')) || v('unit'),
           stockQuantity: v('stock'),
           variants: v('variants'),
         };
@@ -414,7 +416,7 @@ export const UploadCatalog: React.FC = () => {
       const e: string[] = [];
       if (!p.image) e.push('Upload a product image.');
       if (!p.name.trim()) e.push('Enter a product name.');
-      if (!p.description.trim()) e.push('Enter a product description.');
+      if (!(Number(p.weight) > 0) || !normalizeUnit(p.unit)) e.push('Enter the quantity in one pack (e.g. 500) and choose its unit (g, kg, ml, L, pcs, pack).');
       if (!p.category) e.push('Choose a product category.');
       if (![p.originalPrice, p.mrp, p.price].every((n) => n !== '' && Number.isFinite(Number(n)) && Number(n) > 0)) {
         e.push('Enter valid Original Price, MRP and BioCart Selling Price greater than 0.');
@@ -928,16 +930,30 @@ export const UploadCatalog: React.FC = () => {
                         ))}
                       </select>
                     </Field>
-                    <Field label="Product Description" required className="sm:col-span-2">
+                    <Field label="Product Description (optional)" className="sm:col-span-2">
                       <textarea
                         rows={4}
                         maxLength={5000}
                         value={p.description}
                         onChange={(e) => change(p.id, 'description', e.target.value)}
-                        placeholder="Describe composition, usage, pack contents, and key benefits"
+                        placeholder="Optional — composition, usage, pack contents. Leave empty and BioCart writes a short one from the name, quantity and category."
                         className={`${inputStyle} resize-y`}
                       />
                     </Field>
+                    {p.name.trim() && (
+                      <div className="sm:col-span-2 rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-xs space-y-1" id={`seo-preview-${p.id}`}>
+                        <p className="font-bold text-sky-900">Google search text (written automatically — nothing to type)</p>
+                        {(() => {
+                          const t = { name: p.name, category: p.category, quantityLabel: formatQuantity(p.weight, p.unit), description: p.description };
+                          return (
+                            <>
+                              <p className="text-[#1a0dab] font-semibold">{buildSeoTitle(t)}</p>
+                              <p className="text-slate-600">{buildSeoDescription(t)}</p>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
                     <div className="sm:col-span-2 grid sm:grid-cols-3 gap-4">
                       <Field label="Original Price (₹)" required>
                         <input
@@ -970,25 +986,36 @@ export const UploadCatalog: React.FC = () => {
                         />
                       </Field>
                     </div>
-                    <Field label="Product Weight">
+                    <Field label="Quantity in one pack (shown under the price)" required>
                       <input
                         type="number"
                         min="0"
                         step="any"
                         value={p.weight}
                         onChange={(e) => change(p.id, 'weight', e.target.value)}
-                        placeholder="e.g. 5"
+                        placeholder="e.g. 500"
                         className={inputStyle}
                       />
                     </Field>
-                    <Field label="Unit of Measurement">
-                      <input
-                        list="biocart-units"
-                        placeholder="kg, g, L, ml, pcs"
-                        value={p.unit}
+                    <Field label="Unit" required>
+                      <select
+                        value={normalizeUnit(p.unit) || ''}
                         onChange={(e) => change(p.id, 'unit', e.target.value)}
                         className={inputStyle}
-                      />
+                      >
+                        <option value="">Select unit</option>
+                        <option value="g">g (grams)</option>
+                        <option value="kg">kg (kilograms)</option>
+                        <option value="ml">ml (millilitres)</option>
+                        <option value="L">L (litres)</option>
+                        <option value="pcs">pcs (pieces / seeds count)</option>
+                        <option value="pack">pack</option>
+                      </select>
+                      {formatQuantity(p.weight, p.unit) && (
+                        <span className="block mt-1 text-[11px] text-emerald-700 font-semibold">
+                          Customers see: ₹{p.price || '—'} · {formatQuantity(p.weight, p.unit)}
+                        </span>
+                      )}
                     </Field>
                     <Field label="Stock Quantity">
                       <input
@@ -1216,7 +1243,7 @@ export const UploadCatalog: React.FC = () => {
                     <strong className="text-slate-600">BioCart Selling Price:</strong> ₹{viewingRow.price || 0}
                   </p>
                   <p>
-                    <strong className="text-slate-600">Weight & Unit:</strong>{' '}
+                    <strong className="text-slate-600">Quantity:</strong>{' '}
                     {viewingRow.weight ? `${viewingRow.weight} ${viewingRow.unit || ''}` : '—'}
                   </p>
                   <p>

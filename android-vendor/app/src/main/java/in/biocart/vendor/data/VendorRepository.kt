@@ -39,8 +39,12 @@ class VendorRepository(
         auth.signInWithEmailAndPassword(email.trim(), password).await()
     }
 
+    suspend fun signInWithGoogle(idToken: String) {
+        auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)).await()
+    }
+
     suspend fun sendPasswordReset(email: String) {
-        auth.sendPasswordResetEmail(email.trim()).await()
+        auth.sendPasswordResetEmail(email.trim().lowercase()).await()
     }
 
     suspend fun sendEmailVerification() {

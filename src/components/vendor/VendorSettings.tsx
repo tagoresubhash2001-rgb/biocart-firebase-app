@@ -73,6 +73,14 @@ export const VendorSettings: React.FC = () => {
   const [showNewPass, setShowNewPass] = useState(false);
   const [passwordUpdating, setPasswordUpdating] = useState(false);
   const [resetEmailSending, setResetEmailSending] = useState(false);
+  const [resetNotice, setResetNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hasPassword, setHasPassword] = useState<boolean>(() => AuthService.hasPasswordSignIn());
+  const hasGoogle = AuthService.hasGoogleSignIn(firebaseUser as any);
+  useEffect(() => { setHasPassword(AuthService.hasPasswordSignIn(firebaseUser as any)); }, [firebaseUser]);
+
+  // Payout bank account form
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankForm, setBankForm] = useState({ beneficiaryName: '', bankName: '', accountNumber: '', confirmAccountNumber: '', ifscCode: '', accountType: 'current' });
 
   // Notification Preferences State
   const [notifyOrders, setNotifyOrders] = useState(true);
@@ -104,6 +112,14 @@ export const VendorSettings: React.FC = () => {
       if (snap.exists()) {
         const d = snap.data();
         setRawVendorDoc(d);
+        const sb = d?.settlement || {};
+        setBankForm((f) => ({
+          ...f,
+          beneficiaryName: sb.beneficiaryName || f.beneficiaryName || d?.ownerName || '',
+          bankName: sb.bankName || f.bankName,
+          ifscCode: sb.ifscCode || f.ifscCode,
+          accountType: sb.accountType || f.accountType
+        }));
 
         // Normalize data via typed normalization layer
         const norm = normalizeVendorSettings(
@@ -333,19 +349,87 @@ export const VendorSettings: React.FC = () => {
 
   // Handle Forgot / Reset Password Email Dispatch
   const handleSendResetEmail = async () => {
-    const targetEmail = firebaseUser?.email || email;
-    if (!targetEmail) {
-      addToast('No email associated with this vendor account.', 'warning');
+    try {
+      setResetEmailSending(true);
+      setResetNotice(null);
+      const sentTo = await AuthService.sendResetForSignedInUser();
+      const text = `Reset link sent to ${sentTo}. It usually arrives within a minute — check Spam/Promotions if you don't see it.`;
+      setResetNotice({ ok: true, text });
+      addToast(text, 'success');
+    } catch (err: any) {
+      const text = err?.message || 'Could not send the reset email. Please try again.';
+      setResetNotice({ ok: false, text });
+      addToast(text, 'warning');
+    } finally {
+      setResetEmailSending(false);
+    }
+  };
+
+  // Payout bank account (saved through the server; only a masked copy is stored on the vendor record)
+  const handleSaveBank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vendorId) return;
+    if (bankForm.accountNumber && bankForm.accountNumber !== bankForm.confirmAccountNumber) {
+      addToast('Account number and confirmation do not match.', 'warning');
+      return;
+    }
+    if (bankForm.accountNumber && !/^\d{9,18}$/.test(bankForm.accountNumber)) {
+      addToast('Account number must be 9 to 18 digits.', 'warning');
+      return;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bankForm.ifscCode)) {
+      addToast('IFSC must be 11 characters, like SBIN0001234.', 'warning');
       return;
     }
     try {
-      setResetEmailSending(true);
-      await AuthService.resetPassword(targetEmail);
-      addToast(`Password reset link dispatched to ${targetEmail}. Please check your inbox.`, 'success');
+      setBankSaving(true);
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../../config/firebase');
+      const res: any = await httpsCallable(functions, 'submitVendorBankDetails')({
+        vendorId,
+        settlement: {
+          beneficiaryName: bankForm.beneficiaryName,
+          bankName: bankForm.bankName,
+          ifscCode: bankForm.ifscCode,
+          accountType: bankForm.accountType,
+          ...(bankForm.accountNumber ? { accountNumber: bankForm.accountNumber } : {})
+        }
+      });
+      setBankForm((f) => ({ ...f, accountNumber: '', confirmAccountNumber: '' }));
+      await fetchVendor(true);
+      addToast(res?.data?.changed
+        ? `Bank details saved (${res.data.settlement?.accountNumberMasked}). BioCart will verify them before the next payout.`
+        : 'Bank details are unchanged.', 'success');
     } catch (err: any) {
-      addToast(err?.message || 'Failed to send password reset email.', 'warning');
+      addToast(err?.message || 'Could not save bank details. Please try again.', 'warning');
     } finally {
-      setResetEmailSending(false);
+      setBankSaving(false);
+    }
+  };
+
+  // Google-only account: add an email + password sign-in
+  const handleCreatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      addToast('Password must be at least 8 characters long.', 'warning');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      addToast('Password and confirmation do not match.', 'warning');
+      return;
+    }
+    try {
+      setPasswordUpdating(true);
+      await AuthService.addPasswordToAccount(newPassword);
+      await firebaseUser?.reload?.();
+      setHasPassword(AuthService.hasPasswordSignIn());
+      setNewPassword('');
+      setConfirmPassword('');
+      addToast('Password created. You can now sign in with email + password here and in the BioCart Vendor app.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not create the password. Please try again.', 'warning');
+    } finally {
+      setPasswordUpdating(false);
     }
   };
 
@@ -705,6 +789,76 @@ export const VendorSettings: React.FC = () => {
       {/* TAB 2: Account & Password Security */}
       {activeTab === 'security' && (
         <div className="space-y-6">
+          {/* How this account signs in */}
+          <div className={`p-4 rounded-2xl border text-xs flex items-start gap-2.5 ${hasPassword ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-sky-50 border-sky-200 text-sky-900'}`} id="vendor-signin-methods">
+            <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0" />
+            <div>
+              <p className="font-bold">
+                Sign-in methods: {[hasGoogle ? 'Google' : null, hasPassword ? 'Email + password' : null].filter(Boolean).join(' and ') || 'Email link'}
+              </p>
+              {!hasPassword && (
+                <p className="mt-1 leading-relaxed">
+                  This account signs in with Google, so there is no password to reset and email + password login (also in the BioCart Vendor Android app) will not work yet.
+                  Use <strong>Continue with Google</strong>, or create a password below to sign in with email as well.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {!hasPassword && (
+            <form onSubmit={handleCreatePassword} className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6" id="vendor-create-password-form">
+              <div className="border-b border-slate-200 pb-4">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-emerald-600" />
+                  Create a Password
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Adds email + password sign-in for <strong>{firebaseUser?.email}</strong>. Google sign-in keeps working.
+                </p>
+              </div>
+              <div className="space-y-4 max-w-md">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">New Password *</label>
+                  <div className="relative">
+                    <input
+                      required
+                      type={showNewPass ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 8 characters"
+                      autoComplete="new-password"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-500 pr-10"
+                    />
+                    <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600" aria-label="Show or hide password">
+                      {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Confirm Password *</label>
+                  <input
+                    required
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={passwordUpdating}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+                >
+                  {passwordUpdating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                  Create Password
+                </button>
+              </div>
+            </form>
+          )}
+
+          {hasPassword && (<>
           {/* Password Change Card */}
           <form onSubmit={handleChangePassword} className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
             <div className="border-b border-slate-200 pb-4">
@@ -791,8 +945,13 @@ export const VendorSettings: React.FC = () => {
                 Forgot Current Password?
               </h4>
               <p className="text-xs text-slate-500 mt-1">
-                Dispatch an official BioCart password-reset email to <strong>{firebaseUser?.email || email}</strong>.
+                Sends a BioCart password-reset email to <strong>{firebaseUser?.email || email}</strong> (from noreply@bio-cart.firebaseapp.com).
               </p>
+              {resetNotice && (
+                <p className={`text-xs mt-2 font-semibold ${resetNotice.ok ? 'text-emerald-700' : 'text-rose-700'}`} role="status" id="vendor-reset-notice">
+                  {resetNotice.text}
+                </p>
+              )}
             </div>
 
             <button
@@ -804,6 +963,7 @@ export const VendorSettings: React.FC = () => {
               {resetEmailSending ? 'Sending Link...' : 'Send Reset Link to Email'}
             </button>
           </div>
+          </>)}
 
           {/* Active Session & Logout */}
           <div className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1215,10 +1375,8 @@ export const VendorSettings: React.FC = () => {
 
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
               <p className="text-xs text-slate-500 font-semibold">Account Number (Masked)</p>
-              <p className="text-sm font-mono font-bold text-slate-900">
-                {rawVendorDoc?.settlement?.accountNumber
-                  ? `•••• •••• ${rawVendorDoc.settlement.accountNumber.slice(-4)}`
-                  : '•••• •••• —'}
+              <p className="text-sm font-mono font-bold text-slate-900" id="vendor-bank-masked">
+                {rawVendorDoc?.settlement?.accountNumberMasked || '—'}
               </p>
             </div>
 
@@ -1239,10 +1397,54 @@ export const VendorSettings: React.FC = () => {
 
           <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-amber-800 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-            <p leading-relaxed>
-              Per financial compliance rules, bank account updates require administrator verification. Contact BioCart administration to modify your registered NEFT/RTGS settlement account.
+            <p className="leading-relaxed">
+              {rawVendorDoc?.settlement?.verificationStatus === 'pending'
+                ? 'Your new bank details are saved and waiting for BioCart to verify them. Payouts go to this account once it is verified.'
+                : 'Bank details you save here are checked by BioCart before the next payout is sent to them.'}
             </p>
           </div>
+
+          <form onSubmit={handleSaveBank} className="p-5 rounded-2xl border border-slate-200 space-y-4" id="vendor-bank-form">
+            <h4 className="text-sm font-bold text-slate-900">{rawVendorDoc?.settlement?.hasBankDetails ? 'Change payout bank account' : 'Add payout bank account'}</h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Account Holder Name *</label>
+                <input value={bankForm.beneficiaryName} onChange={(e) => setBankForm({ ...bankForm, beneficiaryName: e.target.value })} required placeholder="As printed on the passbook" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Bank Name *</label>
+                <input value={bankForm.bankName} onChange={(e) => setBankForm({ ...bankForm, bankName: e.target.value })} required placeholder="e.g. State Bank of India" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Account Number {rawVendorDoc?.settlement?.accountNumberMasked ? '' : '*'}</label>
+                <input value={bankForm.accountNumber} onChange={(e) => setBankForm({ ...bankForm, accountNumber: e.target.value.replace(/[^\d]/g, '') })} inputMode="numeric" autoComplete="off"
+                  required={!rawVendorDoc?.settlement?.accountNumberMasked}
+                  placeholder={rawVendorDoc?.settlement?.accountNumberMasked ? `Saved ${rawVendorDoc.settlement.accountNumberMasked} — leave blank to keep` : '9 to 18 digits'}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Confirm Account Number</label>
+                <input value={bankForm.confirmAccountNumber} onChange={(e) => setBankForm({ ...bankForm, confirmAccountNumber: e.target.value.replace(/[^\d]/g, '') })} inputMode="numeric" autoComplete="off"
+                  required={Boolean(bankForm.accountNumber)} placeholder="Re-enter account number"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">IFSC Code *</label>
+                <input value={bankForm.ifscCode} onChange={(e) => setBankForm({ ...bankForm, ifscCode: e.target.value.toUpperCase().replace(/\s/g, '') })} required maxLength={11} placeholder="SBIN0001234" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Account Type</label>
+                <select value={bankForm.accountType} onChange={(e) => setBankForm({ ...bankForm, accountType: e.target.value })} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs">
+                  <option value="current">Current</option>
+                  <option value="savings">Savings</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" disabled={bankSaving} className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-2 disabled:opacity-50 cursor-pointer">
+              {bankSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Save Bank Details
+            </button>
+          </form>
         </div>
       )}
 

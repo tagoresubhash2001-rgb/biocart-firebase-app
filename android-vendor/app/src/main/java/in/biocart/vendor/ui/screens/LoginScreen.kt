@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import `in`.biocart.vendor.data.GoogleSignInHelper
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,8 +36,13 @@ fun LoginScreen(
     onSignIn: (String, String) -> Unit,
     onResetPassword: (String) -> Unit,
     onResendVerification: () -> Unit,
-    onRefreshSession: () -> Unit
+    onRefreshSession: () -> Unit,
+    onGoogleSignIn: (String) -> Unit = {},
+    onGoogleError: (String) -> Unit = {},
+    onClearMessages: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -120,9 +128,35 @@ fun LoginScreen(
                 }
             }
 
+            OutlinedButton(
+                onClick = {
+                    onClearMessages()
+                    scope.launch {
+                        val result = GoogleSignInHelper.requestIdToken(context)
+                        result.onSuccess { token -> if (token != null) onGoogleSignIn(token) }
+                            .onFailure { err -> onGoogleError(err.message ?: "Google sign-in could not start.") }
+                    }
+                },
+                enabled = !state.authBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("G", fontWeight = FontWeight.ExtraBold, color = Color(0xFF4285F4), fontSize = 18.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("Continue with Google", fontWeight = FontWeight.Bold)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(modifier = Modifier.weight(1f))
+                Text("  or sign in with email  ", fontSize = 12.sp, color = Color(0xFF64748B))
+                HorizontalDivider(modifier = Modifier.weight(1f))
+            }
+
             OutlinedTextField(
                 value = email,
-                onValueChange = { email = it },
+                onValueChange = { email = it; if (state.authError != null) onClearMessages() },
                 label = { Text("Vendor Email") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -131,7 +165,7 @@ fun LoginScreen(
 
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = { password = it; if (state.authError != null) onClearMessages() },
                 label = { Text("Password") },
                 singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -162,15 +196,18 @@ fun LoginScreen(
             }
 
             TextButton(
-                onClick = { if (email.isNotBlank()) onResetPassword(email) },
-                enabled = !state.authBusy && email.isNotBlank(),
+                onClick = {
+                    if (email.isNotBlank()) onResetPassword(email)
+                    else onGoogleError("Type your vendor email above first, then tap Forgot Password.")
+                },
+                enabled = !state.authBusy,
                 modifier = Modifier.align(Alignment.End)
             ) {
                 Text("Forgot Password?")
             }
 
             Text(
-                text = "Uses your existing BioCart Firebase account—no separate vendor account is required. New partners can apply via Vendor Onboarding on biocart.in.",
+                text = "Use the same Google account or email + password you use on the BioCart vendor dashboard (biocart.in). New partners can apply via Vendor Onboarding on biocart.in.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF64748B)
             )

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { db, REGION, getCaller, requireAdmin, callerOwnsVendor, audit } from './core';
 import { applyStockOnHand } from './policyAdmin';
+import { normalizeUnit, formatQuantity, quantityToGrams, buildSeoTitle, buildSeoDescription, buildDefaultDescription } from './productText';
 
 type CatalogProduct = {
   id: string;
@@ -19,6 +20,8 @@ type CatalogProduct = {
   unit?: string;
   stockQuantity?: number;
   variants?: string[];
+  seoTitle?: string;
+  seoDescription?: string;
 };
 
 /** Most products a vendor can send in one bulk submission. Keep in step with the web and Android forms. */
@@ -36,11 +39,7 @@ function isVendorAsset(path: string, vendorId: string, batchId: string, submissi
 }
 
 function toGrams(weight?: number, unit?: string): number | undefined {
-  if (!weight || !Number.isFinite(weight) || weight <= 0) return undefined;
-  const u = (unit || '').trim().toLowerCase();
-  if (u === 'kg' || u === 'kgs' || u === 'kilogram' || u === 'kilograms') return Math.round(weight * 1000);
-  if (u === 'g' || u === 'gm' || u === 'gms' || u === 'gram' || u === 'grams') return Math.round(weight);
-  return undefined;
+  return quantityToGrams(weight, unit);
 }
 
 async function publishAsset(
@@ -148,8 +147,14 @@ function validateProduct(raw: any, requireComplete = true): CatalogProduct {
   if (!/^[a-zA-Z0-9_-]{12,80}$/.test(String(p.id || ''))) {
     throw new HttpsError('invalid-argument', 'Invalid product submission ID.');
   }
-  if (requireComplete && (!name || !description || !category || !image)) {
-    throw new HttpsError('invalid-argument', 'Image, name, description and category are required.');
+  // Description is optional: when it is left empty, a plain one is written from the product's facts at publish.
+  if (requireComplete && (!name || !category || !image)) {
+    throw new HttpsError('invalid-argument', 'Image, name and category are required.');
+  }
+  const weightNum = Number(p.weight);
+  const unit = normalizeUnit(p.unit);
+  if (requireComplete && !(Number.isFinite(weightNum) && weightNum > 0 && unit)) {
+    throw new HttpsError('invalid-argument', `“${name || 'A product'}”: enter the quantity (e.g. 500) and its unit (g, kg, ml, L, pcs or pack).`);
   }
   if (requireComplete && ![originalPrice, mrp, price].every((n) => Number.isFinite(n) && n > 0 && n <= 10_000_000)) {
     throw new HttpsError('invalid-argument', 'All three prices must be greater than zero.');
@@ -191,8 +196,10 @@ function validateProduct(raw: any, requireComplete = true): CatalogProduct {
     price,
     image,
     images,
-    weight: Number.isFinite(Number(p.weight)) && Number(p.weight) > 0 ? Number(p.weight) : undefined,
-    unit: clean(p.unit, 32),
+    weight: Number.isFinite(weightNum) && weightNum > 0 ? weightNum : undefined,
+    unit: unit || clean(p.unit, 32),
+    seoTitle: clean(p.seoTitle, 70) || undefined,
+    seoDescription: clean(p.seoDescription, 170) || undefined,
     stockQuantity,
     variants: Array.isArray(p.variants)
       ? p.variants
@@ -391,7 +398,16 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
       }
       const data = fresh.data()!;
       const item = data.editedProduct || data;
-      const weightLabel = item.weight ? `${item.weight} ${item.unit || ''}`.trim() : '';
+      const quantityLabel = formatQuantity(item.weight, item.unit);
+      const weightLabel = quantityLabel || (item.weight ? `${item.weight} ${item.unit || ''}`.trim() : '');
+      const textInput = {
+        name: String(item.name || ''),
+        category: String(item.category || ''),
+        quantityLabel,
+        description: String(item.description || ''),
+        vendorName: String(data.vendorName || ''),
+      };
+      const description = String(item.description || '').trim() || buildDefaultDescription(textInput);
       const rawVariants = Array.isArray(item.variants) ? item.variants : [];
       const weightVariants = Array.from(new Set([...(weightLabel ? [weightLabel] : []), ...rawVariants]));
       const unitWeightGrams = toGrams(Number(item.weight), item.unit);
@@ -399,8 +415,13 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
       const product = {
         id: productId,
         name: item.name,
-        description: item.description,
-        shortDescription: String(item.description || '').slice(0, 180),
+        description,
+        shortDescription: description.slice(0, 180),
+        // Net quantity shown under the price, and search-engine text written from the product's own facts
+        // (an admin may have typed their own during review: that wins).
+        ...(quantityLabel ? { quantityLabel, netQuantity: Number(item.weight), netUnit: normalizeUnit(item.unit) } : {}),
+        seoTitle: String(item.seoTitle || '').trim() || buildSeoTitle(textInput),
+        seoDescription: String(item.seoDescription || '').trim() || buildSeoDescription(textInput),
         category: item.category,
         categoryId: item.categoryId || '',
         vendorId: data.vendorId,

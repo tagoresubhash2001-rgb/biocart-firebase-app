@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.biocart.vendor.data.CatalogDraftItem
+import `in`.biocart.vendor.data.CatalogValidator
 import `in`.biocart.vendor.data.CategoryOption
 import `in`.biocart.vendor.ui.VendorUiState
 import `in`.biocart.vendor.ui.components.RemoteOrPrivateImage
@@ -344,7 +345,8 @@ private fun ProductDraftCard(
             OutlinedTextField(
                 value = item.description,
                 onValueChange = { v -> onUpdate { it.copy(description = v) } },
-                label = { Text("Product Description *") },
+                label = { Text("Product Description (optional)") },
+                supportingText = { Text("Leave empty and BioCart writes it, plus the Google search text, automatically.", fontSize = 11.sp) },
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -387,22 +389,30 @@ private fun ProductDraftCard(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = item.weight,
-                    onValueChange = { v -> onUpdate { it.copy(weight = v) } },
-                    label = { Text("Weight") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = item.unit,
-                    onValueChange = { v -> onUpdate { it.copy(unit = v) } },
-                    label = { Text("Unit (kg, g, ml)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+            Text("Quantity in one pack * (shown under the price)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = item.weight,
+                onValueChange = { v -> onUpdate { it.copy(weight = v) } },
+                label = { Text("Quantity, e.g. 500") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            val selectedUnit = CatalogValidator.normalizeUnit(item.unit)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                items(CatalogValidator.QUANTITY_UNITS.size) { i ->
+                    val u = CatalogValidator.QUANTITY_UNITS[i]
+                    FilterChip(
+                        selected = selectedUnit == u,
+                        onClick = { onUpdate { it.copy(unit = u) } },
+                        label = { Text(u, fontSize = 12.sp) }
+                    )
+                }
+            }
+            val qtyNum = item.weight.toDoubleOrNull()
+            if (qtyNum != null && qtyNum > 0 && selectedUnit.isNotEmpty()) {
+                val shown = if (qtyNum % 1.0 == 0.0) qtyNum.toLong().toString() else qtyNum.toString()
+                Text("Customers see: ₹${item.price.ifBlank { "—" }} · $shown $selectedUnit", fontSize = 12.sp, color = BioCartEmerald)
             }
 
             OutlinedTextField(

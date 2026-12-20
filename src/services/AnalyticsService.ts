@@ -534,7 +534,9 @@ export class AnalyticsService {
 
       const accNum = settlementInfo.accountNumber || '';
       const ifsc = settlementInfo.ifscCode || '';
-      const isBankVerified = Boolean(accNum.length >= 8 && ifsc.length === 11);
+      const isBankVerified = settlementInfo.hasBankDetails !== undefined
+        ? Boolean(settlementInfo.hasBankDetails) && settlementInfo.verificationStatus !== 'pending'
+        : Boolean(accNum.length >= 8 && ifsc.length === 11);
 
       return {
         vendorId: vId,
@@ -565,7 +567,7 @@ export class AnalyticsService {
         lastPayoutDate,
         nextScheduledPayoutDate: nextTuesdayStr,
         bankName: settlementInfo.bankName || 'Not Provided',
-        accountNumberMasked: accNum.length > 4 ? `•••• ${accNum.slice(-4)}` : '••••',
+        accountNumberMasked: settlementInfo.accountNumberMasked || (accNum.length > 4 ? `•••• ${accNum.slice(-4)}` : '••••'),
         ifscCode: ifsc || 'Not Provided',
         beneficiaryName: settlementInfo.beneficiaryName || vendor.ownerName || vendor.storeName || 'Vendor',
         isBankVerified

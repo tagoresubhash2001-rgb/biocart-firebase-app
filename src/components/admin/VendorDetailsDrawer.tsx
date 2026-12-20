@@ -192,7 +192,7 @@ export const VendorDetailsDrawer: React.FC<VendorDetailsDrawerProps> = ({
               </div>
               <div>
                 <span className="text-slate-500 block">Account Number:</span>
-                <span className="font-mono text-slate-800">{maskBankAccount(vendor.settlement?.accountNumber)}</span>
+                <span className="font-mono text-slate-800">{(vendor.settlement as any)?.accountNumberMasked || maskBankAccount(vendor.settlement?.accountNumber)}{(vendor.settlement as any)?.verificationStatus === 'pending' ? ' (awaiting verification)' : ''}</span>
               </div>
               <div>
                 <span className="text-slate-500 block">IFSC Code:</span>

@@ -41,7 +41,10 @@ async function bankSnapshot(vendorId: string) {
     ownerUid: vd.ownerUid || vendorId,
     bank: {
       beneficiaryName: s.beneficiaryName || vd.ownerName || '', bankName: s.bankName || '', ifscCode: s.ifscCode || '',
-      accountNumberMasked: acc.length > 4 ? `•••• ${acc.slice(-4)}` : (acc ? '••••' : ''), hasBankDetails: Boolean(acc && s.ifscCode),
+      accountNumberMasked: acc.length > 4 ? `•••• ${acc.slice(-4)}` : (acc ? '••••' : ''),
+      // Details a vendor typed in themselves wait for an administrator to verify them before money goes there.
+      hasBankDetails: Boolean(acc && s.ifscCode) && s.verificationStatus !== 'pending',
+      verificationStatus: s.verificationStatus || (acc && s.ifscCode ? 'verified' : 'missing'),
     },
   };
 }

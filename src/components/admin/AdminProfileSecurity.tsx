@@ -140,7 +140,7 @@ export const AdminProfileSecurity: React.FC = () => {
     }
     setIsSendingReset(true);
     try {
-      await AuthService.resetPassword(firebaseUser.email);
+      await AuthService.sendResetForSignedInUser();
       await AdminService.logAuditAction(
         actor.id,
         actor.email,
@@ -148,7 +148,7 @@ export const AdminProfileSecurity: React.FC = () => {
         'user',
         actor.id
       );
-      addToast(`Password reset link sent to ${firebaseUser.email}`, 'success');
+      addToast(`Password reset link sent to ${firebaseUser.email}. Check Spam/Promotions if it is not in your inbox.`, 'success');
     } catch (err: any) {
       addToast(err?.message || 'Failed to send password reset', 'warning');
     } finally {

@@ -13,6 +13,7 @@ import { AdminService } from '../../services/AdminService';
 import { Product } from '../../types';
 import { ProductCard } from './ProductCard';
 import { isPubliclyVisible } from '../../utils/productVisibility';
+import { productQuantityLabel } from '../../utils/productText';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -300,8 +301,14 @@ export const ProductDetails: React.FC = () => {
               
               {/* Floating Badge */}
               <div className="absolute top-3 left-3 sm:top-4 sm:left-4 flex flex-col gap-1.5 pointer-events-none z-10">
-                {product.badge && (
-                  <span className="bg-amber-500/95 text-white text-[9px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">
+                {product.isBestSeller && (
+                  <span className="bg-amber-500/95 text-white text-[9px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">Best Seller</span>
+                )}
+                {product.isNewArrival && (
+                  <span className="bg-sky-600/95 text-white text-[9px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">New</span>
+                )}
+                {product.badge && !/^(best\s*seller|new(\s*arrival)?)$/i.test(product.badge.trim()) && (
+                  <span className="bg-emerald-700/95 text-white text-[9px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">
                     {product.badge}
                   </span>
                 )}
@@ -442,6 +449,11 @@ export const ProductDetails: React.FC = () => {
                 </span>
               ) : null}
             </div>
+            {productQuantityLabel(product) && (
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300" data-testid="product-quantity">
+                Quantity: {productQuantityLabel(product)}
+              </p>
+            )}
             <p className="text-[11px] text-slate-500">
               Inclusive of all taxes. Free shipping on orders of ₹1,499 and above.
             </p>

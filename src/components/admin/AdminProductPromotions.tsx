@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../../config/firebase';
-import { collection, getDocs, doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { Plus, X, Edit2, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -19,24 +19,26 @@ export const AdminProductPromotions: React.FC = () => {
   const [displayOrder, setDisplayOrder] = useState(0);
   const [isActive, setIsActive] = useState(true);
 
+  // Live list: the home page reads the same collection live, so saves show on the store at once.
   useEffect(() => {
-    loadPromotions();
+    const unsub = onSnapshot(
+      collection(db, 'product_promotions'),
+      (snap) => {
+        const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        fetched.sort((a: any, b: any) => (a.displayOrder || 0) - (b.displayOrder || 0));
+        setPromotions(fetched);
+        setLoading(false);
+      },
+      (e) => {
+        console.error(e);
+        addToast('Error loading product promotions', 'warning');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
   }, []);
 
-  const loadPromotions = async () => {
-    try {
-      setLoading(true);
-      const snap = await getDocs(collection(db, 'product_promotions'));
-      const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      fetched.sort((a: any, b: any) => (a.displayOrder || 0) - (b.displayOrder || 0));
-      setPromotions(fetched);
-    } catch (e) {
-      console.error(e);
-      addToast('Error loading product promotions', 'warning');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadPromotions = () => { /* list is live (onSnapshot) */ };
 
   const resetForm = () => {
     setEditingId(null);

@@ -5,6 +5,8 @@ import { Product, CategoryItem, VendorItem } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
+import { QuantityFields } from '../ui/QuantityFields';
+import { formatQuantity, buildSeoTitle, buildSeoDescription } from '../../utils/productText';
 import { 
   Package, 
   Plus, 
@@ -690,6 +692,11 @@ export const AdminProducts: React.FC = () => {
                 </div>
               </div>
 
+              <QuantityFields
+                value={editingProduct as any}
+                onChange={(patch) => setEditingProduct({ ...editingProduct, ...(patch as any) })}
+              />
+
               <ParcelFields
                 value={editingProduct as any}
                 onChange={(patch) => setEditingProduct({ ...editingProduct, ...(patch as any) })}
@@ -743,7 +750,7 @@ export const AdminProducts: React.FC = () => {
                       type="text"
                       value={editingProduct.seoTitle || ''}
                       onChange={(e) => setEditingProduct({ ...editingProduct, seoTitle: e.target.value })}
-                      placeholder={`${editingProduct.name || 'Product Name'} | BioCart India`}
+                      placeholder={'Leave empty to write automatically: ' + buildSeoTitle({ name: editingProduct.name || 'Product Name', category: editingProduct.category, quantityLabel: formatQuantity((editingProduct as any).netQuantity, (editingProduct as any).netUnit) })}
                       className="w-full p-2 bg-white border border-slate-200 rounded-xl text-slate-900 font-medium"
                     />
                   </div>
@@ -765,7 +772,7 @@ export const AdminProducts: React.FC = () => {
                       rows={2}
                       value={editingProduct.seoDescription || ''}
                       onChange={(e) => setEditingProduct({ ...editingProduct, seoDescription: e.target.value })}
-                      placeholder="High-converting product description for Google search results (140-160 characters)..."
+                      placeholder={'Leave empty to write automatically: ' + buildSeoDescription({ name: editingProduct.name || 'Product Name', category: editingProduct.category, quantityLabel: formatQuantity((editingProduct as any).netQuantity, (editingProduct as any).netUnit), description: editingProduct.description })}
                       className="w-full p-2 bg-white border border-slate-200 rounded-xl text-slate-900"
                     />
                   </div>

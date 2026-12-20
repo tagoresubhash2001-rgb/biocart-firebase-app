@@ -6,7 +6,7 @@ const CONTENT_KEYS = [
   'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant',
   'category', 'categoryId', 'subCategory', 'sku', 'features', 'benefits', 'usageInstructions', 'howToUse', 'ingredients',
   'materials', 'dimensions', 'badge', 'faqs', 'tags', 'unit', 'weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'hsnCode',
-  'minOrderQuantity', 'maxOrderQuantity',
+  'minOrderQuantity', 'maxOrderQuantity', 'quantityLabel', 'netQuantity', 'netUnit', 'seoTitle', 'seoDescription',
 ];
 
 /**

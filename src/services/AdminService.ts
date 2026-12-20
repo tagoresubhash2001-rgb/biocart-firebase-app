@@ -20,6 +20,7 @@ const storage = getStorage(app);
 
 import { Product, CategoryItem, BannerItem, VendorItem, Review, StoreSettings, AuditLog, AgentEntity, VendorProductAssignment } from '../types';
 import { SEED_PRODUCTS } from '../data/seedData';
+import { formatQuantity, normalizeUnit, buildSeoTitle, buildSeoDescription } from '../utils/productText';
 import { MASTER_CATEGORIES } from '../data/categoryCatalog';
 
 // Default Centralized BioCart Settings
@@ -602,6 +603,12 @@ export class AdminService {
       shopVisible: product.shopVisible !== false,
       active: product.active !== false,
       stockQuantity: Number(product.stockQuantity) || 0,
+      // Net quantity under the price + search text written from the product's facts when left empty
+      ...(formatQuantity(product.netQuantity, product.netUnit)
+        ? { quantityLabel: formatQuantity(product.netQuantity, product.netUnit), netQuantity: Number(product.netQuantity), netUnit: normalizeUnit(product.netUnit) }
+        : {}),
+      seoTitle: String(product.seoTitle || '').trim() || buildSeoTitle({ name: product.name || '', category: product.category, quantityLabel: formatQuantity(product.netQuantity, product.netUnit) || product.quantityLabel }),
+      seoDescription: String(product.seoDescription || '').trim() || buildSeoDescription({ name: product.name || '', category: product.category, quantityLabel: formatQuantity(product.netQuantity, product.netUnit) || product.quantityLabel, description: product.description }),
       updatedAt: new Date().toISOString(),
       ...(isNew ? { createdAt: new Date().toISOString() } : {})
     };
@@ -903,7 +910,8 @@ export class AdminService {
       website: vendor.website || '',
       legal: vendor.legal || {},
       addresses: vendor.addresses || {},
-      settlement: vendor.settlement || {},
+      // Bank details are written only by the updateVendorCommercials / createVendorAccount callables
+      // (full details private, masked copy here) — never from the browser.
       status: vendor.status || 'active',
       commission: vendor.commission || { baseRateBps: 1000 },
       updatedAt: new Date().toISOString(),

@@ -286,12 +286,29 @@ object AppUpdateEvaluator {
 }
 
 object CatalogValidator {
+    val QUANTITY_UNITS = listOf("g", "kg", "ml", "L", "pcs", "pack")
+
+    /** Same unit names as the website and the server (functions/src/productText.ts). */
+    fun normalizeUnit(raw: String): String = when (raw.trim().lowercase().removeSuffix(".")) {
+        "g", "gm", "gms", "gram", "grams", "gr" -> "g"
+        "kg", "kgs", "kilo", "kilogram", "kilograms" -> "kg"
+        "ml", "mls", "millilitre", "milliliter", "millilitres", "milliliters" -> "ml"
+        "l", "ltr", "ltrs", "litre", "liter", "litres", "liters" -> "L"
+        "pc", "pcs", "piece", "pieces", "nos", "no", "unit", "units", "seeds" -> "pcs"
+        "pack", "packs", "packet", "packets", "set", "sets", "box" -> "pack"
+        else -> ""
+    }
+
     fun validateProduct(item: CatalogDraftItem): List<String> {
         val errors = mutableListOf<String>()
         if (item.imagePath.isBlank()) errors += "Upload a product image."
         if (item.name.trim().isEmpty()) errors += "Enter a product name."
-        if (item.description.trim().isEmpty()) errors += "Enter a product description."
+        // Description is optional: BioCart writes a short one from the product's facts when it is empty.
         if (item.category.trim().isEmpty()) errors += "Choose a product category."
+        val qty = item.weight.toDoubleOrNull()
+        if (qty == null || qty <= 0 || normalizeUnit(item.unit).isEmpty()) {
+            errors += "Enter the quantity in one pack (e.g. 500) and choose its unit (g, kg, ml, L, pcs or pack)."
+        }
         val orig = item.originalPrice.toDoubleOrNull()
         val mrp = item.mrp.toDoubleOrNull()
         val sell = item.price.toDoubleOrNull()

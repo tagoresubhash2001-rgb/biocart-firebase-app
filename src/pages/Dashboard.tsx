@@ -544,8 +544,8 @@ export const Dashboard: React.FC = () => {
     }
     setSendingPasswordReset(true);
     try {
-      await AuthService.resetPassword(user.email);
-      addToast(`Password setup instructions sent to ${user.email}. Please check your inbox!`, 'success');
+      const sentTo = await AuthService.sendResetForSignedInUser();
+      addToast(`Reset link sent to ${sentTo} from noreply@bio-cart.firebaseapp.com. Check Spam/Promotions if it is not in your inbox.`, 'success');
     } catch (error: any) {
       addToast(normalizeError(error).message, 'error');
     } finally {
@@ -2244,14 +2244,9 @@ export const Dashboard: React.FC = () => {
                         >
                           {settingAccountPassword ? 'Linking Password...' : 'Save Account Password'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={handleSendPasswordResetEmail}
-                          disabled={sendingPasswordReset}
-                          className="w-full py-2 text-xs font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer text-center"
-                        >
-                          {sendingPasswordReset ? 'Sending link...' : 'Prefer email? Send password setup link to my email'}
-                        </button>
+                        <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                          Your account signs in with Google, so there is no password to reset by email. Set one here and Google sign-in keeps working.
+                        </p>
                       </div>
                     </form>
                   </div>

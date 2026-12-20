@@ -121,7 +121,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                         isCheckingSession = false,
                         isAuthenticated = false,
                         needsEmailVerification = needsVerify,
-                        authError = err.message
+                        authError = friendlyAuthError(err)
                     )
                 }
             }
@@ -137,20 +137,44 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                     restoreSession()
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(authBusy = false, authError = err.message ?: "Sign-in failed") }
+                    _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) }
                 }
         }
     }
 
-    fun sendPasswordReset(email: String) {
+    fun signInWithGoogle(idToken: String) {
         viewModelScope.launch {
-            _state.update { it.copy(authBusy = true, authError = null) }
-            runCatching { repo.sendPasswordReset(email) }
+            _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
+            runCatching { repo.signInWithGoogle(idToken) }
                 .onSuccess {
-                    _state.update { it.copy(authBusy = false, statusMessage = "Password reset email sent to $email.") }
+                    _state.update { it.copy(authBusy = false) }
+                    restoreSession()
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(authBusy = false, authError = err.message ?: "Reset failed") }
+                    _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) }
+                }
+        }
+    }
+
+    fun showAuthError(message: String) {
+        _state.update { it.copy(authError = message, statusMessage = null) }
+    }
+
+    fun sendPasswordReset(email: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
+            runCatching { repo.sendPasswordReset(email) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            authBusy = false,
+                            statusMessage = "If ${email.trim()} has a BioCart password, a reset link is on its way from noreply@bio-cart.firebaseapp.com — check Spam too. " +
+                                "If you joined with Google, there is no password: tap Continue with Google."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) }
                 }
         }
     }
@@ -159,7 +183,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             runCatching { repo.sendEmailVerification() }
                 .onSuccess { _state.update { it.copy(statusMessage = "Verification link sent. Check your inbox and tap Verify.") } }
-                .onFailure { err -> _state.update { it.copy(authError = err.message) } }
+                .onFailure { err -> _state.update { it.copy(authError = friendlyAuthError(err)) } }
         }
     }
 

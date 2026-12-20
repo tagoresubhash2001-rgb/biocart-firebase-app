@@ -147,7 +147,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
     failedPayoutAmountPaise: 0,
     nextScheduledPayoutDate: 'Next Tuesday (17:00 IST)',
     bankName: vendor.settlement?.bankName || 'Not Provided',
-    accountNumberMasked: vendor.settlement?.accountNumber ? `•••• ${vendor.settlement.accountNumber.slice(-4)}` : '••••',
+    accountNumberMasked: (vendor.settlement as any)?.accountNumberMasked || (vendor.settlement?.accountNumber ? `•••• ${vendor.settlement.accountNumber.slice(-4)}` : '••••'),
     ifscCode: vendor.settlement?.ifscCode || 'Not Provided',
     beneficiaryName: vendor.settlement?.beneficiaryName || vendor.ownerName || 'Vendor',
     isBankVerified: false

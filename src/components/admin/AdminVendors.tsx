@@ -118,15 +118,29 @@ export const AdminVendors: React.FC = () => {
         // If commercials (commission or settlement) were updated, call backend callable for ledger authority
         const newBps = vendorData.commission?.baseRateBps;
         const oldBps = editingVendor.commission?.baseRateBps;
-        if (newBps !== undefined && newBps !== oldBps) {
+        // Bank details always go through the server (stored privately, masked on the vendor record).
+        // Send only the fields the admin actually changed; a blank account-number box keeps the saved one.
+        const oldS: any = editingVendor.settlement || {};
+        const newS: any = vendorData.settlement || {};
+        const bankChanges: Record<string, string> = {};
+        for (const k of ['beneficiaryName', 'bankName', 'ifscCode', 'accountType']) {
+          const v = String(newS[k] ?? '').trim();
+          if (v && v !== String(oldS[k] ?? '').trim()) bankChanges[k] = v;
+        }
+        if (String(newS.accountNumber || '').trim()) bankChanges.accountNumber = String(newS.accountNumber).trim();
+        const verifyBank = Boolean((vendorData as any).verifyBank);
+        const bpsChanged = newBps !== undefined && newBps !== oldBps;
+        if (bpsChanged || Object.keys(bankChanges).length > 0 || verifyBank) {
           await updateVendorCommercialsCF({
             vendorId: editingVendor.id,
-            baseRateBps: newBps,
-            settlement: vendorData.settlement
+            ...(bpsChanged ? { baseRateBps: newBps } : {}),
+            ...(Object.keys(bankChanges).length > 0 ? { settlement: bankChanges } : {}),
+            ...(verifyBank ? { verifyBank: true } : {})
           });
         }
 
-        await AdminService.saveVendor({ ...editingVendor, ...vendorData, email: newEmail }, actor);
+        const { settlement: _ignoredSettlement, verifyBank: _ignoredVerify, ...vendorFields } = { ...editingVendor, ...vendorData } as any;
+        await AdminService.saveVendor({ ...vendorFields, email: newEmail }, actor);
         addToast(`Vendor "${vendorData.storeName}" updated successfully`, 'success');
       }
       setIsModalOpen(false);

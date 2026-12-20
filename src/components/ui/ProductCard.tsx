@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Star, Heart, ShoppingBag, Eye, ShieldCheck, Leaf } from 'lucide-react';
+import { productQuantityLabel } from '../../utils/productText';
 import { Product } from '../../types';
 import { SafeImage } from './SafeImage';
 
@@ -48,8 +49,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         
         {/* Quality and Eco Badges */}
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10" id={`badges-left-${product.id}`}>
-          {product.badge && (
-            <span className="bg-amber-500/90 backdrop-blur-sm text-white text-[8px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider w-fit shadow-sm">
+          {/* Best Seller / New pills follow the admin toggles; a free-text badge that merely says
+              "Best Seller" or "New" is not shown when the matching toggle is off. */}
+          {product.isBestSeller && (
+            <span className="bg-amber-500/90 backdrop-blur-sm text-white text-[8px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider w-fit shadow-sm" data-flag="best-seller">
+              Best Seller
+            </span>
+          )}
+          {product.isNewArrival && (
+            <span className="bg-sky-600/90 backdrop-blur-sm text-white text-[8px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider w-fit shadow-sm" data-flag="new-arrival">
+              New
+            </span>
+          )}
+          {product.badge && !/^(best\s*seller|new(\s*arrival)?)$/i.test(product.badge.trim()) && (
+            <span className="bg-emerald-700/90 backdrop-blur-sm text-white text-[8px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider w-fit shadow-sm">
               {product.badge}
             </span>
           )}
@@ -165,6 +178,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               </>
             )}
           </div>
+          {productQuantityLabel(product) && (
+            <p className="-mt-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400" data-testid="product-quantity">
+              {productQuantityLabel(product)}
+            </p>
+          )}
 
           {/* Action Buttons */}
           <div className="grid grid-cols-2 gap-2" id={`btn-grid-${product.id}`}>

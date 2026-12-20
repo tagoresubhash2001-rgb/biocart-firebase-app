@@ -78,7 +78,8 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
     },
     settlement: {
       bankName: vendor?.settlement?.bankName || '',
-      accountNumber: vendor?.settlement?.accountNumber || '',
+      accountNumber: '', // never pre-filled: the vendor record holds only a masked copy
+          beneficiaryName: (vendor as any)?.settlement?.beneficiaryName || '',
       ifscCode: vendor?.settlement?.ifscCode || '',
       accountType: vendor?.settlement?.accountType || 'current'
     },
@@ -140,7 +141,8 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
         },
         settlement: {
           bankName: vendor?.settlement?.bankName || '',
-          accountNumber: vendor?.settlement?.accountNumber || '',
+          accountNumber: '', // never pre-filled: the vendor record holds only a masked copy
+          beneficiaryName: (vendor as any)?.settlement?.beneficiaryName || '',
           ifscCode: vendor?.settlement?.ifscCode || '',
           accountType: vendor?.settlement?.accountType || 'current'
         },
@@ -601,17 +603,42 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Account Holder Name</label>
+                  <input
+                    type="text"
+                    value={formData.settlement?.beneficiaryName || ''}
+                    onChange={(e) => setFormData({
+                      ...formData,
+                      settlement: { ...formData.settlement, beneficiaryName: e.target.value }
+                    })}
+                    placeholder="Name as printed on the bank passbook"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-slate-700 font-semibold mb-1">Bank Account Number</label>
                   <input
                     type="text"
+                    inputMode="numeric"
                     value={formData.settlement?.accountNumber || ''}
                     onChange={(e) => setFormData({
                       ...formData,
-                      settlement: { ...formData.settlement, accountNumber: e.target.value }
+                      settlement: { ...formData.settlement, accountNumber: e.target.value.replace(/[^\d]/g, '') }
                     })}
-                    placeholder="000123456789"
+                    placeholder={(vendor as any)?.settlement?.accountNumberMasked ? `Saved: ${(vendor as any).settlement.accountNumberMasked} — leave blank to keep` : '000123456789'}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono"
                   />
+                  {(vendor as any)?.settlement?.verificationStatus === 'pending' && (
+                    <label className="mt-2 flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                      <input
+                        type="checkbox"
+                        checked={Boolean((formData as any).verifyBank)}
+                        onChange={(e) => setFormData({ ...(formData as any), verifyBank: e.target.checked })}
+                      />
+                      <span>The vendor submitted new bank details ({(vendor as any).settlement.accountNumberMasked}, {(vendor as any).settlement.ifscCode}). Tick to mark them verified so payouts can go there.</span>
+                    </label>
+                  )}
                 </div>
 
                 <div>

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import { Printer, X, Download } from 'lucide-react';
 
@@ -74,12 +75,23 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
         year: 'numeric',
       });
 
+  // Print only this slip: the modal lives in its own layer at the end of <body>; while printing, every other
+  // part of the page is hidden (see index.css, body.printing-slip). No paper size is forced: the slip reflows
+  // to whatever the person picks in the print dialog (A4, A5, Letter, 4x6 label...).
+  // The "print only the slip" marker stays on for as long as this slip is open (it changes nothing on screen),
+  // so it also holds while a phone's print dialog is open for minutes, and for Ctrl+P. Removed when the slip closes.
+  useEffect(() => {
+    document.body.classList.add('printing-slip');
+    return () => document.body.classList.remove('printing-slip');
+  }, []);
+
   const handlePrint = () => {
+    document.body.classList.add('printing-slip');
     window.print();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:p-0 print:bg-white print:static">
+  return createPortal(
+    <div className="packing-slip-print-root fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto print:p-0 print:bg-white print:static">
       {/* Container Card */}
       <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col my-8 print:my-0 print:shadow-none print:border-none print:max-w-none print:w-full">
         
@@ -97,7 +109,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
               className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>Print A4 Slip</span>
+              <span>Print Slip</span>
             </button>
             {onClose && (
               <button
@@ -114,8 +126,8 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
         {/* PRINTABLE SLIP CONTENT */}
         <div 
           id="printable-packing-slip" 
-          className="relative p-8 md:p-12 text-slate-800 font-sans print:p-6 print:m-0"
-          style={{ minHeight: '800px' }}
+          className="relative p-8 md:p-12 text-slate-800 font-sans print:p-0 print:m-0 md:min-h-[800px] print:min-h-0"
+          
         >
           {/* Subtle Transparent BioCart Logo Watermark */}
           <div 
@@ -125,7 +137,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             <img
               src="/assets/biocart_logo_official.png"
               alt=""
-              className="w-[440px] opacity-[0.045] filter grayscale contrast-125 transform -rotate-12"
+              className="w-[440px] max-w-[80%] opacity-[0.045] filter grayscale contrast-125 transform -rotate-12"
             />
           </div>
 
@@ -135,10 +147,10 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-emerald-900/20 pb-6">
               <div className="space-y-2">
                 <BioCartLogo size="md" />
-                <p className="text-[11px] text-slate-500 font-medium max-w-xs leading-relaxed">
+                <p className="slip-optional text-[11px] text-slate-500 font-medium max-w-xs leading-relaxed">
                   Certified Ecological Multi-Vendor Marketplace • Circular Agriculture
                 </p>
-                <div className="text-[10px] text-slate-400 font-mono space-y-0.5">
+                <div className="slip-optional text-[10px] text-slate-400 font-mono space-y-0.5">
                   <p>Operating Entity: SINDULIS INNOVATIVE SOLUTIONS</p>
                   <p>Udyam Reg: UDYAM-AP-23-0104910 • Constitution: Proprietorship</p>
                   <p>HQ: Tirupati, Andhra Pradesh – 517507</p>
@@ -171,7 +183,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             </div>
 
             {/* Two-Column Dispatch Information: Vendor (Sender) & Customer (Recipient) */}
-            <div className="grid grid-cols-2 gap-8 text-xs pt-2">
+            <div className="slip-grid grid grid-cols-2 gap-8 text-xs pt-2">
               {/* Vendor Section */}
               <div className="p-4 bg-stone-50/70 border border-stone-200 rounded-2xl space-y-2">
                 <div className="flex items-center justify-between border-b border-stone-200/60 pb-1.5">
@@ -264,7 +276,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             </div>
 
             {/* Financial Summary & Payment Breakdown */}
-            <div className="grid grid-cols-2 gap-8 pt-2 items-start text-xs">
+            <div className="slip-grid grid grid-cols-2 gap-8 pt-2 items-start text-xs">
               
               {/* Payment Details */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
@@ -324,7 +336,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             </div>
 
             {/* Quality & Environmental Assurance Declaration */}
-            <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-1">
+            <div className="slip-optional pt-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-1">
               <p className="font-semibold text-slate-700">
                 🌿 BioCart 100% Plastic-Free & Organic Guarantee
               </p>
@@ -337,6 +349,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

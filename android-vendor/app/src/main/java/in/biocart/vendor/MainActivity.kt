@@ -196,7 +196,10 @@ fun BioCartVendorAppRoot(
                     onSignIn = viewModel::signIn,
                     onResetPassword = viewModel::sendPasswordReset,
                     onResendVerification = viewModel::resendVerificationEmail,
-                    onRefreshSession = viewModel::restoreSession
+                    onRefreshSession = viewModel::restoreSession,
+                    onGoogleSignIn = viewModel::signInWithGoogle,
+                    onGoogleError = viewModel::showAuthError,
+                    onClearMessages = viewModel::clearMessages
                 )
             }
         }

@@ -8,6 +8,8 @@ import { Product, CategoryItem } from '../../types';
 import { useVendor } from '../../hooks/useVendor';
 import { useApp } from '../../context/AppContext';
 import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
+import { QuantityFields } from '../ui/QuantityFields';
+import { formatQuantity } from '../../utils/productText';
 import { 
   Package, 
   Plus, 
@@ -133,6 +135,10 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
     }
     if (!editingProduct.price || editingProduct.price <= 0) {
       addToast('Please enter a valid price', 'warning');
+      return;
+    }
+    if (!editingProduct.id && !formatQuantity((editingProduct as any).netQuantity, (editingProduct as any).netUnit)) {
+      addToast('Enter the quantity in one pack (e.g. 500) and its unit (g, kg, ml, L, pcs or pack).', 'warning');
       return;
     }
     // New products must carry the packed weight and box size: the courier charge is worked out from them.
@@ -506,6 +512,12 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                   />
                 </div>
               </div>
+
+              <QuantityFields
+                value={editingProduct as any}
+                onChange={(patch) => setEditingProduct({ ...editingProduct, ...(patch as any) })}
+                required={!editingProduct.id}
+              />
 
               <ParcelFields
                 value={editingProduct as any}

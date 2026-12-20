@@ -672,3 +672,37 @@ html:not(.dark) .bg-white {
     min-height: 40px;
   }
 }
+
+/* ── Printing one packing slip (VendorPackingSlipModal) ─────────────────────────────
+   Only the slip prints; the orders list and the rest of the page are hidden.
+   No @page size is set on purpose: the slip fits whatever paper is picked in the
+   print dialog (A4, A5, Letter, 4x6 thermal label...). */
+@media print {
+  body.printing-slip > *:not(.packing-slip-print-root) { display: none !important; }
+  body.printing-slip .packing-slip-print-root {
+    position: static !important; inset: auto !important; display: block !important;
+    background: #fff !important; padding: 0 !important; overflow: visible !important;
+  }
+  body.printing-slip .packing-slip-print-root > div { margin: 0 !important; max-width: none !important; width: 100% !important; border-radius: 0 !important; }
+  body.printing-slip #printable-packing-slip { padding: 0 !important; min-height: 0 !important; }
+  body.printing-slip #printable-packing-slip tr,
+  body.printing-slip #printable-packing-slip .slip-grid > div { break-inside: avoid; }
+  body.printing-slip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html:has(body.printing-slip), body.printing-slip { background: #fff !important; background-image: none !important; min-height: 0 !important; height: auto !important; }
+  /* scale the whole slip to the paper: one page on A4 / Letter */
+  body.printing-slip #printable-packing-slip { zoom: 0.78; }
+  body.printing-slip #printable-packing-slip .space-y-6 > * + * { margin-top: 14px !important; }
+}
+@page { margin: 8mm; }
+/* Half-size paper (A5, Letter-half): smaller still */
+@media print and (max-width: 160mm) {
+  body.printing-slip #printable-packing-slip { zoom: 0.62; }
+}
+/* Label paper (4x6 thermal, A6): stack the blocks and drop the long company/guarantee text */
+@media print and (max-width: 115mm) {
+  body.printing-slip #printable-packing-slip { zoom: 0.5; }
+  body.printing-slip #printable-packing-slip .slip-optional { display: none !important; }
+  body.printing-slip #printable-packing-slip .slip-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
+  body.printing-slip #printable-packing-slip th,
+  body.printing-slip #printable-packing-slip td { padding: 4px 6px !important; }
+}

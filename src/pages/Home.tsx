@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { renderSafeLineBreaks } from '../utils/textUtils';
 import { isHomepageVisible } from '../utils/productVisibility';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
 export const Home: React.FC = () => {
   const { cms } = useHomepageCMS();
@@ -62,6 +64,8 @@ export const Home: React.FC = () => {
   const [storeSettings, setStoreSettings] = useState<any>(null);
   const [realtimeReviews, setRealtimeReviews] = useState<Review[]>([]);
   const [realtimeTestimonials, setRealtimeTestimonials] = useState<any[]>([]);
+  const [promoRibbons, setPromoRibbons] = useState<any[]>([]);
+  const [productPromos, setProductPromos] = useState<any[]>([]);
 
   useEffect(() => {
     // Seed initial catalog idempotently if Firestore is uninitialized
@@ -92,8 +96,22 @@ export const Home: React.FC = () => {
     const unsubSettings = AdminService.subscribeToSettings((data) => setStoreSettings(data));
     const unsubReviews = AdminService.subscribeToReviews((list) => setRealtimeReviews(list));
     const unsubTestimonials = AdminService.subscribeToTestimonials((list) => setRealtimeTestimonials(list.filter(t => t.active !== false)));
+    // Admin → Marketing → Promotional Ribbons / Product Promotions (live)
+    const byOrder = (a: any, b: any) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0);
+    const unsubRibbons = onSnapshot(
+      collection(db, 'promotion_ribbons'),
+      (snap) => setPromoRibbons(snap.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((r: any) => r.active !== false && String(r.text || '').trim()).sort(byOrder)),
+      (err) => console.error('Home ribbons subscription error:', err)
+    );
+    const unsubPromos = onSnapshot(
+      collection(db, 'product_promotions'),
+      (snap) => setProductPromos(snap.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((p: any) => p.active !== false && p.productId).sort(byOrder)),
+      (err) => console.error('Home product promotions subscription error:', err)
+    );
 
     return () => {
+      unsubRibbons();
+      unsubPromos();
       unsubProducts();
       unsubCategories();
       unsubBanners();
@@ -108,32 +126,22 @@ export const Home: React.FC = () => {
   const activeProducts = realtimeProducts.filter(isHomepageVisible);
 
 
-  const getExactlyNine = (filterFn?: (p: Product) => boolean, seedOffset: number = 0): Product[] => {
-    let filtered = activeProducts;
-    if (filterFn) {
-      filtered = activeProducts.filter(filterFn);
-    }
-    if (filtered.length === 0) {
-      filtered = activeProducts;
-    }
-    
-    if (filtered.length === 0) {
-      return [];
-    }
-
-    const result: Product[] = [];
-    for (let i = 0; i < 9; i++) {
-      const idx = (i + seedOffset) % filtered.length;
-      result.push(filtered[idx]);
-    }
-    return result;
+  // Each home section shows exactly the products the admin flagged for it (Products → Best Seller /
+  // New Arrival / Sponsored / Featured toggles), each product once. An empty section is hidden rather
+  // than padded with unrelated or repeated products, so a toggle in admin is visible on the site at once.
+  const MAX_PER_SECTION = 12;
+  const pickSection = (filterFn?: (p: Product) => boolean): Product[] => {
+    const seen = new Set<string>();
+    return (filterFn ? activeProducts.filter(filterFn) : activeProducts)
+      .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)))
+      .slice(0, MAX_PER_SECTION);
   };
 
-  const bestSellers = getExactlyNine((p) => p.isBestSeller || p.badge === 'Best Seller' || p.rating >= 4.8, 0);
-  const newArrivals = getExactlyNine((p) => p.isNewArrival || p.id.includes('seed') || p.id.includes('care'), 2);
-  const trendingNow = getExactlyNine((p) => p.isSponsored || (p.discount !== undefined && p.discount > 30), 4);
-  const homeGardeningEssentials = getExactlyNine((p) => p.isFeatured || p.category === 'Potting Mix' || p.category === 'Organic Fertilizers', 1);
-  const recommendedForYou = getExactlyNine(undefined, 6);
+  const bestSellers = pickSection((p) => p.isBestSeller === true);
+  const newArrivals = pickSection((p) => p.isNewArrival === true);
+  const trendingNow = pickSection((p) => p.isSponsored === true || (p.discount !== undefined && p.discount > 30));
+  const homeGardeningEssentials = pickSection((p) => p.isFeatured === true);
+  const recommendedForYou = pickSection();
 
   const scrollCarousel = (id: string, direction: 'left' | 'right') => {
     const el = document.getElementById(id);
@@ -203,9 +211,21 @@ export const Home: React.FC = () => {
 
   const activeBanner = activeBanners[currentSlideIndex % Math.max(1, activeBanners.length)] || activeBanners[0];
 
-  // Active Promotional Ads
-  const activeAds = (cms.promotionalRibbon?.ads && cms.promotionalRibbon.ads.length > 0
-    ? cms.promotionalRibbon.ads
+  // Active Promotional Ads: Admin → Promotional Ribbons first, then the homepage CMS ribbon ads
+  // (same text shown once). The built-in default appears only when neither has anything.
+  const ribbonAds = promoRibbons.map((r: any) => ({
+    id: r.id,
+    text: r.text,
+    campaignLabel: r.campaignLabel || 'OFFER',
+    ctaText: r.linkUrl ? (r.ctaText || 'Shop now') : '',
+    ctaLink: r.linkUrl || '',
+    active: true
+  }));
+  const cmsAds = (cms.promotionalRibbon?.ads || []).filter((a: any) => a.active !== false);
+  const mergedAds = [...ribbonAds, ...cmsAds].filter((a: any, i: number, arr: any[]) =>
+    arr.findIndex((b: any) => String(b.text || '').trim().toLowerCase() === String(a.text || '').trim().toLowerCase()) === i);
+  const activeAds = (mergedAds.length > 0
+    ? mergedAds
     : [
         {
           id: 'ad-default',
@@ -385,7 +405,7 @@ export const Home: React.FC = () => {
       </section>
 
       {/* 2. MULTIPLE CONTINUOUSLY SCROLLING PROMOTIONAL ADS RIBBON */}
-      {cms.promotionalRibbon?.enabled !== false && activeAds.length > 0 && (
+      {(cms.promotionalRibbon?.enabled !== false || ribbonAds.length > 0) && activeAds.length > 0 && (
         <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 -mt-12 z-20 relative pause-on-hover" id="promotional-ad-ribbon">
           <div className="bg-white dark:bg-emerald-900 text-black dark:text-white rounded-2xl shadow-2xl border border-slate-200 dark:border-emerald-500/30 overflow-hidden relative transition-all">
             {/* Seamless Double-List Marquee Stream */}
@@ -450,6 +470,39 @@ export const Home: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* Admin → Product Promotions (live). Only promotions whose product is live on the store show. */}
+      {(() => {
+        const promos = productPromos
+          .map((pr: any) => ({ pr, product: activeProducts.find((p) => p.id === pr.productId) }))
+          .filter((x) => x.product)
+          .slice(0, 6);
+        if (promos.length === 0) return null;
+        return (
+          <section className="max-w-7xl mx-auto px-6" id="home-product-promotions">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {promos.map(({ pr, product }) => (
+                <button
+                  key={pr.id}
+                  type="button"
+                  onClick={() => setActiveProductDetails(product!)}
+                  className="text-left flex items-center gap-4 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/50 bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/40 dark:to-charcoal-900 hover:shadow-lg transition-shadow cursor-pointer"
+                  id={`home-promo-${pr.id}`}
+                >
+                  <img src={product!.image} alt={product!.name} className="w-20 h-20 object-contain rounded-xl bg-white shrink-0" loading="lazy" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-nature-900 dark:text-nature-300 line-clamp-2">{pr.title || product!.name}</p>
+                    {pr.subtitle && <p className="text-xs text-charcoal-500 dark:text-slate-400 mt-1 line-clamp-2">{pr.subtitle}</p>}
+                    <span className="inline-flex items-center gap-1 mt-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      {pr.ctaLabel || 'View product'} <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Trust & Metric Stats Section */}
       <section className="max-w-7xl mx-auto px-6" id="stats-section">
@@ -580,8 +633,8 @@ export const Home: React.FC = () => {
           products: recommendedForYou,
           categoryFilter: 'All'
         }
-      ].map((section) => (
-        <section 
+      ].filter((section) => section.products.length > 0).map((section) => (
+        <section
           key={section.id} 
           className="max-w-7xl mx-auto px-6 space-y-6 relative group/carousel" 
           id={`section-${section.id}`}

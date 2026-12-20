@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageCircle, Instagram, Facebook, Youtube, Share2, X } from 'lucide-react';
 import { BUSINESS_CONFIG } from '../../config/businessConfig';
+import { useStoreSettings } from '../../hooks/useStoreSettings';
 
 interface SocialItem {
   name: string;
@@ -13,7 +14,7 @@ interface SocialItem {
   isPrimary?: boolean;
 }
 
-const SOCIAL_ITEMS: SocialItem[] = [
+const DEFAULT_SOCIAL_ITEMS: SocialItem[] = [
   {
     name: 'WhatsApp',
     icon: MessageCircle,
@@ -46,8 +47,26 @@ const SOCIAL_ITEMS: SocialItem[] = [
   },
 ];
 
+/** Links come from Admin → Settings (store phone + social links), live. Empty links are hidden. */
+function buildSocialItems(settings: any): SocialItem[] {
+  const digits = String(settings?.contactPhone || '').replace(/\D/g, '');
+  const wa = digits.length >= 10 ? `https://wa.me/${digits.length === 10 ? '91' + digits : digits}` : BUSINESS_CONFIG.contact.whatsappUrl;
+  const links = settings?.socialLinks || {};
+  const urlFor: Record<string, string> = {
+    WhatsApp: wa,
+    Instagram: String(links.instagram || '').trim(),
+    Facebook: String(links.facebook || '').trim(),
+    YouTube: String(links.youtube || '').trim(),
+  };
+  return DEFAULT_SOCIAL_ITEMS
+    .map((item) => ({ ...item, url: urlFor[item.name] ?? item.url }))
+    .filter((item) => /^https?:\/\//i.test(item.url));
+}
+
 export const FloatingSocials: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const { settings } = useStoreSettings();
+  const SOCIAL_ITEMS = buildSocialItems(settings);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Close on outside click
@@ -66,7 +85,7 @@ export const FloatingSocials: React.FC = () => {
     };
   }, [isOpen]);
 
-  const primaryItem = SOCIAL_ITEMS[0]; // WhatsApp
+  const primaryItem = SOCIAL_ITEMS.find((i) => i.name === 'WhatsApp') || DEFAULT_SOCIAL_ITEMS[0];
 
   return (
     <div

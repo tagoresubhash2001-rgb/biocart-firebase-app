@@ -20,8 +20,10 @@ import {
   reauthenticateWithCredential,
   EmailAuthProvider,
   verifyBeforeUpdateEmail,
-  updateProfile
+  updateProfile,
+  reauthenticateWithPopup
 } from 'firebase/auth';
+import { AppError } from '../utils/errors';
 import { UserProfile, UserRole } from '../types/backend';
 import { UserService } from './UserService';
 import { normalizeError } from '../utils/errors';
@@ -394,10 +396,65 @@ export class AuthService {
    */
   static async resetPassword(email: string): Promise<void> {
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
     } catch (err) {
       throw normalizeError(err);
     }
+  }
+
+  /** True when the signed-in account can sign in with email + password (not Google-only). */
+  static hasPasswordSignIn(user: FirebaseUser | null = auth.currentUser): boolean {
+    return !!user?.providerData?.some((p) => p?.providerId === 'password');
+  }
+
+  /** True when the signed-in account can sign in with Google. */
+  static hasGoogleSignIn(user: FirebaseUser | null = auth.currentUser): boolean {
+    return !!user?.providerData?.some((p) => p?.providerId === 'google.com');
+  }
+
+  /**
+   * Reset link for the signed-in user. Firebase silently sends nothing to an account that has no
+   * password (Google-only), so say so instead of claiming an email went out.
+   */
+  static async sendResetForSignedInUser(): Promise<string> {
+    const user = auth.currentUser;
+    if (!user?.email) throw new AppError('No email address is linked to this account.', 'auth', 'auth/no-email');
+    if (!AuthService.hasPasswordSignIn(user)) {
+      throw new AppError(
+        'This account signs in with Google, so it has no password to reset. Use "Continue with Google", or create a password below to also sign in with email.',
+        'auth',
+        'auth/no-password-provider'
+      );
+    }
+    await AuthService.resetPassword(user.email);
+    return user.email;
+  }
+
+  /**
+   * Add an email + password sign-in to a Google-only account (lets the vendor use the Android app's
+   * email login too). Re-confirms with Google when Firebase asks for a recent sign-in.
+   */
+  static async addPasswordToAccount(newPassword: string): Promise<void> {
+    const user = auth.currentUser;
+    if (!user?.email) throw new AppError('No email address is linked to this account.', 'auth', 'auth/no-email');
+    if (!newPassword || newPassword.length < 8) throw new AppError('Password must be at least 8 characters long.', 'validation', 'auth/weak-password');
+    // updatePassword on the signed-in account adds the "password" sign-in method to the SAME account (same uid,
+    // same vendor link). linkWithCredential with the same email is refused with EMAIL_EXISTS, so it is not used.
+    try {
+      await updatePassword(user, newPassword);
+    } catch (err: any) {
+      if (err?.code === 'auth/requires-recent-login' && AuthService.hasGoogleSignIn(user)) {
+        try {
+          await reauthenticateWithPopup(user, googleProvider);
+          await updatePassword(user, newPassword);
+        } catch (err2) {
+          throw normalizeError(err2);
+        }
+      } else {
+        throw normalizeError(err);
+      }
+    }
+    await user.reload().catch(() => {});
   }
 
   /**

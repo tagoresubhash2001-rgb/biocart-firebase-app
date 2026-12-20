@@ -16,9 +16,35 @@ class CatalogValidationTest {
         val errs = CatalogValidator.validateProduct(CatalogDraftItem(id = "sub_123456789012"))
         assertTrue(errs.any { it.contains("image", ignoreCase = true) })
         assertTrue(errs.any { it.contains("name", ignoreCase = true) })
-        assertTrue(errs.any { it.contains("description", ignoreCase = true) })
+        assertTrue(errs.any { it.contains("quantity", ignoreCase = true) })
         assertTrue(errs.any { it.contains("category", ignoreCase = true) })
         assertTrue(errs.any { it.contains("Original Price", ignoreCase = true) })
+        // Description is optional now (written automatically when empty)
+        assertFalse(errs.any { it.contains("description", ignoreCase = true) })
+    }
+
+    @Test
+    fun `quantity needs a number and a known unit`() {
+        val base = CatalogDraftItem(
+            id = "sub_123456789012", name = "Neem Oil", category = "Pest Control", categoryId = "c",
+            originalPrice = "200", mrp = "250", price = "220",
+            imagePath = "vendor_catalog_submissions/v1/b1/sub_123456789012/img.jpg"
+        )
+        assertTrue(CatalogValidator.validateProduct(base.copy(weight = "500", unit = "cups")).any { it.contains("quantity", true) })
+        assertTrue(CatalogValidator.validateProduct(base.copy(weight = "0", unit = "ml")).any { it.contains("quantity", true) })
+        assertTrue(CatalogValidator.validateProduct(base.copy(weight = "500", unit = "ml")).isEmpty())
+        assertEquals("L", CatalogValidator.normalizeUnit("Litre"))
+        assertEquals("g", CatalogValidator.normalizeUnit("gms"))
+        assertEquals("pcs", CatalogValidator.normalizeUnit("Pieces"))
+        assertEquals("", CatalogValidator.normalizeUnit("cups"))
+    }
+
+    @Test
+    fun `sign-in errors are plain language`() {
+        val wrong = `in`.biocart.vendor.ui.friendlyAuthErrorForCode("ERROR_INVALID_CREDENTIAL")!!
+        assertTrue(wrong.contains("Continue with Google"))
+        assertTrue(`in`.biocart.vendor.ui.friendlyAuthErrorForCode("ERROR_USER_DISABLED")!!.contains("disabled"))
+        assertEquals(null, `in`.biocart.vendor.ui.friendlyAuthErrorForCode("SOMETHING_ELSE"))
     }
 
     @Test
@@ -50,7 +76,9 @@ class CatalogValidationTest {
             mrp = "299",
             price = "249",
             imagePath = "vendor_catalog_submissions/v1/b1/sub_123456789012/img.jpg",
-            stockQuantity = "25"
+            stockQuantity = "25",
+            weight = "5",
+            unit = "kg"
         )
         val errs = CatalogValidator.validateProduct(item)
         assertTrue(errs.isEmpty())

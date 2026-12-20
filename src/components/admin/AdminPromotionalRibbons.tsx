@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../../config/firebase';
-import { collection, getDocs, doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { Plus, X, Edit2, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -17,24 +17,26 @@ export const AdminPromotionalRibbons: React.FC = () => {
   const [displayOrder, setDisplayOrder] = useState(0);
   const [isActive, setIsActive] = useState(true);
 
+  // Live list: changes here (and from other admins) show at once; the home page reads the same collection live.
   useEffect(() => {
-    loadRibbons();
+    const unsub = onSnapshot(
+      collection(db, 'promotion_ribbons'),
+      (snap) => {
+        const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        fetched.sort((a: any, b: any) => (a.displayOrder || 0) - (b.displayOrder || 0));
+        setRibbons(fetched);
+        setLoading(false);
+      },
+      (e) => {
+        console.error(e);
+        addToast('Error loading ribbons', 'warning');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
   }, []);
 
-  const loadRibbons = async () => {
-    try {
-      setLoading(true);
-      const snap = await getDocs(collection(db, 'promotion_ribbons'));
-      const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      fetched.sort((a: any, b: any) => (a.displayOrder || 0) - (b.displayOrder || 0));
-      setRibbons(fetched);
-    } catch (e) {
-      console.error(e);
-      addToast('Error loading ribbons', 'warning');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadRibbons = () => { /* list is live (onSnapshot) */ };
 
   const resetForm = () => {
     setEditingId(null);

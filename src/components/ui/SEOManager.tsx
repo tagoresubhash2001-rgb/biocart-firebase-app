@@ -4,6 +4,7 @@ import { INITIAL_CMS_PAGES } from '../../data/initialCMSPages';
 import { INITIAL_BLOG_POSTS } from '../../data/initialBlogs';
 import { AdminService } from '../../services/AdminService';
 import { BlogPost } from '../../types/blog';
+import { buildSeoTitle, buildSeoDescription, productQuantityLabel } from '../../utils/productText';
 
 const CANONICAL_DOMAIN = 'https://biocart.in';
 
@@ -45,8 +46,9 @@ export const SEOManager: React.FC = () => {
 
     if (activeProductDetails) {
       // 1. Product Detail Page SEO
-      title = activeProductDetails.seoTitle || `${activeProductDetails.name} | BioCart India`;
-      description = activeProductDetails.seoDescription || activeProductDetails.shortDescription || activeProductDetails.description || `Buy ${activeProductDetails.name} at BioCart. Premium, certified organic ${activeProductDetails.category.toLowerCase()} delivered across India.`;
+      const seoInput = { name: activeProductDetails.name, category: activeProductDetails.category, quantityLabel: productQuantityLabel(activeProductDetails), description: activeProductDetails.shortDescription || activeProductDetails.description };
+      title = activeProductDetails.seoTitle || buildSeoTitle(seoInput);
+      description = activeProductDetails.seoDescription || buildSeoDescription(seoInput);
       ogImage = activeProductDetails.image.startsWith('http') ? activeProductDetails.image : `${CANONICAL_DOMAIN}${activeProductDetails.image}`;
       cleanPath = `/product-details?product=${activeProductDetails.id}`;
       ogType = 'product';
