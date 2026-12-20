@@ -10,6 +10,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -20,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -188,6 +193,20 @@ fun BioCartVendorAppRoot(
         return
     }
 
+    if (!state.isAuthenticated && state.needsOnboarding) {
+        Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+            Box(modifier = Modifier.padding(padding)) {
+                OnboardingScreen(
+                    state = state,
+                    email = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email.orEmpty(),
+                    onSubmit = viewModel::registerStore,
+                    onSignOut = viewModel::signOut
+                )
+            }
+        }
+        return
+    }
+
     if (!state.isAuthenticated) {
         Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
             Box(modifier = Modifier.padding(padding)) {
@@ -199,7 +218,8 @@ fun BioCartVendorAppRoot(
                     onRefreshSession = viewModel::restoreSession,
                     onGoogleSignIn = viewModel::signInWithGoogle,
                     onGoogleError = viewModel::showAuthError,
-                    onClearMessages = viewModel::clearMessages
+                    onClearMessages = viewModel::clearMessages,
+                    onCreateAccount = viewModel::createAccount
                 )
             }
         }
@@ -209,6 +229,16 @@ fun BioCartVendorAppRoot(
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route.orEmpty()
+    // Main screens: always go back to Home underneath, never restore an old stack. (Saving/restoring
+    // state here made Home reopen Notifications after Home → Notifications → Home.)
+    val goTo: (String) -> Unit = { route ->
+        if (route != currentRoute) {
+            navController.navigate(route) {
+                popUpTo("dashboard") { inclusive = route == "dashboard" }
+                launchSingleTop = true
+            }
+        }
+    }
 
     LaunchedEffect(pendingRoute) {
         if (!pendingRoute.isNullOrBlank()) {
@@ -220,6 +250,7 @@ fun BioCartVendorAppRoot(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+          Column {
             TopAppBar(
                 title = {
                     Column {
@@ -231,11 +262,11 @@ fun BioCartVendorAppRoot(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = BioCartForest,
-                    titleContentColor = androidx.compose.ui.graphics.Color.White,
-                    actionIconContentColor = androidx.compose.ui.graphics.Color.White
+                    titleContentColor = `in`.biocart.vendor.ui.theme.Milk,
+                    actionIconContentColor = `in`.biocart.vendor.ui.theme.Milk
                 ),
                 actions = {
-                    IconButton(onClick = { navController.navigate("notifications") { launchSingleTop = true } }) {
+                    IconButton(onClick = { goTo("notifications") }) {
                         BadgedBox(
                             badge = {
                                 if (state.unreadNotificationsCount > 0) {
@@ -246,14 +277,25 @@ fun BioCartVendorAppRoot(
                             Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
                         }
                     }
-                    IconButton(onClick = { navController.navigate("profile") { launchSingleTop = true } }) {
+                    IconButton(onClick = { goTo("profile") }) {
                         Icon(Icons.Outlined.Person, contentDescription = "Profile & Settings")
                     }
                 }
             )
+            if (state.vendor?.status == "pending") {
+                Surface(color = `in`.biocart.vendor.ui.theme.SaffronSoft) {
+                    Text(
+                        "Your store is waiting for BioCart approval. You can set up products and stock now; customers see them after approval.",
+                        fontSize = 12.sp,
+                        color = `in`.biocart.vendor.ui.theme.Plum,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+          }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = androidx.compose.ui.graphics.Color.White, tonalElevation = 0.dp) {
                 val items = listOf(
                     Triple("dashboard", "Home", Icons.Outlined.Dashboard),
                     Triple("orders", "Orders", Icons.Outlined.ShoppingBag),
@@ -264,15 +306,14 @@ fun BioCartVendorAppRoot(
                 items.forEach { (route, label, icon) ->
                     NavigationBarItem(
                         selected = currentRoute == route || (route == "upload_catalog" && currentRoute == "catalog_history") || (route == "orders" && currentRoute.startsWith("order_details")),
-                        onClick = {
-                            navController.navigate(route) {
-                                popUpTo("dashboard") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { goTo(route) },
                         icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) }
+                        label = { Text(label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = `in`.biocart.vendor.ui.theme.Plum,
+                            selectedTextColor = `in`.biocart.vendor.ui.theme.Plum,
+                            indicatorColor = `in`.biocart.vendor.ui.theme.SaffronSoft
+                        )
                     )
                 }
             }
@@ -281,12 +322,16 @@ fun BioCartVendorAppRoot(
         NavHost(
             navController = navController,
             startDestination = "dashboard",
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.padding(padding),
+            enterTransition = { fadeIn(tween(180, delayMillis = 60)) + slideInVertically(tween(220)) { it / 24 } },
+            exitTransition = { fadeOut(tween(60)) },
+            popEnterTransition = { fadeIn(tween(180, delayMillis = 60)) },
+            popExitTransition = { fadeOut(tween(60)) }
         ) {
             composable("dashboard") {
                 DashboardScreen(
                     state = state,
-                    onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+                    onNavigate = goTo,
                     onOpenOrder = { orderId -> navController.navigate("order_details/$orderId") },
                     onTriggerUpdate = { viewModel.startAppUpdateDownload(context) }
                 )
@@ -351,6 +396,8 @@ fun BioCartVendorAppRoot(
                 InventoryScreen(
                     state = state,
                     onUpdateStock = viewModel::updateProductStock,
+                    onSetSoldOut = viewModel::setSoldOut,
+                    onAddProduct = { goTo("upload_catalog") },
                     onLoadPrivateImage = viewModel::loadPrivateImageBytes
                 )
             }
@@ -366,7 +413,10 @@ fun BioCartVendorAppRoot(
                 NotificationsScreen(
                     state = state,
                     onMarkRead = viewModel::markNotificationRead,
-                    onOpenRoute = { route -> navController.navigate(route) { launchSingleTop = true } }
+                    onMarkAllRead = viewModel::markAllNotificationsRead,
+                    onOpenRoute = { route ->
+                        if (route.startsWith("order_details/")) navController.navigate(route) { launchSingleTop = true } else goTo(route)
+                    }
                 )
             }
             composable("wallet") {
@@ -376,6 +426,9 @@ fun BioCartVendorAppRoot(
                 ProfileSettingsScreen(
                     state = state,
                     onSavePreferences = viewModel::updateVendorSettings,
+                    onSaveBank = viewModel::saveBankDetails,
+                    onSaveBusiness = viewModel::saveBusinessDetails,
+                    onChangePassword = viewModel::changePassword,
                     onSyncToken = viewModel::syncFcmToken,
                     onCheckUpdates = { viewModel.checkForAppUpdates(userInitiated = true) },
                     onDownloadUpdate = { viewModel.startAppUpdateDownload(context) },

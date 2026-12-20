@@ -74,24 +74,24 @@ fun UploadCatalogScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     SectionHeader(
-                        title = "Upload Product Catalog",
-                        subtitle = "Batch ${state.batchId.take(8)} · ${state.catalogDrafts.size} / 200 products"
+                        title = "Add products",
+                        subtitle = "${state.catalogDrafts.size} product(s) in this list"
                     )
                 }
-                TextButton(onClick = onOpenHistory) { Text("History") }
+                TextButton(onClick = onOpenHistory) { Text("My products") }
             }
         }
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
-                border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                colors = CardDefaults.cardColors(containerColor = `in`.biocart.vendor.ui.theme.SaffronSoft),
+                border = BorderStroke(1.dp, `in`.biocart.vendor.ui.theme.Saffron.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
-                    "Submitted products enter PENDING REVIEW and never go live publicly until an authorized BioCart Administrator approves and publishes them.",
+                    "New products go to BioCart for review and appear for customers after approval. Later price, stock and weight changes go live straight away.",
                     fontSize = 12.sp,
-                    color = Color(0xFF065F46),
+                    color = `in`.biocart.vendor.ui.theme.Plum,
                     modifier = Modifier.padding(12.dp)
                 )
             }
@@ -128,7 +128,7 @@ fun UploadCatalogScreen(
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("Add Product (${state.catalogDrafts.size}/200)")
+                Text("Add another product to this list")
             }
         }
 
@@ -151,7 +151,7 @@ fun UploadCatalogScreen(
                     if (state.catalogBusy) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                     } else {
-                        Text("Submit Catalog")
+                        Text("Send for review")
                     }
                 }
             }

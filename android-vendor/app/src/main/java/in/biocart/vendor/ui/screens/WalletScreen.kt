@@ -29,27 +29,47 @@ fun WalletScreen(state: VendorUiState) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionHeader(
-                title = "Earnings & Wallet",
-                subtitle = "Tuesday settlement cycles & real-time ledger"
+            `in`.biocart.vendor.ui.components.HeroBanner(
+                title = "Earnings",
+                subtitle = "Ready for payout: ${formatPaise(w.availablePaise)} · paid every Tuesday"
             )
+        }
+
+        if (w.pendingPaise < 0 || w.adjustmentDuePaise > 0) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = `in`.biocart.vendor.ui.theme.SaffronSoft),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Why is a number below zero?", fontWeight = FontWeight.Bold, color = `in`.biocart.vendor.ui.theme.Plum)
+                        Text(
+                            "Each order adds your share to Pending, and its EKART courier charge is taken from Pending. " +
+                                "When a courier charge (for example for a cancelled, returned or test order) is bigger than the order money still pending, " +
+                                "Pending shows a minus amount. It evens out as your next orders are delivered. " +
+                                "Anything still owed (Adjustment due: ${formatPaise(w.adjustmentDuePaise)}) is taken from a later Tuesday payout — you never pay BioCart separately.",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
         }
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("Available", formatPaise(w.availablePaise), modifier = Modifier.weight(1f))
-                KpiCard("Pending", formatPaise(w.pendingPaise), modifier = Modifier.weight(1f))
+                KpiCard("Available", formatPaise(w.availablePaise), "Delivered, paid next Tuesday", modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Leaf, tint = `in`.biocart.vendor.ui.theme.LeafSoft)
+                KpiCard("Pending", formatPaise(w.pendingPaise), "Orders not delivered yet", modifier = Modifier.weight(1f), accent = Color(0xFFB45309), tint = `in`.biocart.vendor.ui.theme.SaffronSoft)
             }
         }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("Settling", formatPaise(w.settlingPaise), modifier = Modifier.weight(1f))
+                KpiCard("Settling", formatPaise(w.settlingPaise), "In this week's payout", modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Sky, tint = `in`.biocart.vendor.ui.theme.SkySoft)
                 KpiCard("Total Paid Out", formatPaise(w.paidOutPaise), modifier = Modifier.weight(1f))
             }
         }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("On Hold", formatPaise(w.onHoldPaise), modifier = Modifier.weight(1f))
+                KpiCard("Adjustment due", formatPaise(w.adjustmentDuePaise), "Taken from a later payout", modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Berry, tint = `in`.biocart.vendor.ui.theme.BerrySoft)
                 KpiCard("Lifetime Gross", formatPaise(w.lifetimeGrossPaise), modifier = Modifier.weight(1f))
             }
         }
@@ -133,18 +153,29 @@ fun WalletScreen(state: VendorUiState) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(entry.entryType.replace("_", " ").uppercase(), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(ledgerLabel(entry.entryType), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Text(entry.description.ifBlank { entry.orderNumber.orEmpty() }, fontSize = 12.sp, color = BioCartMuted, maxLines = 2)
                         }
                         val sign = if (entry.direction == "credit") "+" else "-"
                         Text(
                             "$sign${formatPaise(entry.amountPaise)}",
                             fontWeight = FontWeight.Bold,
-                            color = if (entry.direction == "credit") Color(0xFF065F46) else Color(0xFF0F172A)
+                            color = if (entry.direction == "credit") `in`.biocart.vendor.ui.theme.Leaf else `in`.biocart.vendor.ui.theme.Berry
                         )
                     }
                 }
             }
         }
     }
+}
+
+/** Plain names for ledger lines. */
+fun ledgerLabel(type: String): String = when (type) {
+    "vendor_sale_credit" -> "Order money (your share)"
+    "pending_earnings_cleared" -> "Delivered → ready for payout"
+    "courier_charge", "courier_charge_held", "courier_charge_adjusted" -> "EKART courier charge"
+    "courier_charge_released" -> "Courier charge returned"
+    "courier_rto_charge" -> "EKART return (RTO) charge"
+    "vendor_payout", "settlement_payout" -> "Tuesday payout"
+    else -> type.replace("_", " ").replaceFirstChar { it.uppercase() }
 }

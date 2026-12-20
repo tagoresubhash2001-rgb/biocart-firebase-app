@@ -37,16 +37,17 @@ fun DashboardScreen(
     val vendor = state.vendor
     val pendingOrders = state.orders.count { it.status in listOf("new", "accepted", "processing", "packed") }
     val pendingCatalog = state.submissions.count { it.status in listOf("PENDING_REVIEW", "UNDER_REVIEW", "REVISION_REQUIRED") }
-    val lowStock = state.mergedProducts.count { it.availableQuantity <= 10 }
+    val lowStock = state.mergedProducts.count { it.isLowStock }
+    val outStock = state.mergedProducts.count { it.soldOut || it.availableQuantity <= 0 }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            SectionHeader(
-                title = vendor?.storeName?.ifBlank { "BioCart Vendor" } ?: "BioCart Vendor",
-                subtitle = "Real-time store operations · ${vendor?.ownerName.orEmpty()}"
+            `in`.biocart.vendor.ui.components.HeroBanner(
+                title = "Namaste${vendor?.ownerName?.substringBefore(" ")?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()} 👋",
+                subtitle = vendor?.storeName?.ifBlank { null } ?: "Your BioCart store"
             )
         }
 
@@ -54,8 +55,8 @@ fun DashboardScreen(
             val rel = state.appUpdate.latestRelease!!
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
-                    border = BorderStroke(1.dp, BioCartEmerald),
+                    colors = CardDefaults.cardColors(containerColor = `in`.biocart.vendor.ui.theme.SaffronSoft),
+                    border = BorderStroke(1.dp, `in`.biocart.vendor.ui.theme.Saffron),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Row(
@@ -67,7 +68,7 @@ fun DashboardScreen(
                             Text(
                                 "Update Available · v${rel.versionName}",
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF065F46),
+                                color = `in`.biocart.vendor.ui.theme.Plum,
                                 fontSize = 13.sp
                             )
                             Text(
@@ -92,13 +93,19 @@ fun DashboardScreen(
                     label = "Available Wallet",
                     value = formatPaise(state.wallet.availablePaise),
                     subtitle = "Pending ${formatPaise(state.wallet.pendingPaise)}",
-                    modifier = Modifier.weight(1f).clickable { onNavigate("wallet") }
+                    modifier = Modifier.weight(1f),
+                    accent = `in`.biocart.vendor.ui.theme.Leaf,
+                    tint = `in`.biocart.vendor.ui.theme.LeafSoft,
+                    onClick = { onNavigate("wallet") }
                 )
                 KpiCard(
                     label = "Active Orders",
                     value = pendingOrders.toString(),
                     subtitle = "${state.orders.size} total orders",
-                    modifier = Modifier.weight(1f).clickable { onNavigate("orders") }
+                    modifier = Modifier.weight(1f),
+                    accent = `in`.biocart.vendor.ui.theme.Plum,
+                    tint = `in`.biocart.vendor.ui.theme.PlumSoft,
+                    onClick = { onNavigate("orders") }
                 )
             }
         }
@@ -106,26 +113,32 @@ fun DashboardScreen(
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 KpiCard(
-                    label = "Catalog Reviews",
+                    label = "Products in review",
                     value = pendingCatalog.toString(),
-                    subtitle = "${state.submissions.count { it.status == "PUBLISHED" }} published",
-                    modifier = Modifier.weight(1f).clickable { onNavigate("catalog_history") }
+                    subtitle = "${state.submissions.count { it.status == "PUBLISHED" }} live",
+                    modifier = Modifier.weight(1f),
+                    accent = `in`.biocart.vendor.ui.theme.Sky,
+                    tint = `in`.biocart.vendor.ui.theme.SkySoft,
+                    onClick = { onNavigate("catalog_history") }
                 )
                 KpiCard(
-                    label = "Low / Out Stock",
+                    label = "Low stock (≤10)",
                     value = lowStock.toString(),
-                    subtitle = "${state.mergedProducts.size} live products",
-                    modifier = Modifier.weight(1f).clickable { onNavigate("inventory") }
+                    subtitle = "$outStock out of stock",
+                    modifier = Modifier.weight(1f),
+                    accent = Color(0xFFB45309),
+                    tint = `in`.biocart.vendor.ui.theme.SaffronSoft,
+                    onClick = { onNavigate("inventory") }
                 )
             }
         }
 
         item {
-            Text("Quick Modules", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("Quick actions", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickChip("Upload Catalog", Icons.Outlined.CloudUpload, Modifier.weight(1f)) { onNavigate("upload_catalog") }
-                QuickChip("Catalog History", Icons.Outlined.History, Modifier.weight(1f)) { onNavigate("catalog_history") }
+                QuickChip("Add product", Icons.Outlined.AddCircleOutline, Modifier.weight(1f)) { onNavigate("upload_catalog") }
+                QuickChip("My products", Icons.Outlined.History, Modifier.weight(1f)) { onNavigate("catalog_history") }
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,6 +180,7 @@ fun DashboardScreen(
             }
         } else {
             items(state.orders.take(5), key = { it.orderNumber }) { order ->
+              `in`.biocart.vendor.ui.components.AppearIn {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -191,6 +205,7 @@ fun DashboardScreen(
                         StatusPill(order.status)
                     }
                 }
+              }
             }
         }
     }

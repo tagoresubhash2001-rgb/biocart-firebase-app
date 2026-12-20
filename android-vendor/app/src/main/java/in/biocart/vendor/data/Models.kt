@@ -16,11 +16,55 @@ data class VendorProfile(
     val pickupCity: String = "",
     val pickupState: String = "",
     val pickupPincode: String = "",
+    val gstin: String = "",
+    val udyam: String = "",
+    val bankMasked: String = "",
+    val bankStatus: String = "",
+    val rejectionReason: String = "",
     val ekartPickupAlias: String = "",
     val notifyOrders: Boolean = true,
     val notifyLowStock: Boolean = true,
     val notifySettlements: Boolean = true
 )
+
+/** Signed in, but no seller store yet (or it was not approved): show the "Register your store" form. */
+class NeedsOnboardingException(val rejectionReason: String = "") :
+    Exception("Register your seller store to continue.")
+
+data class OnboardingForm(
+    val firmName: String = "",
+    val ownerName: String = "",
+    val phone: String = "",
+    val addressLine1: String = "",
+    val city: String = "",
+    val state: String = "",
+    val pinCode: String = "",
+    val gstin: String = "",
+    val udyam: String = "",
+    val beneficiaryName: String = "",
+    val bankName: String = "",
+    val accountNumber: String = "",
+    val confirmAccountNumber: String = "",
+    val ifscCode: String = "",
+    val accountType: String = "current"
+) {
+    /** Same checks as the server (functions/src/vendorOnboarding.ts), so mistakes show before sending. */
+    fun problems(): List<String> = buildList {
+        if (firmName.trim().length < 2) add("Enter your firm / business name.")
+        if (ownerName.trim().length < 2) add("Enter the owner's name.")
+        val digits = phone.filter(Char::isDigit).let { if (it.length == 12 && it.startsWith("91")) it.drop(2) else it }
+        if (!Regex("^[6-9]\\d{9}$").matches(digits)) add("Enter a 10-digit Indian mobile number.")
+        if (addressLine1.trim().length < 5 || city.isBlank() || state.isBlank()) add("Enter the full pickup address: address line, city and state.")
+        if (!Regex("^[1-9]\\d{5}$").matches(pinCode.trim())) add("Enter a valid 6-digit pickup PIN code.")
+        val g = gstin.trim().uppercase()
+        if (g.isNotEmpty() && !Regex("^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$").matches(g)) add("GSTIN looks wrong (15 characters, like 36ABCDE1234F1Z5). Leave it empty if you have no GST.")
+        if (g.isEmpty() && !Regex("^UDYAM-[A-Z]{2}-\\d{2}-\\d{7}$").matches(udyam.trim().uppercase())) add("Without a GSTIN, enter your Udyam number, like UDYAM-TS-02-0012345.")
+        if (beneficiaryName.isBlank() || bankName.isBlank()) add("Enter the account holder name and bank name.")
+        if (!Regex("^\\d{9,18}$").matches(accountNumber.trim())) add("Account number must be 9 to 18 digits.")
+        else if (accountNumber.trim() != confirmAccountNumber.trim()) add("The two account numbers do not match.")
+        if (!Regex("^[A-Z]{4}0[A-Z0-9]{6}$").matches(ifscCode.trim().uppercase())) add("IFSC must be 11 characters, like SBIN0001234.")
+    }
+}
 
 data class VendorOrderItem(
     val productId: String = "",
@@ -44,6 +88,9 @@ data class FulfilmentInfo(
 
 data class VendorOrder(
     val orderNumber: String = "",
+    val commissionPercent: Double = 0.0,
+    val courierPaise: Long = 0L,
+    val courierBillableGrams: Long = 0L,
     val vendorId: String = "",
     val status: String = "new",
     val shipmentStatus: String = "pending",
@@ -105,8 +152,24 @@ data class ProductRecord(
     val stockStatus: String = "In Stock",
     val image: String = "",
     val active: Boolean = true,
-    val approvalStatus: String = "approved"
-)
+    val approvalStatus: String = "approved",
+    val soldOut: Boolean = false,
+    val hasInventoryRecord: Boolean = false
+) {
+    /** One rule everywhere (same as the server): sold out switch → out of stock → low at 10 or fewer → in stock. */
+    val liveStatus: String
+        get() = when {
+            soldOut -> "Sold out"
+            availableQuantity <= 0 -> "Out of Stock"
+            availableQuantity <= LOW_STOCK_AT -> "Low Stock"
+            else -> "In Stock"
+        }
+    val isLowStock: Boolean get() = !soldOut && availableQuantity in 1..LOW_STOCK_AT
+
+    companion object {
+        const val LOW_STOCK_AT = 10
+    }
+}
 
 data class CatalogDraftItem(
     val id: String,

@@ -21,5 +21,8 @@ fun friendlyAuthErrorForCode(code: String): String? = when (code) {
     "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a few minutes, then try again."
     "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" -> "This email already signs in another way. Try email + password, or contact BioCart support."
     "ERROR_NETWORK_REQUEST_FAILED" -> "No internet connection. Check your mobile data or Wi-Fi and try again."
+    "ERROR_EMAIL_ALREADY_IN_USE" -> "An account with this email already exists. Tap Sign in instead (or Forgot password)."
+    "ERROR_WEAK_PASSWORD" -> "Choose a stronger password: at least 8 characters."
+    "ERROR_REQUIRES_RECENT_LOGIN" -> "For safety, sign out and sign in again, then change your password."
     else -> null
 }

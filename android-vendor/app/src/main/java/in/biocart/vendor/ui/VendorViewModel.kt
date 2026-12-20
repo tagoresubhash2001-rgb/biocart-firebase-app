@@ -24,6 +24,10 @@ data class VendorUiState(
     val isCheckingSession: Boolean = true,
     val isAuthenticated: Boolean = false,
     val needsEmailVerification: Boolean = false,
+    val needsOnboarding: Boolean = false,
+    val onboardingRejection: String = "",
+    val onboardingBusy: Boolean = false,
+    val signsInWithPassword: Boolean = false,
     val authBusy: Boolean = false,
     val authError: String? = null,
     val statusMessage: String? = null,
@@ -107,10 +111,24 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                         isCheckingSession = false,
                         isAuthenticated = true,
                         needsEmailVerification = false,
+                        needsOnboarding = false,
+                        signsInWithPassword = repo.signsInWithPassword(),
                         vendor = profile
                     )
                 }
             }.onFailure { err ->
+                if (err is NeedsOnboardingException) {
+                    _state.update {
+                        it.copy(
+                            isCheckingSession = false,
+                            isAuthenticated = false,
+                            needsEmailVerification = false,
+                            needsOnboarding = true,
+                            onboardingRejection = err.rejectionReason
+                        )
+                    }
+                    return@onFailure
+                }
                 val current = repo.currentUser()
                 val needsVerify = current != null && !current.isEmailVerified
                 if (current != null && !needsVerify) {
@@ -153,6 +171,40 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                 .onFailure { err ->
                     _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) }
                 }
+        }
+    }
+
+    fun createAccount(email: String, password: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
+            runCatching { repo.createAccount(email, password) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            authBusy = false,
+                            needsEmailVerification = true,
+                            statusMessage = "Account created. We sent a verification link to ${email.trim()} — tap it, then tap I have verified."
+                        )
+                    }
+                }
+                .onFailure { err -> _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) } }
+        }
+    }
+
+    fun registerStore(form: OnboardingForm) {
+        val problems = form.problems()
+        if (problems.isNotEmpty()) {
+            _state.update { it.copy(authError = problems.first()) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(onboardingBusy = true, authError = null) }
+            runCatching { repo.registerVendorStore(form) }
+                .onSuccess {
+                    _state.update { it.copy(onboardingBusy = false, needsOnboarding = false, statusMessage = "Store registered. You can add products now — BioCart will approve your store soon.") }
+                    restoreSession()
+                }
+                .onFailure { err -> _state.update { it.copy(onboardingBusy = false, authError = friendlyAuthError(err)) } }
         }
     }
 
@@ -297,10 +349,109 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setSoldOut(productId: String, soldOut: Boolean) {
+        viewModelScope.launch {
+            _state.update { it.copy(actionBusy = true) }
+            runCatching { repo.setProductSoldOut(productId, soldOut) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            actionBusy = false,
+                            statusMessage = if (soldOut) "Marked Sold out. Customers see Sold out; your stock count is kept." else "Back on sale."
+                        )
+                    }
+                }
+                .onFailure { err -> _state.update { it.copy(actionBusy = false, statusMessage = err.message ?: "Could not change Sold out") } }
+        }
+    }
+
     // ---------------- Notifications ----------------
     fun markNotificationRead(id: String) {
         viewModelScope.launch {
             runCatching { repo.markNotificationRead(id) }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val ids = _state.value.notifications.filter { !it.read }.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { repo.markAllNotificationsRead(ids) }
+                .onSuccess { _state.update { it.copy(statusMessage = "All notifications marked as read.") } }
+                .onFailure { err -> _state.update { it.copy(statusMessage = err.message ?: "Could not mark all as read") } }
+        }
+    }
+
+    // ---------------- Bank, business details, password ----------------
+    fun saveBankDetails(holder: String, bank: String, account: String, confirm: String, ifsc: String, type: String) {
+        val vendor = _state.value.vendor ?: return
+        val err = when {
+            holder.isBlank() || bank.isBlank() -> "Enter the account holder name and bank name."
+            !Regex("^\\d{9,18}$").matches(account.trim()) -> "Account number must be 9 to 18 digits."
+            account.trim() != confirm.trim() -> "The two account numbers do not match."
+            !Regex("^[A-Z]{4}0[A-Z0-9]{6}$").matches(ifsc.trim().uppercase()) -> "IFSC must be 11 characters, like SBIN0001234."
+            else -> null
+        }
+        if (err != null) { _state.update { it.copy(statusMessage = err) }; return }
+        viewModelScope.launch {
+            _state.update { it.copy(actionBusy = true) }
+            runCatching { repo.submitBankDetails(vendor.id, holder, bank, account, ifsc, type) }
+                .onSuccess { masked ->
+                    _state.update {
+                        it.copy(
+                            actionBusy = false,
+                            vendor = it.vendor?.copy(bankMasked = masked, bankStatus = "pending"),
+                            statusMessage = "Bank details saved. BioCart checks them before the next payout."
+                        )
+                    }
+                }
+                .onFailure { e -> _state.update { it.copy(actionBusy = false, statusMessage = e.message ?: "Could not save bank details") } }
+        }
+    }
+
+    fun saveBusinessDetails(line1: String, city: String, state: String, pin: String, gstin: String, udyam: String) {
+        val vendor = _state.value.vendor ?: return
+        val g = gstin.trim().uppercase()
+        val err = when {
+            line1.trim().length < 5 || city.isBlank() || state.isBlank() -> "Enter the full pickup address: address line, city and state."
+            !Regex("^[1-9]\\d{5}$").matches(pin.trim()) -> "Enter a valid 6-digit PIN code."
+            g.isNotEmpty() && !Regex("^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$").matches(g) -> "GSTIN looks wrong (15 characters, like 36ABCDE1234F1Z5)."
+            g.isEmpty() && !Regex("^UDYAM-[A-Z]{2}-\\d{2}-\\d{7}$").matches(udyam.trim().uppercase()) -> "Without a GSTIN, enter your Udyam number, like UDYAM-TS-02-0012345."
+            else -> null
+        }
+        if (err != null) { _state.update { it.copy(statusMessage = err) }; return }
+        viewModelScope.launch {
+            _state.update { it.copy(actionBusy = true) }
+            runCatching { repo.updateBusinessDetails(vendor.id, line1, city, state, pin, g, udyam) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            actionBusy = false,
+                            vendor = it.vendor?.copy(
+                                pickupAddressLine1 = line1.trim(), pickupCity = city.trim(), pickupState = state.trim(),
+                                pickupPincode = pin.trim(), gstin = g, udyam = udyam.trim().uppercase()
+                            ),
+                            statusMessage = "Pickup address and GST details saved."
+                        )
+                    }
+                }
+                .onFailure { e -> _state.update { it.copy(actionBusy = false, statusMessage = e.message ?: "Could not save details") } }
+        }
+    }
+
+    fun changePassword(current: String, newPassword: String, confirm: String) {
+        val err = when {
+            current.isBlank() -> "Enter your current password."
+            newPassword.length < 8 -> "The new password needs at least 8 characters."
+            newPassword != confirm -> "The two new passwords do not match."
+            else -> null
+        }
+        if (err != null) { _state.update { it.copy(statusMessage = err) }; return }
+        viewModelScope.launch {
+            _state.update { it.copy(actionBusy = true) }
+            runCatching { repo.changePassword(current, newPassword) }
+                .onSuccess { _state.update { it.copy(actionBusy = false, statusMessage = "Password changed.") } }
+                .onFailure { e -> _state.update { it.copy(actionBusy = false, statusMessage = friendlyAuthError(e)) } }
         }
     }
 

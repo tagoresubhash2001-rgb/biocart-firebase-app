@@ -105,22 +105,23 @@ fun OrderDetailScreen(
                         }
                     }
                     HorizontalDivider()
+                    // Same breakdown as the website (Orders → Payout): Order → Commission → Courier (EKART) → Payout.
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Order Subtotal", color = BioCartMuted, fontSize = 13.sp)
+                        Text("Order", color = BioCartMuted, fontSize = 13.sp)
                         Text(formatRupees(order.subtotal), fontSize = 13.sp)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Commission", color = BioCartMuted, fontSize = 13.sp)
+                        val pct = if (order.commissionPercent > 0) " (${"%.1f".format(order.commissionPercent).removeSuffix(".0")}%)" else ""
+                        Text("Commission$pct", color = BioCartMuted, fontSize = 13.sp)
                         Text("-${formatRupees(order.commissionAmount)}", color = Color(0xFFDC2626), fontSize = 13.sp)
                     }
-                    if (order.courierChargePaise > 0) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("EKART Courier Hold", color = BioCartMuted, fontSize = 13.sp)
-                            Text("-${formatPaise(order.courierChargePaise)}", color = Color(0xFFB45309), fontSize = 13.sp)
-                        }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val kg = if (order.courierBillableGrams > 0) " (${"%.1f".format(order.courierBillableGrams / 1000.0)} kg)" else ""
+                        Text("Courier (EKART)$kg", color = BioCartMuted, fontSize = 13.sp)
+                        Text("-${formatPaise(order.courierPaise)}", color = Color(0xFFB45309), fontSize = 13.sp)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Net Payout", fontWeight = FontWeight.Bold)
+                        Text("Payout", fontWeight = FontWeight.Bold)
                         Text(formatRupees(order.netPayout), fontWeight = FontWeight.Bold, color = Color(0xFF065F46))
                     }
                 }

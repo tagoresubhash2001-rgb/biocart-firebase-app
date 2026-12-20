@@ -39,13 +39,16 @@ fun LoginScreen(
     onRefreshSession: () -> Unit,
     onGoogleSignIn: (String) -> Unit = {},
     onGoogleError: (String) -> Unit = {},
-    onClearMessages: () -> Unit = {}
+    onClearMessages: () -> Unit = {},
+    onCreateAccount: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -55,7 +58,7 @@ fun LoginScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(BioCartForest, BioCartEmerald, BioCartLeaf)))
+                .background(`in`.biocart.vendor.ui.theme.SunriseGradient)
                 .padding(horizontal = 24.dp, vertical = 40.dp)
         ) {
             Column {
@@ -76,8 +79,8 @@ fun LoginScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Sign in with your verified BioCart Vendor account to manage orders, catalog uploads, inventory, and settlements.",
-                    color = Color(0xFFD1FAE5),
+                    text = "Sell your organic products on BioCart. Sign in, or create a seller account in a minute — no documents needed.",
+                    color = `in`.biocart.vendor.ui.theme.Milk,
                     fontSize = 14.sp
                 )
             }
@@ -150,14 +153,14 @@ fun LoginScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HorizontalDivider(modifier = Modifier.weight(1f))
-                Text("  or sign in with email  ", fontSize = 12.sp, color = Color(0xFF64748B))
+                Text(if (creating) "  or create an account with email  " else "  or sign in with email  ", fontSize = 12.sp, color = Color(0xFF64748B))
                 HorizontalDivider(modifier = Modifier.weight(1f))
             }
 
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it; if (state.authError != null) onClearMessages() },
-                label = { Text("Vendor Email") },
+                label = { Text("Email") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
@@ -180,8 +183,26 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (creating) {
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = { Text("Confirm password") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    isError = confirm.isNotEmpty() && confirm != password,
+                    supportingText = { Text("At least 8 characters.") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             Button(
-                onClick = { onSignIn(email, password) },
+                onClick = {
+                    if (!creating) onSignIn(email, password)
+                    else if (password.length < 8) onGoogleError("Choose a password with at least 8 characters.")
+                    else if (password != confirm) onGoogleError("The two passwords do not match.")
+                    else onCreateAccount(email, password)
+                },
                 enabled = !state.authBusy && email.isNotBlank() && password.isNotBlank(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,7 +212,7 @@ fun LoginScreen(
                 if (state.authBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                 } else {
-                    Text("Sign In to BioCart Vendor", fontWeight = FontWeight.Bold)
+                    Text(if (creating) "Create seller account" else "Sign in", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -206,8 +227,18 @@ fun LoginScreen(
                 Text("Forgot Password?")
             }
 
+            TextButton(
+                onClick = { creating = !creating; onClearMessages() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (creating) "Already a seller? Sign in" else "New seller? Create an account",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             Text(
-                text = "Use the same Google account or email + password you use on the BioCart vendor dashboard (biocart.in). New partners can apply via Vendor Onboarding on biocart.in.",
+                text = "Use the same Google account or email + password as on biocart.in. After signing up you fill in your store details once; you can add products straight away, and customers see them after BioCart approves your store.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF64748B)
             )

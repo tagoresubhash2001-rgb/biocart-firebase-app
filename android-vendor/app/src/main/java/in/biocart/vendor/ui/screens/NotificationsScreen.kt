@@ -28,17 +28,25 @@ import `in`.biocart.vendor.ui.theme.BioCartMuted
 fun NotificationsScreen(
     state: VendorUiState,
     onMarkRead: (String) -> Unit,
-    onOpenRoute: (String) -> Unit
+    onOpenRoute: (String) -> Unit,
+    onMarkAllRead: () -> Unit = {}
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            SectionHeader(
-                title = "Notifications",
-                subtitle = "${state.unreadNotificationsCount} unread alert(s)"
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SectionHeader(
+                        title = "Notifications",
+                        subtitle = if (state.unreadNotificationsCount == 0) "All read" else "${state.unreadNotificationsCount} unread"
+                    )
+                }
+                if (state.unreadNotificationsCount > 0) {
+                    TextButton(onClick = onMarkAllRead) { Text("Mark all read", fontWeight = FontWeight.Bold) }
+                }
+            }
         }
 
         if (state.notifications.isEmpty()) {
@@ -68,9 +76,9 @@ fun NotificationsScreen(
                             if (target != "notifications") onOpenRoute(target)
                         },
                     colors = CardDefaults.cardColors(
-                        containerColor = if (item.read) Color.White else Color(0xFFECFDF5)
+                        containerColor = if (item.read) Color.White else `in`.biocart.vendor.ui.theme.PlumSoft
                     ),
-                    border = BorderStroke(1.dp, if (item.read) BioCartBorder else Color(0xFFA7F3D0)),
+                    border = BorderStroke(1.dp, if (item.read) BioCartBorder else `in`.biocart.vendor.ui.theme.PlumMid.copy(alpha = 0.3f)),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -80,7 +88,7 @@ fun NotificationsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                item.title.ifBlank { "BioCart Alert" },
+                                notificationTitle(item),
                                 fontWeight = FontWeight.Bold,
                                 color = if (item.read) Color(0xFF0F172A) else BioCartEmerald
                             )
@@ -89,10 +97,47 @@ fun NotificationsScreen(
                             }
                         }
                         Text(item.message, fontSize = 13.sp)
-                        Text(item.createdAt.take(19).replace("T", " "), fontSize = 11.sp, color = BioCartMuted)
+                        Text(friendlyTime(item.createdAt), fontSize = 11.sp, color = BioCartMuted)
                     }
                 }
             }
         }
+    }
+}
+
+/** A clear title even for older alerts that were saved with a generic one ("BioCart Alert", "Update"). */
+fun notificationTitle(n: VendorNotification): String {
+    val t = n.title.trim()
+    val generic = t.isEmpty() || t.equals("BioCart Alert", true) || t.equals("Update", true) || t.equals("Notification", true)
+    if (!generic) return t
+    val ref = n.orderId?.let { " · $it" }.orEmpty()
+    return when {
+        n.type == "vendor_new_order" || n.type == "new_order" -> "New order$ref"
+        n.type.contains("delivered") -> "Delivered$ref"
+        n.type.contains("cancel") -> "Order cancelled$ref"
+        n.type.contains("shipment") || n.type.contains("shipped") -> "Shipment update$ref"
+        n.type == "vendor_low_stock" -> "Low stock"
+        n.type == "vendor_out_of_stock" -> "Out of stock"
+        n.type.startsWith("catalog_") -> "Product review update"
+        n.type.startsWith("settlement_") || n.type == "payout_disbursed" -> "Payout update"
+        n.type.startsWith("vendor_application_") || n.type.startsWith("vendor_store_") -> "Store update"
+        else -> "BioCart update$ref"
+    }
+}
+
+/** "5 min ago", "Yesterday 18:20", or the date. */
+fun friendlyTime(iso: String): String {
+    val instant = runCatching { java.time.Instant.parse(iso) }.getOrNull()
+        ?: return iso.take(16).replace("T", " ")
+    val zone = java.time.ZoneId.of("Asia/Kolkata")
+    val then = instant.atZone(zone)
+    val now = java.time.ZonedDateTime.now(zone)
+    val mins = java.time.Duration.between(then, now).toMinutes()
+    return when {
+        mins < 1 -> "Just now"
+        mins < 60 -> "$mins min ago"
+        then.toLocalDate() == now.toLocalDate() -> "Today " + then.toLocalTime().withSecond(0).withNano(0)
+        then.toLocalDate() == now.toLocalDate().minusDays(1) -> "Yesterday " + then.toLocalTime().withSecond(0).withNano(0)
+        else -> then.toLocalDate().toString()
     }
 }

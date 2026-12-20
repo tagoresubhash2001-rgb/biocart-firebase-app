@@ -50,14 +50,14 @@ fun CatalogHistoryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionHeader("Product Submission History", "Track review status, admin feedback, and revisions")
+            `in`.biocart.vendor.ui.components.HeroBanner("My products", "Every product you sent, with BioCart's review result")
         }
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("Submitted", submitted.size.toString(), modifier = Modifier.weight(1f))
-                KpiCard("Pending", (counts["PENDING_REVIEW"] ?: 0).toString(), modifier = Modifier.weight(1f))
-                KpiCard("Published", (counts["PUBLISHED"] ?: 0).toString(), modifier = Modifier.weight(1f))
+                KpiCard("Sent", submitted.size.toString(), modifier = Modifier.weight(1f), onClick = { statusFilter = "ALL" })
+                KpiCard("In review", ((counts["PENDING_REVIEW"] ?: 0) + (counts["UNDER_REVIEW"] ?: 0)).toString(), modifier = Modifier.weight(1f), accent = Color(0xFFB45309), tint = `in`.biocart.vendor.ui.theme.SaffronSoft, onClick = { statusFilter = "PENDING_REVIEW" })
+                KpiCard("Live", (counts["PUBLISHED"] ?: 0).toString(), modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Leaf, tint = `in`.biocart.vendor.ui.theme.LeafSoft, onClick = { statusFilter = "PUBLISHED" })
             }
         }
 
@@ -70,7 +70,7 @@ fun CatalogHistoryScreen(
                     FilterChip(
                         selected = statusFilter == st,
                         onClick = { statusFilter = st },
-                        label = { Text(if (st == "ALL") "All" else st.replace("_", " ")) }
+                        label = { Text(if (st == "ALL") "All" else submissionLabel(st)) }
                     )
                 }
             }
@@ -97,28 +97,40 @@ fun CatalogHistoryScreen(
                             RemoteOrPrivateImage(
                                 pathOrUrl = sub.image,
                                 loadPrivateBytes = onLoadPrivateImage,
-                                modifier = Modifier.size(64.dp)
+                                modifier = Modifier.size(72.dp)
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(sub.name.ifBlank { "Untitled draft" }, fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(sub.name.ifBlank { "Untitled draft" }, fontWeight = FontWeight.Bold, maxLines = 2)
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(formatRupees(sub.price), fontWeight = FontWeight.ExtraBold, color = `in`.biocart.vendor.ui.theme.Plum)
+                                    if (sub.mrp > sub.price && sub.price > 0) {
+                                        Text(
+                                            "  MRP ${formatRupees(sub.mrp)} · ${(((sub.mrp - sub.price) / sub.mrp) * 100).toInt()}% off",
+                                            fontSize = 11.sp, color = BioCartMuted
+                                        )
+                                    }
+                                }
                                 Text(
-                                    "${sub.category.ifBlank { "Uncategorized" }} · Selling ${formatRupees(sub.price)}",
+                                    listOfNotNull(
+                                        sub.category.ifBlank { null },
+                                        sub.weight?.let { w -> "${if (w % 1.0 == 0.0) w.toLong().toString() else w.toString()} ${sub.unit}".trim() },
+                                        "${sub.stockQuantity} in stock"
+                                    ).joinToString(" · "),
                                     fontSize = 12.sp,
-                                    color = BioCartMuted
+                                    color = BioCartMuted,
+                                    maxLines = 1
                                 )
-                                Text(
-                                    "Updated: ${sub.updatedAt.take(10)}",
-                                    fontSize = 11.sp,
-                                    color = BioCartMuted
-                                )
+                                Text(friendlyTime(sub.updatedAt), fontSize = 11.sp, color = BioCartMuted)
                             }
-                            StatusPill(sub.status)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(submissionLabel(sub.status))
                         }
 
                         if (!sub.adminFeedback.isNullOrBlank()) {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB))) {
                                 Text(
-                                    "Admin Feedback: ${sub.adminFeedback}",
+                                    "BioCart says: ${sub.adminFeedback}",
                                     fontSize = 12.sp,
                                     color = Color(0xFF92400E),
                                     modifier = Modifier.padding(10.dp)
@@ -148,7 +160,7 @@ fun CatalogHistoryScreen(
             title = { Text(sub.name.ifBlank { "Submission" }) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Status: ${sub.status.replace("_", " ")}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Status: ${submissionLabel(sub.status)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("Category: ${sub.category}", fontSize = 13.sp)
                     Text(
                         "Original ${formatRupees(sub.originalPrice)} · MRP ${formatRupees(sub.mrp)} · Selling ${formatRupees(sub.price)}",
@@ -171,4 +183,16 @@ fun CatalogHistoryScreen(
             }
         )
     }
+}
+
+/** Plain words for review states. */
+fun submissionLabel(status: String): String = when (status.uppercase()) {
+    "PENDING_REVIEW" -> "Sent for review"
+    "UNDER_REVIEW" -> "In review"
+    "REVISION_REQUIRED" -> "Changes needed"
+    "APPROVED" -> "Approved"
+    "PUBLISHED" -> "Live"
+    "REJECTED" -> "Not approved"
+    "DRAFT" -> "Draft"
+    else -> status.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
 }

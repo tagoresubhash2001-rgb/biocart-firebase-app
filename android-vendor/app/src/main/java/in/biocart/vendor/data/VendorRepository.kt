@@ -63,13 +63,16 @@ class VendorRepository(
         }
 
         val userDoc = db.collection("users").document(user.uid).get().await()
-        if (!userDoc.exists()) error("BioCart user profile not found.")
+        // New sellers: no BioCart profile yet, or a shopper account → show the "Register your store" form.
+        if (!userDoc.exists()) throw NeedsOnboardingException()
         val role = userDoc.getString("role").orEmpty()
         val userStatus = userDoc.getString("status").orEmpty()
-        if (userStatus != "active") error("Account status is \"$userStatus\". Contact BioCart administration.")
+        if (userStatus in listOf("suspended", "blocked")) error("Account status is \"$userStatus\". Contact BioCart administration.")
         if (role !in listOf("vendor", "admin", "super_admin")) {
-            error("This account does not have BioCart vendor permissions.")
+            val own = runCatching { db.collection("vendors").document(user.uid).get().await() }.getOrNull()
+            throw NeedsOnboardingException(own?.getString("rejectionReason").orEmpty())
         }
+        if (userStatus != "active") error("Account status is \"$userStatus\". Contact BioCart administration.")
 
         val profileVendorId = userDoc.getString("vendorId").orEmpty()
         val vendorSnap = when {
@@ -95,10 +98,18 @@ class VendorRepository(
             }
         }
 
-        if (!vendorSnap.exists()) error("No active vendor store is linked to this account.")
+        if (!vendorSnap.exists()) {
+            if (role == "vendor") throw NeedsOnboardingException()
+            error("No vendor store is linked to this account.")
+        }
         val status = vendorSnap.getString("status").orEmpty()
-        if (status !in listOf("active", "approved") && role == "vendor") {
-            error("Vendor store status is \"$status\". Contact BioCart support.")
+        if (role == "vendor") {
+            when (status) {
+                // Pending sellers may use the app (profile, catalog, stock); nothing reaches customers until approval.
+                "active", "approved", "pending" -> Unit
+                "rejected" -> throw NeedsOnboardingException(vendorSnap.getString("rejectionReason").orEmpty())
+                else -> error("Vendor store status is \"$status\". Contact BioCart support.")
+            }
         }
 
         parseVendorProfile(vendorSnap.id, vendorSnap.data.orEmpty())
@@ -129,6 +140,14 @@ class VendorRepository(
             pickupState = pickup?.get("state")?.toString().orEmpty(),
             pickupPincode = pickup?.get("pinCode")?.toString()
                 ?: pickup?.get("pincode")?.toString().orEmpty(),
+            gstin = (data["legal"] as? Map<*, *>)?.get("gstin")?.toString().orEmpty(),
+            udyam = (data["legal"] as? Map<*, *>)?.get("udyam")?.toString().orEmpty(),
+            bankMasked = (data["settlement"] as? Map<*, *>)?.let { s ->
+                listOf(s["bankName"], s["accountNumberMasked"], s["ifscCode"])
+                    .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.joinToString(" · ")
+            }.orEmpty(),
+            bankStatus = (data["settlement"] as? Map<*, *>)?.get("verificationStatus")?.toString().orEmpty(),
+            rejectionReason = data["rejectionReason"]?.toString().orEmpty(),
             ekartPickupAlias = data["ekartPickupAlias"]?.toString().orEmpty(),
             notifyOrders = notif?.get("orders") as? Boolean ?: true,
             notifyLowStock = notif?.get("lowStock") as? Boolean ?: true,
@@ -212,6 +231,15 @@ class VendorRepository(
                         is Number -> rawTs.toLong()
                         else -> 0L
                     }
+                    // Same money breakdown as the website: Order → Commission → Courier (EKART) → Payout.
+                    val courierMap = d["courier"] as? Map<*, *>
+                    val chargesMap = d["courierCharges"] as? Map<*, *>
+                    val courierPaise = listOf(
+                        chargesMap?.get("forward"),
+                        d["courierChargePaise"],
+                        courierMap?.get("heldPaise"),
+                        courierMap?.get("estimatedChargePaise")
+                    ).firstNotNullOfOrNull { (it as? Number)?.toLong() } ?: 0L
                     val payable = (d["vendorPayable"] as? Number)?.toDouble() ?: 0.0
                     val netPaise = (d["netPayoutPaise"] as? Number)?.toLong()
                     val net = (d["netPayout"] as? Number)?.toDouble()
@@ -219,6 +247,9 @@ class VendorRepository(
                         ?: payable
                     VendorOrder(
                         orderNumber = d["orderNumber"]?.toString().orEmpty(),
+                        commissionPercent = (d["commissionPercent"] as? Number)?.toDouble() ?: 0.0,
+                        courierPaise = courierPaise,
+                        courierBillableGrams = (courierMap?.get("billableWeightGrams") as? Number)?.toLong() ?: 0L,
                         vendorId = d["vendorId"]?.toString().orEmpty(),
                         status = st,
                         shipmentStatus = d["shipmentStatus"]?.toString() ?: "pending",
@@ -286,7 +317,8 @@ class VendorRepository(
                         stockStatus = d["stockStatus"]?.toString() ?: "In Stock",
                         image = d["image"]?.toString().orEmpty(),
                         active = d["active"] as? Boolean ?: true,
-                        approvalStatus = d["approvalStatus"]?.toString() ?: "approved"
+                        approvalStatus = d["approvalStatus"]?.toString() ?: "approved",
+                        soldOut = d["soldOut"] as? Boolean ?: false
                     )
                 }.sortedBy { it.name.lowercase() }
                 onUpdate(list)
@@ -534,6 +566,107 @@ class VendorRepository(
         val msg = d["message"]?.toString() ?: if (ok) "Serviceable ($city)" else "Not serviceable"
         return ok to msg
     }
+
+    suspend fun createAccount(email: String, password: String) {
+        auth.createUserWithEmailAndPassword(email.trim().lowercase(), password).await()
+        runCatching { auth.currentUser?.sendEmailVerification()?.await() }
+    }
+
+    suspend fun registerVendorStore(form: OnboardingForm) {
+        functions.getHttpsCallable("registerVendorStore").call(
+            hashMapOf(
+                "source" to "android",
+                "firmName" to form.firmName.trim(),
+                "ownerName" to form.ownerName.trim(),
+                "phone" to form.phone.trim(),
+                "addressLine1" to form.addressLine1.trim(),
+                "city" to form.city.trim(),
+                "state" to form.state.trim(),
+                "pinCode" to form.pinCode.trim(),
+                "gstin" to form.gstin.trim().uppercase(),
+                "udyam" to form.udyam.trim().uppercase(),
+                "bank" to hashMapOf(
+                    "beneficiaryName" to form.beneficiaryName.trim(),
+                    "bankName" to form.bankName.trim(),
+                    "accountNumber" to form.accountNumber.trim(),
+                    "ifscCode" to form.ifscCode.trim().uppercase(),
+                    "accountType" to form.accountType
+                )
+            )
+        ).await()
+        // Pick up the new "vendor" role claim straight away.
+        auth.currentUser?.getIdToken(true)?.await()
+    }
+
+    suspend fun setProductSoldOut(productId: String, soldOut: Boolean) {
+        functions.getHttpsCallable("setProductSoldOut")
+            .call(hashMapOf("productId" to productId, "soldOut" to soldOut))
+            .await()
+    }
+
+    suspend fun markAllNotificationsRead(ids: List<String>) {
+        ids.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            val now = System.currentTimeMillis()
+            chunk.forEach { id ->
+                batch.update(
+                    db.collection("notifications").document(id),
+                    mapOf("read" to true, "isRead" to true, "readAt" to now)
+                )
+            }
+            batch.commit().await()
+        }
+    }
+
+    suspend fun submitBankDetails(vendorId: String, beneficiaryName: String, bankName: String, accountNumber: String, ifsc: String, accountType: String): String {
+        val res = functions.getHttpsCallable("submitVendorBankDetails").call(
+            hashMapOf(
+                "vendorId" to vendorId,
+                "settlement" to hashMapOf(
+                    "beneficiaryName" to beneficiaryName.trim(),
+                    "bankName" to bankName.trim(),
+                    "accountNumber" to accountNumber.trim(),
+                    "ifscCode" to ifsc.trim().uppercase(),
+                    "accountType" to accountType
+                )
+            )
+        ).await()
+        val s = (res.data as? Map<*, *>)?.get("settlement") as? Map<*, *>
+        return listOf(s?.get("bankName"), s?.get("accountNumberMasked"), s?.get("ifscCode"))
+            .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.joinToString(" · ")
+    }
+
+    /** Pickup address and GSTIN / Udyam: the seller's own fields (allowed by the vendors rules). */
+    suspend fun updateBusinessDetails(vendorId: String, line1: String, city: String, state: String, pin: String, gstin: String, udyam: String) {
+        val now = java.time.Instant.now().toString()
+        val address = mapOf(
+            "addressLine1" to line1.trim(), "line1" to line1.trim(), "city" to city.trim(), "state" to state.trim(),
+            "pinCode" to pin.trim(), "pincode" to pin.trim(), "country" to "India"
+        )
+        db.collection("vendors").document(vendorId).update(
+            mapOf(
+                "addresses.pickupAddress" to address,
+                "legal.gstin" to gstin.trim().uppercase(),
+                "legal.udyam" to udyam.trim().uppercase(),
+                "legal.registrationType" to if (gstin.isNotBlank()) "gstin" else "udyam",
+                "updatedAt" to now
+            )
+        ).await()
+    }
+
+    /** Password change for email accounts: re-checks the current password first (Firebase requires a recent sign-in). */
+    suspend fun changePassword(current: String, newPassword: String) {
+        val user = auth.currentUser ?: error("Not signed in.")
+        val email = user.email ?: error("This account has no email address.")
+        if (user.providerData.none { it.providerId == "password" }) {
+            error("You sign in with Google, so there is no BioCart password to change.")
+        }
+        user.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, current)).await()
+        user.updatePassword(newPassword).await()
+    }
+
+    fun signsInWithPassword(): Boolean =
+        auth.currentUser?.providerData?.any { it.providerId == "password" } == true
 
     suspend fun setProductStock(productId: String, stockOnHand: Int) {
         functions.getHttpsCallable("setProductStock")
