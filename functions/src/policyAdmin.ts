@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsVendor, loadCourierRates } from './core';
+import { db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsVendor, loadCourierRates, COD_FLOOR_PAISE } from './core';
 import { normaliseCourierRates } from './courierRates';
 
 /** Admin: edit the marketplace rules (shipping fee, free-shipping threshold, COD switch, payout hold). */
@@ -17,7 +17,11 @@ export const updateFinancialPolicy = onCall({ region: REGION }, async (request) 
   if (d.freeShippingThreshold !== undefined) next.freeShippingThresholdPaise = rupeesToPaise(d.freeShippingThreshold, 'Free-shipping threshold (₹)', 100000);
   if (d.codEnabled !== undefined) next.codEnabled = d.codEnabled === true;
   if (d.freeShippingEnabled !== undefined) next.freeShippingEnabled = d.freeShippingEnabled === true;
-  if (d.codMinOrder !== undefined) next.codMinOrderPaise = rupeesToPaise(d.codMinOrder, 'COD minimum order (₹)', 100000);
+  if (d.codMinOrder !== undefined) {
+    next.codMinOrderPaise = rupeesToPaise(d.codMinOrder, 'COD minimum order (₹)', 100000);
+    // Owner rule (20 Dec 2026): Cash on Delivery only for orders of ₹999 or more.
+    if (next.codMinOrderPaise < COD_FLOOR_PAISE) throw new HttpsError('invalid-argument', `COD minimum cannot be below ₹${COD_FLOOR_PAISE / 100}.`);
+  }
   if (d.codMaxOrder !== undefined) next.codMaxOrderPaise = rupeesToPaise(d.codMaxOrder, 'COD maximum order (₹)', 100000);
   const minP = next.codMinOrderPaise ?? cur.codMinOrderPaise, maxP = next.codMaxOrderPaise ?? cur.codMaxOrderPaise;
   if (minP > maxP) throw new HttpsError('invalid-argument', 'COD minimum cannot be more than the COD maximum.');

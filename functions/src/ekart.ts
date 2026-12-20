@@ -159,7 +159,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const sellerAddr = vendor.addresses?.registeredAddress || vendor.addresses?.pickupAddress || {};
   const dropPhone = cleanPhone(f.phone);
   if (!dropPhone) throw new HttpsError('failed-precondition', "The customer's delivery phone number is not a valid 10-digit number. Contact BioCart support to correct it, then book again.");
-  const parent = (await ref.parent.parent!.get()).data() || {};
+  const parent = (await db().collection('orders').doc(orderId).get()).data() || {};
   const payload = {
     seller_name: vendor.storeName || vendor.businessName || 'BioCart Seller',
     seller_address: ([sellerAddr.addressLine1 || sellerAddr.line1 || sellerAddr.address || sellerAddr.street, sellerAddr.city, sellerAddr.state, sellerAddr.pinCode || sellerAddr.pincode || sellerAddr.zip].filter(Boolean).join(', ') || 'India') + (!vendor.legal?.gstin && vendor.legal?.udyam ? ` (Udyam: ${vendor.legal.udyam})` : ''),
