@@ -91,6 +91,19 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   }
   const apkSha256 = computedApkSha256 || providedApkSha256;
 
+  // A release may only move forward: refuse a version code that is not higher than every
+  // other published release (republishing the same release with the same file is allowed).
+  const others = await db().collection('app_releases').get();
+  const clash = others.docs.find((doc) => {
+    if (doc.id === CURRENT_DOC_ID) return false;
+    const r = doc.data();
+    if (doc.id === releaseId && r.apkSha256 === apkSha256) return false;
+    return Number(r.versionCode) >= versionCode;
+  });
+  if (clash) {
+    throw new HttpsError('failed-precondition', `Version code ${versionCode} is not higher than the published release ${clash.data().versionName} (code ${clash.data().versionCode}). Use a higher version code.`);
+  }
+
   const ts = nowIso();
   const manifest = {
     id: releaseId,

@@ -39,6 +39,19 @@ export const AdminAppReleases: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [versionTouched, setVersionTouched] = useState(false);
+
+  // Highest version code already published. A new APK must use a higher code, so an
+  // upload can never overwrite an older release (this happened on 21 Dec 2026).
+  const highestCode = releases.reduce((m, r) => Math.max(m, Number(r.versionCode) || 0), 0);
+  const highestName = releases.find((r) => (Number(r.versionCode) || 0) === highestCode)?.versionName || '';
+
+  useEffect(() => {
+    if (versionTouched || !highestCode) return;
+    setVersionCode(String(highestCode + 1));
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(highestName));
+    if (m) setVersionName(`${m[1]}.${m[2]}.${Number(m[3]) + 1}`);
+  }, [highestCode, highestName, versionTouched]);
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -79,6 +92,13 @@ export const AdminAppReleases: React.FC = () => {
       return;
     }
     setApkFile(file);
+    // Our release files are named like biocart-vendor-1.0.3-code4.apk: fill the version from the name.
+    const fromName = /(\d+\.\d+\.\d+)(?:[^0-9]*code[-_ ]?(\d+))?/i.exec(file.name);
+    if (fromName) {
+      setVersionName(fromName[1]);
+      if (fromName[2]) setVersionCode(fromName[2]);
+      setVersionTouched(true);
+    }
     try {
       const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
       const hex = Array.from(new Uint8Array(digest))
@@ -100,6 +120,14 @@ export const AdminAppReleases: React.FC = () => {
     const minCode = Number(minSupportedVersionCode);
     if (!Number.isInteger(vCode) || vCode < 1) {
       addToast('Version code must be a positive integer.', 'warning');
+      return;
+    }
+    if (vCode <= highestCode) {
+      addToast(`Version code must be higher than ${highestCode} (already published). For this APK use ${highestCode + 1}.`, 'error');
+      return;
+    }
+    if (!/^\d+\.\d+\.\d+$/.test(versionName.trim())) {
+      addToast('Version name must look like 1.0.3.', 'warning');
       return;
     }
     if (!Number.isInteger(minCode) || minCode < 1 || minCode > vCode) {
@@ -219,7 +247,7 @@ export const AdminAppReleases: React.FC = () => {
               type="text"
               required
               value={versionName}
-              onChange={(e) => setVersionName(e.target.value)}
+              onChange={(e) => { setVersionName(e.target.value); setVersionTouched(true); }}
               placeholder="e.g. 1.0.1"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
             />
@@ -231,9 +259,12 @@ export const AdminAppReleases: React.FC = () => {
               min={1}
               required
               value={versionCode}
-              onChange={(e) => setVersionCode(e.target.value)}
+              onChange={(e) => { setVersionCode(e.target.value); setVersionTouched(true); }}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
             />
+            {highestCode > 0 && (
+              <p className="mt-1 text-[11px] text-slate-500">Must be higher than {highestCode} (latest published).</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Min Supported Version Code *</label>
