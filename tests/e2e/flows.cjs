@@ -222,7 +222,9 @@ const cartText = async (page, mustInclude) => {
     await cp.getByRole('button', { name: /Proceed to Secure Checkout/i }).click();
     await cp.locator('#step-checkout').waitFor({ state: 'visible', timeout: 8000 });
     const pin = cp.locator('#step-checkout input[placeholder="6-digit PIN"]');
-    await pin.fill('999999'); await cp.waitForTimeout(3500);
+    await pin.fill('999999');
+    // the PIN check is a Cloud Function call: allow a cold start instead of a fixed wait
+    await cp.waitForFunction(() => /not (available|serviceable|deliver)|cannot deliver|unserviceable/i.test(document.querySelector('#step-checkout')?.innerText || ''), null, { timeout: 15000 }).catch(() => {});
     const bad = await cp.locator('#step-checkout').innerText();
     expect(/not (available|serviceable|deliver)|cannot deliver|unserviceable|not serviceable/i.test(bad), 'no clear message for an unserviceable PIN');
     await shot(cp, 'customer-06a-pin-not-serviceable');

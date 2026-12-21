@@ -396,7 +396,9 @@ export const VendorSettings: React.FC = () => {
         }
       });
       setBankForm((f) => ({ ...f, accountNumber: '', confirmAccountNumber: '' }));
+      // Show the saved (masked) account at once, even if the re-read below returns a cached copy.
       await fetchVendor(true);
+      if (res?.data?.settlement) setRawVendorDoc((d: any) => ({ ...(d || {}), settlement: res.data.settlement }));
       addToast(res?.data?.changed
         ? `Bank details saved (${res.data.settlement?.accountNumberMasked}). BioCart will verify them before the next payout.`
         : 'Bank details are unchanged.', 'success');

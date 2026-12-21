@@ -81,7 +81,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       setVendors(list);
       checkLoaded();
     });
-    const unsubReviews = AdminService.subscribeToReviews((list) => setReviews(list));
+    const unsubReviews = AdminService.subscribeToReviews((list) => setReviews(list), true);
     const unsubUsers = AdminService.subscribeToUsers((list) => setUsers(list));
     const unsubOrders = AdminService.subscribeToOrders((list) => {
       setOrders(list);

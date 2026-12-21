@@ -395,8 +395,9 @@ export class AdminService {
     }, (err) => { console.error('Vendors subscription error:', err); callback([]); });
   }
 
-  static subscribeToReviews(callback: (reviews: Review[]) => void): () => void {
-    const ref = collection(db, 'reviews');
+  static subscribeToReviews(callback: (reviews: Review[]) => void, allStatuses = false): () => void {
+    // Shoppers may only read published reviews (firestore.rules), so public pages ask for those only.
+    const ref = allStatuses ? collection(db, 'reviews') : query(collection(db, 'reviews'), where('status', '==', 'published'));
     return onSnapshot(ref, (snapshot) => {
       const list: Review[] = [];
       snapshot.forEach((docSnap) => {
