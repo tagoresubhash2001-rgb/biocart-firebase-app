@@ -530,7 +530,7 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                 <input
                   type="checkbox"
                   disabled={!codEnabledByAdmin}
-                  checked={codEnabledByAdmin && (editingProduct as any).codAllowed === true}
+                  checked={codEnabledByAdmin && (editingProduct as any).codAllowed !== false}
                   onChange={(e) => setEditingProduct({ ...editingProduct, codAllowed: e.target.checked } as any)}
                   className="h-4 w-4"
                 />

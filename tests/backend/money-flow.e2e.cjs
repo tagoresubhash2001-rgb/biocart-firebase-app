@@ -350,15 +350,20 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   check('RULE-5 admin', 'Threshold lowered to ₹500 → ₹1000 cart ships free; free delivery switched off → ₹1,600 cart pays ₹99; switched back on → free',
     qT.data?.shippingAmount === 0 && qOff.data?.shippingAmount === 99 && qBack.data?.shippingAmount === 0, `threshold500=${qT.data?.shippingAmount} off=${qOff.data?.shippingAmount} on=${qBack.data?.shippingAmount}`);
 
-  // Rule 6: COD. Admin switch OFF always wins; when ON, each product must allow COD.
+  // Rule 6: COD. Admin switch OFF always wins; when ON, COD is allowed unless a product switches it off.
   // Owner rule 20 Dec 2026: COD only for order totals of ₹999 or more.
+  // Owner rule 21 Dec 2026: every product allows COD by default; the vendor can turn it off per product.
   P('codyes', 'COD Allowed Item', 1000, ravi, { codAllowed: true, weightGrams: 500 });
   P('codsmall', 'Small COD Item', 300, ravi, { codAllowed: true, weightGrams: 500 });
+  P('coddefault', 'Product With No COD Setting', 1000, ravi, { weightGrams: 500 });
+  P('codno', 'Vendor Turned COD Off', 300, ravi, { codAllowed: false, weightGrams: 500 });
   const qCodOff = await call('quoteOrder', null, { items: [{ productId: 'codyes', quantity: 1 }] });
   await call('updateFinancialPolicy', ADMIN, { codEnabled: true });
   const qCodOn = await call('quoteOrder', null, { items: [{ productId: 'codyes', quantity: 1 }] });
-  const qCodMixed = await call('quoteOrder', null, { items: [{ productId: 'codyes', quantity: 1 }, { productId: 'r8', quantity: 1 }] });
-  const codMixed = await call('createOrder', CUST, { items: [{ productId: 'codyes', quantity: 1 }, { productId: 'r8', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000030' });
+  const qCodDefault = await call('quoteOrder', null, { items: [{ productId: 'coddefault', quantity: 1 }] });
+  const qCodMixed = await call('quoteOrder', null, { items: [{ productId: 'codyes', quantity: 1 }, { productId: 'codno', quantity: 1 }] });
+  const codMixed = await call('createOrder', CUST, { items: [{ productId: 'codyes', quantity: 1 }, { productId: 'codno', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000030' });
+  check('RULE-6 default', 'A product with no COD setting allows COD (₹1,000 order, switch on)', qCodDefault.data?.codAvailable === true, `default=${qCodDefault.data?.codAvailable}`);
   const codOk = await call('createOrder', CUST, { items: [{ productId: 'codyes', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000031' });
   const qCodSmall = await call('quoteOrder', null, { items: [{ productId: 'codsmall', quantity: 1 }] });
   const lowFloor = await call('updateFinancialPolicy', ADMIN, { codMinOrder: 500 });
@@ -367,7 +372,7 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const codAfterOff = await call('createOrder', tok('cust2'), { items: [{ productId: 'codyes', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cod', checkoutId: 'chk_0000032' });
   check('RULE-6 floor', 'COD below ₹999 is never offered (₹300 + ₹99 order), and admin cannot set the COD minimum below ₹999',
     qCodSmall.data?.codAvailable === false && !lowFloor.ok && /999/.test(lowFloor.err || ''), `small=${qCodSmall.data?.codAvailable} lowFloor=${lowFloor.ok || lowFloor.err}`);
-  check('RULE-6', 'COD: OFF → not offered; ON → only when every product allows COD; switched OFF again → refused even for a COD product',
+  check('RULE-6', 'COD: OFF → not offered; ON → refused if any product has COD switched off; switched OFF again → refused even for a COD product',
     qCodOff.data?.codAvailable === false && qCodOn.data?.codAvailable === true && qCodMixed.data?.codAvailable === false && !codMixed.ok && codOk.ok && get(`orders/${codOk.data.orderId}`).paymentStatus === 'cod_pending' && !codAfterOff.ok && /Cash on Delivery/.test(codAfterOff.err),
     `off=${qCodOff.data?.codAvailable} on=${qCodOn.data?.codAvailable} mixed=${qCodMixed.data?.codAvailable} mixedOrder=${codMixed.err?.slice(0, 40)} codOrder=${codOk.ok ? get(`orders/${codOk.data.orderId}`).paymentStatus : codOk.err} afterOff=${codAfterOff.err?.slice(0, 70)}`);
 

@@ -121,7 +121,7 @@ function buildPlan(
       productId: pd.id, name: variant ? `${String(p.name || 'Product')} (${variant})` : String(p.name || 'Product'), vendorId, category: String(p.category || ''),
       variant: variant || undefined, unitWeightGrams: unitWeightGrams(p, variant) ?? undefined,
       ...(productBoxCm(p) || {}),
-      pricePaise: Math.round(price * 100), quantity: it.quantity, hsnCode: p.hsnCode || '', codAllowed: p.codAllowed === true,
+      pricePaise: Math.round(price * 100), quantity: it.quantity, hsnCode: p.hsnCode || '', codAllowed: p.codAllowed !== false, // owner rule 21 Dec 2026: COD on by default; a vendor can switch it off per product
     });
   });
 
