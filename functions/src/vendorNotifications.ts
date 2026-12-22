@@ -23,8 +23,10 @@ async function isAuthorizedVendorRecipient(vendorId: string, userId: string): Pr
     db().collection('vendors').doc(vendorId).get(),
     db().collection('users').doc(userId).get(),
   ]);
-  // Pending sellers still get their own catalog / approval pushes (they cannot have orders before approval).
-  if (!vendorSnap.exists || !['active', 'approved', 'pending'].includes(String(vendorSnap.data()?.status))) return false;
+  // Vendors in any lifecycle state still receive onboarding/approval/revision/suspension notifications
+  // (order and stock alerts are still gated exclusively by vendorOwner() -> active/approved).
+  const lifecycleStatuses = ['registered', 'onboarding_incomplete', 'pending', 'active', 'approved', 'rejected', 'suspended'];
+  if (!vendorSnap.exists || !lifecycleStatuses.includes(String(vendorSnap.data()?.status || '').toLowerCase())) return false;
   if (!userSnap.exists || userSnap.data()?.role !== 'vendor' || userSnap.data()?.status !== 'active') return false;
   const v = vendorSnap.data()!;
   const u = userSnap.data()!;

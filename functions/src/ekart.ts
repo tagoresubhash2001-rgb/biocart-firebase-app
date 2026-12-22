@@ -8,7 +8,7 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getStorage } from 'firebase-admin/storage';
 import * as crypto from 'node:crypto';
-import { db, FieldValue, REGION, EKART_SECRETS, getCaller, isAdminCaller, requireAdmin, callerOwnsVendor, nowIso, rupees, cleanPhone, cleanPincode, audit, loadCourierRates } from './core';
+import { db, FieldValue, REGION, EKART_SECRETS, getCaller, isAdminCaller, requireAdmin, callerOwnsVendor, callerOwnsApprovedVendor, nowIso, rupees, cleanPhone, cleanPincode, audit, loadCourierRates } from './core';
 import { computeEkartCourierCharge, computeEkartRtoCharge, normaliseCourierRates } from './courierRates';
 import {
   checkServiceability, createShipment, cancelShipment, downloadLabelPdf, trackShipment, addAddress, addWebhook, listWebhooks,
@@ -96,7 +96,7 @@ export const checkEkartPincode = onCall({ region: REGION, secrets: EKART_SECRETS
 async function loadSubOrderForCaller(auth: any, orderId: string, vendorId: string) {
   const caller = await getCaller(auth);
   const admin = isAdminCaller(caller);
-  if (!admin && !(await callerOwnsVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'This order does not belong to your store.');
+  if (!admin && !(await callerOwnsApprovedVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'An approved vendor account is required for shipment actions.');
   const ref = db().collection('orders').doc(orderId).collection('vendor_orders').doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Order not found for this store.');

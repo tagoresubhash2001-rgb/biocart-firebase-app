@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
+import { doc, getDoc, collection, query, where, limit, getDocs } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types/backend';
 import { AuthService, ConfirmationResult } from '../services/AuthService';
 import { UserService } from '../services/UserService';
@@ -7,21 +9,41 @@ import { allocateNextCustomerId, ensureCustomerIdForProfile, isValidCustomerId }
 import { useLoading } from './LoadingContext';
 import { useNotification } from './NotificationContext';
 import { normalizeError } from '../utils/errors';
-import { resolveUserRole } from '../utils/authz';
+import {
+  resolveUserRole,
+  resolveVendorLifecycle,
+  canVendorSell,
+  PortalIntent,
+  VendorLifecycleStatus,
+} from '../utils/authz';
 
-export type { ConfirmationResult };
+export type { ConfirmationResult, PortalIntent, VendorLifecycleStatus };
+
+export interface AuthConflictState {
+  status: 'conflict' | 'unauthorized_admin';
+  message: string;
+  conflictRole?: string;
+  reason?: string;
+}
 
 interface AuthContextType {
   firebaseUser: FirebaseUser | null;
   userProfile: UserProfile | null;
+  vendorProfile: any | null;
+  vendorLifecycle: VendorLifecycleStatus;
+  canSell: boolean;
+  authConflict: AuthConflictState | null;
+  portalIntent: PortalIntent;
+  setPortalIntent: (intent: PortalIntent) => void;
+  clearAuthConflict: () => void;
   isAuthenticated: boolean;
   isAuthenticating: boolean;
   userRole: UserRole;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
-  registerWithEmail: (email: string, password: string, name: string, phoneNumber?: string, location?: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, password: string, intent?: PortalIntent) => Promise<void>;
+  registerWithEmail: (email: string, password: string, name: string, phoneNumber?: string, location?: string, intent?: PortalIntent) => Promise<void>;
+  loginWithGoogle: (intent?: PortalIntent) => Promise<void>;
   sendPhoneOtp: (phoneNumber: string, containerId?: string) => Promise<ConfirmationResult>;
-  verifyPhoneOtp: (confirmation: ConfirmationResult, otpCode: string) => Promise<void>;
+  verifyPhoneOtp: (confirmation: ConfirmationResult, otpCode: string, intent?: PortalIntent) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -34,32 +56,56 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  // A browser cache is not an authorization source. Start with no role and
-  // wait for Firebase Auth + the current Firestore profile to resolve.
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [vendorProfile, setVendorProfile] = useState<any | null>(null);
+  const [explicitLifecycle, setExplicitLifecycle] = useState<VendorLifecycleStatus | null>(null);
+  const [authConflict, setAuthConflict] = useState<AuthConflictState | null>(null);
+  const [portalIntent, setPortalIntentState] = useState<PortalIntent>(() => AuthService.getStoredPortalIntent());
   const [isAuthenticating, setIsAuthenticating] = useState(true);
+  const inFlightProvisionRef = useRef<Map<string, Promise<UserProfile | null>>>(new Map());
 
   const { startLoading, stopLoading } = useLoading();
   const { showNotification } = useNotification();
 
+  const setPortalIntent = useCallback((intent: PortalIntent) => {
+    AuthService.setStoredPortalIntent(intent);
+    setPortalIntentState(intent);
+  }, []);
+
+  const clearAuthConflict = useCallback(() => {
+    setAuthConflict(null);
+  }, []);
+
   const userRole = useMemo<UserRole>(() => {
-    return resolveUserRole(userProfile, firebaseUser?.emailVerified === true);
+    return resolveUserRole(userProfile, {
+      emailVerified: firebaseUser?.emailVerified === true,
+      phoneNumber: firebaseUser?.phoneNumber || null,
+    });
   }, [userProfile, firebaseUser]);
+
+  const vendorLifecycle = useMemo<VendorLifecycleStatus>(() => {
+    if (explicitLifecycle && explicitLifecycle !== 'NONE') return explicitLifecycle;
+    return resolveVendorLifecycle(vendorProfile, userProfile);
+  }, [explicitLifecycle, vendorProfile, userProfile]);
+
+  const canSell = useMemo<boolean>(() => {
+    return canVendorSell(vendorLifecycle, userProfile);
+  }, [vendorLifecycle, userProfile]);
 
   const isAuthenticated = useMemo<boolean>(() => {
     return !!firebaseUser;
   }, [firebaseUser]);
 
-  // Roles are authorization data and must always come from the current
-  // Firestore profile. Never restore them from browser storage.
-  const updateAndCacheProfile = useCallback((profile: UserProfile | null) => {
+  const updateAndCacheProfile = useCallback((profile: UserProfile | null, vendor: any | null = null, lifecycle: VendorLifecycleStatus | null = null) => {
     setUserProfile(profile);
+    setVendorProfile(vendor);
+    setExplicitLifecycle(lifecycle);
     try {
       localStorage.removeItem('biocart_cached_user_profile');
-    } catch { /* Storage may be disabled; authorization remains server-backed. */ }
+    } catch { /* ignore */ }
   }, []);
 
-  // Check for redirect result on app load (e.g. returning from mobile Google sign-in)
+  // Check for redirect result on app load
   useEffect(() => {
     AuthService.checkRedirectResult()
       .then((user) => {
@@ -75,123 +121,210 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
   }, [showNotification]);
 
-  // Unified, safe customer profile provisioning and synchronization
-  const provisionOrFetchProfile = useCallback(async (user: FirebaseUser): Promise<UserProfile | null> => {
-    try {
+  /**
+   * Authoritative identity & role resolution:
+   * - Deduplicates concurrent calls per (uid, portalIntent) so auth listener and explicit sign-in share one resolution.
+   * - Fast-paths already-provisioned users via Firestore reads (avoiding redundant Cloud Function cold-starts on navigation/reload),
+   *   while calling backend `resolveAuthenticatedIdentity` for new users, cross-UID conflict checks, missing vendor stores, and admin elevation.
+   */
+  const provisionOrFetchProfile = useCallback((user: FirebaseUser, intentOverride?: PortalIntent): Promise<UserProfile | null> => {
+    const activeIntent = intentOverride || AuthService.getStoredPortalIntent();
+    const key = `${user.uid}:${activeIntent}`;
+    const existingFlight = inFlightProvisionRef.current.get(key);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const run = (async (): Promise<UserProfile | null> => {
+      await AuthService.waitPendingRegistration();
+
       const userEmail = user.email?.toLowerCase();
       const isAuthorizedAdmin = user.emailVerified && (
         userEmail === 'sinfoxmedia@gmail.com' || userEmail === 'tagoresubhash2001@gmail.com'
       );
 
-      // 1. Check if user profile already exists in Firestore
-      const existing = await UserService.getUserProfile(user.uid);
-      if (existing) {
-        let currentProfile = existing;
+      // Fast-path existing provisioned identities directly from Firestore (~10ms)
+      try {
+        const fastExisting = await UserService.getUserProfile(user.uid);
+        if (fastExisting) {
+          const role = String(fastExisting.role || 'customer');
+          if (isAuthorizedAdmin && role !== 'super_admin' && role !== 'admin') {
+            // Needs backend elevation via resolveAuthenticatedIdentity below
+          } else if (activeIntent === 'admin' && role !== 'admin' && role !== 'super_admin') {
+            setAuthConflict({
+              status: 'unauthorized_admin',
+              message: 'This account does not have BioCart Administrator privileges.',
+            });
+            updateAndCacheProfile(null, null, null);
+            return null;
+          } else if (role === 'admin' || role === 'super_admin') {
+            setAuthConflict(null);
+            updateAndCacheProfile(fastExisting, null, 'NONE');
+            return fastExisting;
+          } else if (role === 'vendor') {
+            let vData: any = null;
+            const targetVendorId = fastExisting.vendorId || user.uid;
+            const directSnap = await getDoc(doc(db, 'vendors', targetVendorId)).catch(() => null);
+            if (directSnap && directSnap.exists()) {
+              vData = { id: directSnap.id, ...directSnap.data() };
+            } else {
+              const ownerSnap = await getDocs(
+                query(collection(db, 'vendors'), where('ownerUid', '==', user.uid), limit(1))
+              ).catch(() => null);
+              if (ownerSnap && !ownerSnap.empty) {
+                const firstDoc = ownerSnap.docs[0];
+                vData = { id: firstDoc.id, ...firstDoc.data() };
+              }
+            }
+            if (vData) {
+              const lifecycle = resolveVendorLifecycle(vData, fastExisting);
+              setAuthConflict(null);
+              updateAndCacheProfile(fastExisting, vData, lifecycle);
+              return fastExisting;
+            }
+            // Fall through to backend callable if vendor doc needs reconciliation
+          } else if (role === 'customer' && isValidCustomerId(fastExisting.customerId)) {
+            setAuthConflict(null);
+            updateAndCacheProfile(fastExisting, null, 'NONE');
+            return fastExisting;
+          }
+        }
+      } catch (fastErr) {
+        console.warn('[AuthContext] fast Firestore profile read skipped:', fastErr);
+      }
 
-        // If this is an authorized admin whose role is not yet super_admin or admin, elevate via callable
-        if (isAuthorizedAdmin && currentProfile.role !== 'super_admin' && currentProfile.role !== 'admin') {
-          try {
-            await AuthService.provisionVerifiedOwner();
-            const elevated = await UserService.getUserProfile(user.uid);
-            if (elevated) currentProfile = elevated;
-          } catch (elevErr) {
-            console.warn('Admin elevation failed:', elevErr);
+      try {
+        const resolved = await AuthService.resolveAuthenticatedIdentity(activeIntent);
+        if (resolved.status === 'conflict') {
+          setAuthConflict({
+            status: 'conflict',
+            conflictRole: resolved.conflictRole,
+            reason: resolved.reason,
+            message: resolved.message || 'An account already exists with this email or mobile number under another sign-in method.',
+          });
+          updateAndCacheProfile(null, null, null);
+          return null;
+        }
+        if (resolved.status === 'unauthorized_admin') {
+          setAuthConflict({
+            status: 'unauthorized_admin',
+            message: resolved.message || 'This account does not have BioCart Administrator privileges.',
+          });
+          updateAndCacheProfile(null, null, null);
+          return null;
+        }
+
+        setAuthConflict(null);
+        const profile = resolved.profile || null;
+        const vendor = resolved.vendor || null;
+        const lifecycle = resolved.lifecycleStatus || resolveVendorLifecycle(vendor, profile);
+        updateAndCacheProfile(profile, vendor, lifecycle);
+        if (resolved.created) {
+          await user.getIdToken(true).catch(() => undefined);
+        }
+        return profile;
+      } catch (callableErr: any) {
+        // Fallback ONLY if callable unreachable
+        console.warn('[AuthContext] resolveAuthenticatedIdentity fallback lookup:', callableErr?.message || callableErr);
+
+        const existing = await UserService.getUserProfile(user.uid);
+        if (existing) {
+          let currentProfile = existing;
+          if (isAuthorizedAdmin && currentProfile.role !== 'super_admin' && currentProfile.role !== 'admin') {
+            try {
+              await AuthService.provisionVerifiedOwner();
+              const elevated = await UserService.getUserProfile(user.uid);
+              if (elevated) currentProfile = elevated;
+            } catch (elevErr) {
+              console.warn('Admin elevation failed:', elevErr);
+            }
+          }
+          if (currentProfile.role === 'customer' && !isValidCustomerId(currentProfile.customerId)) {
+            try {
+              currentProfile = await ensureCustomerIdForProfile(currentProfile);
+            } catch { /* ignore */ }
+          }
+          updateAndCacheProfile(currentProfile, null, null);
+          setAuthConflict(null);
+          return currentProfile;
+        }
+
+        if (isAuthorizedAdmin) {
+          await AuthService.provisionVerifiedOwner();
+          const ownerProfile = await UserService.getUserProfile(user.uid);
+          if (ownerProfile) {
+            updateAndCacheProfile(ownerProfile, null, null);
+            setAuthConflict(null);
+            return ownerProfile;
           }
         }
 
-        // Safely backfill Customer ID for existing customers if missing
-        if (currentProfile.role === 'customer' && !isValidCustomerId(currentProfile.customerId)) {
-          try {
-            currentProfile = await ensureCustomerIdForProfile(currentProfile);
-          } catch (cidErr) {
-            console.warn('Customer ID backfill deferred:', cidErr);
-          }
+        if (activeIntent === 'admin') {
+          setAuthConflict({
+            status: 'unauthorized_admin',
+            message: 'This account does not have BioCart Administrator privileges.',
+          });
+          updateAndCacheProfile(null, null, null);
+          return null;
         }
 
-        // Safe non-destructive update: update lastLoginAt and fill missing non-authoritative details
-        const updates: Partial<UserProfile> = {
+        if (activeIntent === 'vendor') {
+          throw new Error('Unable to register or resolve vendor identity right now. Please retry.');
+        }
+
+        let allocatedCustomerId: string | undefined;
+        try {
+          allocatedCustomerId = await allocateNextCustomerId(new Date());
+        } catch { /* ignore */ }
+
+        const newProfile: UserProfile = {
+          uid: user.uid,
+          email: user.email || '',
+          name: (user.displayName && user.displayName.trim().length >= 2)
+            ? user.displayName.trim()
+            : (user.email ? user.email.split('@')[0] : 'BioCart Customer'),
+          role: 'customer',
+          status: 'active',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
           lastLoginAt: new Date().toISOString(),
         };
-        if (user.email && !currentProfile.email) updates.email = user.email;
-        if (user.photoURL && !currentProfile.photoURL) updates.photoURL = user.photoURL;
-        if (user.phoneNumber && !currentProfile.phoneNumber) {
-          updates.phoneNumber = user.phoneNumber;
-          updates.phone = user.phoneNumber;
+        if (allocatedCustomerId) newProfile.customerId = allocatedCustomerId;
+        if (user.phoneNumber) {
+          newProfile.phoneNumber = user.phoneNumber;
+          newProfile.phone = user.phoneNumber;
         }
-        if (user.displayName && (!currentProfile.name || currentProfile.name === 'BioCart Customer' || currentProfile.name === 'BioCart User')) {
-          updates.name = user.displayName;
-        }
-
-        await UserService.updateProfile(user.uid, updates).catch((err) => {
-          console.warn('Non-critical profile field sync failed:', err);
-        });
-        return { ...currentProfile, ...updates };
+        if (user.photoURL) newProfile.photoURL = user.photoURL;
+        await UserService.saveProfile(newProfile);
+        updateAndCacheProfile(newProfile, null, null);
+        setAuthConflict(null);
+        return newProfile;
       }
+    })().finally(() => {
+      inFlightProvisionRef.current.delete(key);
+    });
 
-      // 2. Owner & Admin special provisioning via callable
-      if (isAuthorizedAdmin) {
-        await AuthService.provisionVerifiedOwner();
-        const ownerProfile = await UserService.getUserProfile(user.uid);
-        if (ownerProfile) return ownerProfile;
-      }
+    inFlightProvisionRef.current.set(key, run);
+    return run;
+  }, [updateAndCacheProfile]);
 
-      // 3. New customer creation: strictly default customer role and active status
-      // Allocate permanent Customer ID for genuine new customer
-      let allocatedCustomerId: string | undefined;
-      try {
-        allocatedCustomerId = await allocateNextCustomerId(new Date());
-      } catch (cidErr) {
-        console.warn('Initial customer ID allocation deferred:', cidErr);
-      }
-
-      const newProfile: UserProfile = {
-        uid: user.uid,
-        email: user.email || '',
-        name: (user.displayName && user.displayName.trim().length >= 2)
-          ? user.displayName.trim()
-          : (user.email ? user.email.split('@')[0] : 'BioCart Customer'),
-        role: 'customer',
-        status: 'active',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        lastLoginAt: new Date().toISOString(),
-      };
-      if (allocatedCustomerId) {
-        newProfile.customerId = allocatedCustomerId;
-      }
-      if (user.phoneNumber) {
-        newProfile.phoneNumber = user.phoneNumber;
-        newProfile.phone = user.phoneNumber;
-      }
-      if (user.photoURL) {
-        newProfile.photoURL = user.photoURL;
-      }
-
-      await UserService.saveProfile(newProfile);
-      return newProfile;
-    } catch (err) {
-      console.error('Error during profile provisioning:', err);
-      throw err;
-    }
-  }, []);
-
-  // Refresh or fetch the latest profile details from Firestore
   const refreshProfile = useCallback(async () => {
     if (!firebaseUser) {
-      updateAndCacheProfile(null);
+      updateAndCacheProfile(null, null, null);
+      setAuthConflict(null);
       return;
     }
     try {
-      const profile = await provisionOrFetchProfile(firebaseUser);
-      updateAndCacheProfile(profile);
+      await firebaseUser.reload().catch(() => undefined);
+      await firebaseUser.getIdToken(true).catch(() => undefined);
+      await provisionOrFetchProfile(firebaseUser);
     } catch (error) {
       console.error('Failed to sync user profile:', error);
-      updateAndCacheProfile(null);
+      updateAndCacheProfile(null, null, null);
       showNotification('Unable to sync profile. Check network connection.', 'warning');
     }
   }, [firebaseUser, provisionOrFetchProfile, updateAndCacheProfile, showNotification]);
 
-  // Synchronize on Auth state change
   useEffect(() => {
     const unsubscribe = AuthService.onAuthStateChanged(async (user) => {
       setIsAuthenticating(true);
@@ -200,17 +333,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (user) {
         try {
           if (user.email?.toLowerCase() === 'sinfoxmedia@gmail.com') {
-            await user.reload();
+            await user.reload().catch(() => undefined);
           }
-          const profile = await provisionOrFetchProfile(user);
-          updateAndCacheProfile(profile);
+          await provisionOrFetchProfile(user);
         } catch (error) {
           console.error('Error in session provisioning:', error);
-          updateAndCacheProfile(null);
+          updateAndCacheProfile(null, null, null);
           showNotification('Unable to verify your account profile. Please retry.', 'warning');
         }
       } else {
-        updateAndCacheProfile(null);
+        updateAndCacheProfile(null, null, null);
+        setAuthConflict(null);
       }
       setIsAuthenticating(false);
     });
@@ -218,12 +351,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, [provisionOrFetchProfile, updateAndCacheProfile, showNotification]);
 
-  const loginWithEmail = useCallback(async (email: string, password: string) => {
+  const loginWithEmail = useCallback(async (email: string, password: string, intent?: PortalIntent) => {
+    if (intent) setPortalIntent(intent);
     startLoading('Verifying credentials...');
     try {
       const user = await AuthService.login(email, password);
-      if (user.emailVerified) showNotification('Signed in successfully', 'success');
-      else showNotification('Verification link sent. Verify your email, then sign in again for admin access.', 'warning');
+      const effectiveIntent = intent || AuthService.getStoredPortalIntent();
+      await provisionOrFetchProfile(user, effectiveIntent);
+      if (user.emailVerified) {
+        showNotification('Signed in successfully', 'success');
+      } else {
+        showNotification('Signed in. Please verify your email from the verification link sent to your inbox.', 'info');
+      }
     } catch (err: any) {
       const norm = normalizeError(err);
       showNotification(norm.message, 'error');
@@ -231,19 +370,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       stopLoading();
     }
-  }, [startLoading, stopLoading, showNotification]);
+  }, [startLoading, stopLoading, showNotification, setPortalIntent, provisionOrFetchProfile]);
 
   const registerWithEmail = useCallback(async (
-    email: string, 
-    password: string, 
+    email: string,
+    password: string,
     name: string,
     phoneNumber?: string,
-    location?: string
+    location?: string,
+    intent?: PortalIntent
   ) => {
+    const effectiveIntent: PortalIntent = intent === 'vendor' ? 'vendor' : (intent || AuthService.getStoredPortalIntent());
+    const safeIntent: PortalIntent = effectiveIntent === 'vendor' ? 'vendor' : 'customer';
+    setPortalIntent(safeIntent);
     startLoading('Creating secure account...');
     try {
-      await AuthService.register(email, password, name, phoneNumber, location);
-      showNotification('Account created. Check your email and verify it before signing in.', 'success');
+      const user = await AuthService.register(email, password, name, phoneNumber, location, safeIntent);
+      await provisionOrFetchProfile(user, safeIntent);
+      showNotification(
+        safeIntent === 'vendor'
+          ? 'Vendor account created! Verify your email and complete your onboarding details.'
+          : 'Account created! Check your email for the verification link.',
+        'success'
+      );
     } catch (err: any) {
       const norm = normalizeError(err);
       showNotification(norm.message, 'error');
@@ -251,23 +400,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       stopLoading();
     }
-  }, [startLoading, stopLoading, showNotification]);
+  }, [startLoading, stopLoading, showNotification, setPortalIntent, provisionOrFetchProfile]);
 
-  const loginWithGoogle = useCallback(async () => {
+  const loginWithGoogle = useCallback(async (intent?: PortalIntent) => {
+    if (intent) setPortalIntent(intent);
     startLoading('Connecting to Google...');
     try {
       const user = await AuthService.loginWithGoogle();
       if (user) {
-        // Explicitly await profile provisioning so session and user profile are ready
-        try {
-          const profile = await provisionOrFetchProfile(user);
-          updateAndCacheProfile(profile);
-        } catch (provisionErr) {
-          console.warn('Post-login profile provisioning error:', provisionErr);
-        }
+        await provisionOrFetchProfile(user, intent || AuthService.getStoredPortalIntent());
         showNotification('Google Sign-In completed successfully', 'success');
       }
-      // If null, mobile redirect flow has been initiated
     } catch (err: any) {
       const norm = normalizeError(err);
       if (norm.code !== 'auth/popup-closed-by-user' && norm.code !== 'auth/cancelled-popup-request') {
@@ -277,7 +420,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       stopLoading();
     }
-  }, [startLoading, stopLoading, showNotification, provisionOrFetchProfile, updateAndCacheProfile]);
+  }, [startLoading, stopLoading, showNotification, provisionOrFetchProfile, setPortalIntent]);
 
   const sendPhoneOtp = useCallback(async (phoneNumber: string, containerId: string = 'recaptcha-container'): Promise<ConfirmationResult> => {
     startLoading('Sending verification code via SMS...');
@@ -294,11 +437,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [startLoading, stopLoading, showNotification]);
 
-  const verifyPhoneOtp = useCallback(async (confirmation: ConfirmationResult, otpCode: string): Promise<void> => {
+  const verifyPhoneOtp = useCallback(async (confirmation: ConfirmationResult, otpCode: string, intent?: PortalIntent): Promise<void> => {
+    if (intent) setPortalIntent(intent);
     startLoading('Verifying code...');
     try {
-      await AuthService.verifyPhoneOtp(confirmation, otpCode);
-      showNotification('Phone verification successful! Welcome to BioCart.', 'success');
+      const user = await AuthService.verifyPhoneOtp(confirmation, otpCode);
+      await provisionOrFetchProfile(user, intent || AuthService.getStoredPortalIntent());
+      showNotification('Phone verification successful!', 'success');
     } catch (err: any) {
       const norm = normalizeError(err);
       showNotification(norm.message, 'error');
@@ -306,12 +451,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       stopLoading();
     }
-  }, [startLoading, stopLoading, showNotification]);
+  }, [startLoading, stopLoading, showNotification, setPortalIntent, provisionOrFetchProfile]);
 
   const logout = useCallback(async () => {
     startLoading('Logging out securely...');
     try {
       await AuthService.logout();
+      AuthService.clearStoredPortalIntent();
+      setPortalIntentState('customer');
+      setAuthConflict(null);
+      updateAndCacheProfile(null, null, null);
       showNotification('Logged out successfully', 'info');
     } catch (err: any) {
       const norm = normalizeError(err);
@@ -320,14 +469,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       stopLoading();
     }
-  }, [startLoading, stopLoading, showNotification]);
+  }, [startLoading, stopLoading, showNotification, updateAndCacheProfile]);
 
   const resetPassword = useCallback(async (email: string) => {
     startLoading('Sending reset link...');
     try {
       await AuthService.resetPassword(email);
-      // Firebase does not reveal whether the address has a password (email-enumeration protection),
-      // so the message covers both cases honestly.
       showNotification('If this email has a BioCart password, a reset link is on its way from noreply@bio-cart.firebaseapp.com (check Spam too). Accounts created with Google have no password — use "Continue with Google".', 'success');
     } catch (err: any) {
       const norm = normalizeError(err);
@@ -373,6 +520,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const value = useMemo(() => ({
     firebaseUser,
     userProfile,
+    vendorProfile,
+    vendorLifecycle,
+    canSell,
+    authConflict,
+    portalIntent,
+    setPortalIntent,
+    clearAuthConflict,
     isAuthenticated,
     isAuthenticating,
     userRole,
@@ -390,6 +544,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }), [
     firebaseUser,
     userProfile,
+    vendorProfile,
+    vendorLifecycle,
+    canSell,
+    authConflict,
+    portalIntent,
+    setPortalIntent,
+    clearAuthConflict,
     isAuthenticated,
     isAuthenticating,
     userRole,

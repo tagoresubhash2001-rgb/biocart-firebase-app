@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useApp } from '../context/AppContext';
-
 import { BioCartLoader } from '../components/ui/BioCartLoader';
+import { PortalIntent } from '../utils/authz';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -10,20 +10,28 @@ interface AuthGuardProps {
 }
 
 /**
- * Access Control Guard: Blocks unauthenticated users, redirects to safe tabs,
- * and triggers Auth popup if necessary.
+ * Access Control Guard: Blocks unauthenticated users on protected portals
+ * while tagging AuthContext with the portal's role intent (customer | vendor | admin).
  */
 export const AuthGuard: React.FC<AuthGuardProps> = ({ children, fallback }) => {
-  const { isAuthenticated, isAuthenticating } = useAuth();
+  const { isAuthenticated, isAuthenticating, setPortalIntent } = useAuth();
   const { setTab, setSubView, setAuthModalOpen, setAuthModalMode } = useApp();
 
+  const portalContext: PortalIntent = React.useMemo(() => {
+    if (typeof window === 'undefined') return 'customer';
+    const path = window.location.pathname.toLowerCase();
+    if (path.startsWith('/admin')) return 'admin';
+    if (path.startsWith('/vendor')) return 'vendor';
+    return 'customer';
+  }, []);
+
   useEffect(() => {
+    setPortalIntent(portalContext);
     if (!isAuthenticating && !isAuthenticated) {
-      // Trigger the auth modal to let them log in
       setAuthModalMode('login');
       setAuthModalOpen(true);
     }
-  }, [isAuthenticated, isAuthenticating, setAuthModalOpen, setAuthModalMode]);
+  }, [isAuthenticated, isAuthenticating, portalContext, setPortalIntent, setAuthModalOpen, setAuthModalMode]);
 
   if (isAuthenticating) {
     return (
@@ -37,7 +45,14 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children, fallback }) => {
     if (fallback) {
       return <>{fallback}</>;
     }
-    
+
+    const subtitle =
+      portalContext === 'admin'
+        ? 'Sign in with an authorized BioCart Administrator account to access the Admin Console.'
+        : portalContext === 'vendor'
+        ? 'Sign in with your BioCart Vendor account to access your Vendor Portal and onboarding dashboard.'
+        : 'Please sign in with your authorized BioCart account credentials to access this portal.';
+
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-slate-50 dark:bg-charcoal-950 p-6 text-center z-50 fixed inset-0">
         <div className="p-4 bg-emerald-100 dark:bg-emerald-900/30 text-[#004643] dark:text-emerald-400 rounded-full mb-6 shadow-sm">
@@ -47,11 +62,12 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children, fallback }) => {
         </div>
         <h2 className="text-2xl font-bold font-display text-slate-900 dark:text-white mb-2">Secure Authentication Required</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300 mb-8 max-w-md mx-auto font-medium">
-          Please sign in with your authorized BioCart account credentials to access this portal.
+          {subtitle}
         </p>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap justify-center gap-3">
           <button
             onClick={() => {
+              setPortalIntent(portalContext);
               setAuthModalMode('login');
               setAuthModalOpen(true);
             }}
@@ -59,8 +75,21 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children, fallback }) => {
           >
             Sign In Now
           </button>
+          {portalContext === 'vendor' && (
+            <button
+              onClick={() => {
+                setAuthModalOpen(false);
+                setSubView(null);
+                setTab('vendor-onboarding');
+              }}
+              className="px-6 py-3 bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 rounded-xl text-sm font-bold transition-colors shadow-sm cursor-pointer"
+            >
+              Register as New Vendor
+            </button>
+          )}
           <button
             onClick={() => {
+              setAuthModalOpen(false);
               setSubView(null);
               setTab('home');
               window.location.hash = '';

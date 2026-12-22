@@ -516,7 +516,7 @@ test('Assignments, coupons, and counters enforce least-privilege read isolation'
   await assertFails(setDoc(doc(dbAdmin, 'counters', 'customers'), { currentSerial: 99 }));
 });
 
-test('Pending vendor can upload private catalog draft images in Storage but cannot publish or write vendor_products', async () => {
+test('Pending vendor can upload private KYC documents in Storage but cannot create catalog submissions, publish, or write products/vendor_products', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'users', 'vendorPending'), {
@@ -535,17 +535,67 @@ test('Pending vendor can upload private catalog draft images in Storage but cann
     });
   });
 
+  const dbPending = testEnv.authenticatedContext('vendorPending', { email_verified: true }).firestore();
+  const dbCust = testEnv.authenticatedContext('cust1', { email_verified: true }).firestore();
+  const dbVendorB = testEnv.authenticatedContext('vendorB', { email_verified: true }).firestore();
   const stPending = testEnv.authenticatedContext('vendorPending', { email_verified: true }).storage();
+  const stOther = testEnv.authenticatedContext('vendorB', { email_verified: true }).storage();
   const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
+  // Pending vendor CAN read own vendor profile & upload/read own KYC documents
+  await assertSucceeds(getDoc(doc(dbPending, 'vendors', 'vendorPending')));
   await assertSucceeds(
+    stPending.ref('kyc/vendorPending/msme.png').put(pngBytes, { contentType: 'image/png' })
+  );
+  await assertSucceeds(stPending.ref('kyc/vendorPending/msme.png').getMetadata());
+
+  // Cross-vendor KYC access denied
+  await assertFails(stOther.ref('kyc/vendorPending/msme.png').getMetadata());
+
+  // Pending vendor CANNOT create products, inventory, or upload catalog/product assets
+  await assertFails(
+    setDoc(doc(dbPending, 'products', 'pending_illegal_1'), {
+      name: 'Pending Seller Blocked Product',
+      category: 'Seeds',
+      price: 100,
+      mrp: 120,
+      sku: 'P1',
+      vendorId: 'vendorPending',
+      approvalStatus: 'pending',
+      active: false,
+      shopVisible: false,
+      homepageVisible: false,
+    })
+  );
+  await assertFails(
+    setDoc(doc(dbPending, 'inventory', 'pending_illegal_1'), {
+      productId: 'pending_illegal_1',
+      vendorId: 'vendorPending',
+      quantity: 10,
+      reservedQuantity: 0,
+    })
+  );
+  await assertFails(
     stPending.ref('vendor_catalog_submissions/vendorPending/b1/s1/draft.png').put(pngBytes, { contentType: 'image/png' })
   );
-  await assertSucceeds(stPending.ref('vendor_catalog_submissions/vendorPending/b1/s1/draft.png').getMetadata());
   await assertFails(
     stPending.ref('vendor_products/vendorPending/p1/live.png').put(pngBytes, { contentType: 'image/png' })
   );
   await assertFails(
     stPending.ref('products/vendorPending/p1/live.png').put(pngBytes, { contentType: 'image/png' })
   );
+
+  // Pending vendor CANNOT self-approve or escalate status, and customers CANNOT create vendor accounts in Firestore
+  await assertFails(
+    updateDoc(doc(dbPending, 'vendors', 'vendorPending'), { status: 'active' })
+  );
+  await assertFails(
+    setDoc(doc(dbCust, 'users', 'cust1'), { uid: 'cust1', email: 'cust@biocart.in', name: 'Hacked', role: 'admin', status: 'active' })
+  );
+  await assertFails(
+    setDoc(doc(dbCust, 'vendors', 'cust1'), { id: 'cust1', ownerUid: 'cust1', status: 'active' })
+  );
+  // Suspended/other vendor isolation checks
+  await assertFails(getDoc(doc(dbPending, 'vendors', 'vendorA')));
+  await assertFails(updateDoc(doc(dbVendorB, 'vendors', 'vendorPending'), { storeName: 'Hijacked' }));
 });

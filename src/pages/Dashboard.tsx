@@ -77,7 +77,7 @@ export const Dashboard: React.FC = () => {
     setSubView
   } = useApp();
 
-  const { changePassword, sendEmailVerification, refreshProfile, firebaseUser, isAuthenticating } = useAuth();
+  const { changePassword, sendEmailVerification, refreshProfile, firebaseUser, isAuthenticating, userRole, authConflict, clearAuthConflict } = useAuth();
 
   // Tab state with hash parameter support (e.g. #dashboard?tab=wishlist)
   const [activeTab, setActiveTab] = useState<DashboardTab>(() => {
@@ -590,6 +590,78 @@ export const Dashboard: React.FC = () => {
     return (
       <div className="max-w-md mx-auto pt-32 pb-24 px-8 text-center bg-white rounded-3xl border border-slate-100 shadow-xl" id="dashboard-auth-loader">
         <BioCartLoader message="Synchronizing your BioCart customer profile and order history..." size="md" />
+      </div>
+    );
+  }
+
+  if (authConflict) {
+    return (
+      <div className="max-w-md mx-auto pt-32 pb-16 px-8 text-center bg-white rounded-3xl border border-amber-200 shadow-xl my-8">
+        <div className="w-16 h-16 bg-amber-50 text-amber-700 rounded-full mx-auto flex items-center justify-center mb-4">
+          <AlertCircle className="w-8 h-8" />
+        </div>
+        <h3 className="font-display font-bold text-xl text-slate-900">Account Sign-In Conflict</h3>
+        <p className="text-sm text-slate-600 my-4 leading-relaxed">{authConflict.message}</p>
+        <button
+          onClick={async () => {
+            clearAuthConflict();
+            await logout();
+          }}
+          className="w-full py-3 bg-slate-900 text-white rounded-xl text-sm font-semibold cursor-pointer"
+        >
+          Sign Out &amp; Use Correct Account
+        </button>
+      </div>
+    );
+  }
+
+  if (userRole === 'vendor') {
+    return (
+      <div className="max-w-md mx-auto pt-32 pb-16 px-8 text-center bg-white rounded-3xl border border-emerald-200 shadow-xl my-8" id="vendor-account-portal-redirect">
+        <div className="w-16 h-16 bg-emerald-50 text-emerald-700 rounded-full mx-auto flex items-center justify-center mb-4">
+          <ShieldCheck className="w-8 h-8" />
+        </div>
+        <h3 className="font-display font-bold text-xl text-slate-900">BioCart Vendor Account</h3>
+        <p className="text-sm text-slate-600 my-4 leading-relaxed">
+          This account is registered as a <strong>BioCart Vendor</strong> and is isolated from Customer accounts. Continue to your Vendor Portal.
+        </p>
+        <div className="flex flex-col gap-3">
+          <button
+            onClick={() => setSubView('vendor')}
+            className="w-full py-3 bg-[#004643] hover:bg-[#003532] text-white rounded-xl text-sm font-bold cursor-pointer"
+          >
+            Open Vendor Portal
+          </button>
+          <button
+            onClick={() => {
+              setSubView(null);
+              setTab('shop');
+            }}
+            className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold cursor-pointer"
+          >
+            Browse Storefront
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (userRole === 'admin' || userRole === 'super_admin') {
+    return (
+      <div className="max-w-md mx-auto pt-32 pb-16 px-8 text-center bg-white rounded-3xl border border-emerald-200 shadow-xl my-8" id="admin-account-portal-redirect">
+        <div className="w-16 h-16 bg-emerald-50 text-emerald-700 rounded-full mx-auto flex items-center justify-center mb-4">
+          <ShieldCheck className="w-8 h-8" />
+        </div>
+        <h3 className="font-display font-bold text-xl text-slate-900">BioCart Administrator Account</h3>
+        <p className="text-sm text-slate-600 my-4 leading-relaxed">
+          You are signed in as a BioCart Administrator. Open the Admin Console directly.
+        </p>
+        <button
+          onClick={() => setSubView('admin')}
+          className="w-full py-3 bg-[#004643] hover:bg-[#003532] text-white rounded-xl text-sm font-bold cursor-pointer"
+        >
+          Open Admin Console
+        </button>
       </div>
     );
   }

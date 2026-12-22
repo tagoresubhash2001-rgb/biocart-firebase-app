@@ -49,7 +49,7 @@ export const AuthModal: React.FC = () => {
     addToast
   } = useApp();
 
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, portalIntent, setPortalIntent } = useAuth();
 
   // Email / Password Form State
   const [email, setEmail] = useState('');
@@ -247,19 +247,38 @@ export const AuthModal: React.FC = () => {
               <BioCartLogo size="md" showTagline={false} />
             </div>
             <h3 className="font-display font-bold text-2xl text-nature-900 dark:text-nature-400 text-center">
-              {authModalMode === 'login' && 'Welcome to BioCart'}
-              {authModalMode === 'register' && 'Begin Healthy Life'}
+              {authModalMode === 'login' && (portalIntent === 'admin' ? 'Admin Portal Sign-In' : portalIntent === 'vendor' ? 'Vendor Portal Sign-In' : 'Welcome to BioCart')}
+              {authModalMode === 'register' && (portalIntent === 'vendor' ? 'Register Vendor Account' : 'Begin Healthy Life')}
               {authModalMode === 'forgot' && 'Reset Secure Access'}
-              {authModalMode === 'phone' && 'Mobile OTP Sign-In'}
+              {authModalMode === 'phone' && (portalIntent === 'vendor' ? 'Vendor Mobile OTP Sign-In' : 'Mobile OTP Sign-In')}
             </h3>
             <p className="text-sm text-charcoal-500 dark:text-slate-400 text-center mt-1 px-2">
-              {authModalMode === 'login' && 'Sign in to manage your sustainable garden items'}
-              {authModalMode === 'register' && 'Join BioCart — the organic marketplace'}
+              {authModalMode === 'login' && (portalIntent === 'admin' ? 'Authorized BioCart Administrators only' : portalIntent === 'vendor' ? 'Access your Vendor Dashboard & onboarding' : 'Sign in to manage your sustainable garden items')}
+              {authModalMode === 'register' && (portalIntent === 'vendor' ? 'Create a dedicated vendor account — never mixed with customer logins' : 'Join BioCart — the organic marketplace')}
               {authModalMode === 'forgot' && 'Type email to dispatch instant secure reset credentials'}
               {authModalMode === 'phone' && (phoneStep === 'input' 
                 ? 'Enter your mobile number to receive a 6-digit verification code' 
                 : `Enter the 6-digit code dispatched to ${countryCode} ${phoneNumber}`)}
             </p>
+            <div className="mt-3 inline-flex rounded-xl bg-slate-100 p-1 text-[11px] font-bold" id="auth-portal-switcher">
+              {(['customer', 'vendor', 'admin'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setPortalIntent(p);
+                    if (p === 'admin' && (authModalMode === 'register' || authModalMode === 'phone')) {
+                      setAuthModalMode('login');
+                    }
+                  }}
+                  className={`px-3 py-1 rounded-lg capitalize cursor-pointer transition-colors ${
+                    portalIntent === p ? 'bg-white text-emerald-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {p === 'admin' ? 'Admin' : p === 'vendor' ? 'Vendor' : 'Customer'}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* PHONE OTP FLOW */}
@@ -518,20 +537,22 @@ export const AuthModal: React.FC = () => {
                     <span>Continue with Google</span>
                   </button>
 
-                  {/* Sign in with Mobile OTP Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthModalMode('phone');
-                      setPhoneStep('input');
-                      setPhoneError(null);
-                    }}
-                    className="w-full flex items-center justify-center gap-2.5 py-3 px-4 bg-slate-50 hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl text-sm font-semibold text-nature-800 dark:text-nature-300 transition-all cursor-pointer"
-                    id="phone-otp-switch-btn"
-                  >
-                    <Phone className="w-4.5 h-4.5 text-nature-700 dark:text-nature-400 flex-shrink-0" />
-                    <span>Sign in with Mobile OTP</span>
-                  </button>
+                  {/* Sign in with Mobile OTP Button (not available for email-verified admin portal) */}
+                  {portalIntent !== 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthModalMode('phone');
+                        setPhoneStep('input');
+                        setPhoneError(null);
+                      }}
+                      className="w-full flex items-center justify-center gap-2.5 py-3 px-4 bg-slate-50 hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl text-sm font-semibold text-nature-800 dark:text-nature-300 transition-all cursor-pointer"
+                      id="phone-otp-switch-btn"
+                    >
+                      <Phone className="w-4.5 h-4.5 text-nature-700 dark:text-nature-400 flex-shrink-0" />
+                      <span>Sign in with Mobile OTP</span>
+                    </button>
+                  )}
                 </div>
               )}
             </>
@@ -540,30 +561,32 @@ export const AuthModal: React.FC = () => {
           <div className="h-[1px] bg-slate-100 dark:bg-white/5 my-5" />
 
           {/* Modal Footer Mode Switch */}
-          <div className="flex items-center justify-center gap-2 text-sm text-charcoal-500 dark:text-slate-400" id="auth-modal-footer">
-            <span>
-              {authModalMode === 'login' && "Don't have an account?"}
-              {authModalMode === 'register' && 'Already have an account?'}
-              {authModalMode === 'forgot' && 'Remember credentials?'}
-              {authModalMode === 'phone' && "Need a new account?"}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (authModalMode === 'login') setAuthModalMode('register');
-                else if (authModalMode === 'register') setAuthModalMode('login');
-                else if (authModalMode === 'forgot') setAuthModalMode('login');
-                else setAuthModalMode('register');
-              }}
-              className="font-semibold text-nature-700 hover:text-nature-600 dark:text-nature-400 dark:hover:text-nature-300 cursor-pointer"
-              id="auth-toggle-mode"
-            >
-              {authModalMode === 'login' && 'Register'}
-              {authModalMode === 'register' && 'Sign In'}
-              {authModalMode === 'forgot' && 'Back to Sign In'}
-              {authModalMode === 'phone' && 'Register with Email'}
-            </button>
-          </div>
+          {portalIntent !== 'admin' && (
+            <div className="flex items-center justify-center gap-2 text-sm text-charcoal-500 dark:text-slate-400" id="auth-modal-footer">
+              <span>
+                {authModalMode === 'login' && "Don't have an account?"}
+                {authModalMode === 'register' && 'Already have an account?'}
+                {authModalMode === 'forgot' && 'Remember credentials?'}
+                {authModalMode === 'phone' && "Need a new account?"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (authModalMode === 'login') setAuthModalMode('register');
+                  else if (authModalMode === 'register') setAuthModalMode('login');
+                  else if (authModalMode === 'forgot') setAuthModalMode('login');
+                  else setAuthModalMode('register');
+                }}
+                className="font-semibold text-nature-700 hover:text-nature-600 dark:text-nature-400 dark:hover:text-nature-300 cursor-pointer"
+                id="auth-toggle-mode"
+              >
+                {authModalMode === 'login' && 'Register'}
+                {authModalMode === 'register' && 'Sign In'}
+                {authModalMode === 'forgot' && 'Back to Sign In'}
+                {authModalMode === 'phone' && 'Register with Email'}
+              </button>
+            </div>
+          )}
         </motion.div>
       </div>
     </AnimatePresence>

@@ -16,7 +16,7 @@ import { Transaction } from 'firebase-admin/firestore';
 import * as crypto from 'node:crypto';
 import {
   db, FieldValue, REGION, CASHFREE_SECRETS, EKART_SECRETS, loadPolicy, MarketplacePolicy, getCaller, isAdminCaller,
-  requireAdmin, callerOwnsVendor, rateLimit, rupees, nowIso, cleanPhone, cleanPincode, audit, ORDER_STATUS,
+  requireAdmin, callerOwnsApprovedVendor, rateLimit, rupees, nowIso, cleanPhone, cleanPincode, audit, ORDER_STATUS,
   loadCourierRates,
 } from './core';
 import { priceOrder, PricingCoupon, PricingLineInput, PricingResult } from './pricing';
@@ -801,7 +801,7 @@ export const updateVendorOrderStatus = onCall({ region: REGION, secrets: [...CAS
   const vendorId = String(request.data?.vendorId || '');
   const next = String(request.data?.newStatus || '').toLowerCase();
   const admin = isAdminCaller(caller);
-  if (!admin && !(await callerOwnsVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'This order does not belong to your store.');
+  if (!admin && !(await callerOwnsApprovedVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'An approved vendor account is required to process orders.');
   const ref = db().collection('orders').doc(orderId).collection('vendor_orders').doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Order not found for this store.');

@@ -5,9 +5,41 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
-import { LayoutDashboard, Package, ShoppingBag, Wallet, Settings, Tag, LogOut, Menu, X, Upload, Bell, Smartphone, Boxes, Undo2, Store } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Package,
+  ShoppingBag,
+  Wallet,
+  Settings,
+  Tag,
+  LogOut,
+  Menu,
+  X,
+  Upload,
+  Bell,
+  Smartphone,
+  Boxes,
+  Undo2,
+  Store,
+  ClipboardCheck,
+  Lock,
+} from 'lucide-react';
+import { canVendorSell, resolveVendorLifecycle, VENDOR_LIFECYCLE_LABELS } from '../../utils/authz';
 
-export type VendorSection = 'dashboard' | 'products' | 'catalog' | 'orders' | 'returns' | 'inventory' | 'coupons' | 'wallet' | 'notifications' | 'vendor-app' | 'store' | 'settings';
+export type VendorSection =
+  | 'dashboard'
+  | 'onboarding'
+  | 'products'
+  | 'catalog'
+  | 'orders'
+  | 'returns'
+  | 'inventory'
+  | 'coupons'
+  | 'wallet'
+  | 'notifications'
+  | 'vendor-app'
+  | 'store'
+  | 'settings';
 
 interface Props {
   activeSection: VendorSection;
@@ -38,20 +70,33 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
     );
   }, [firebaseUser?.uid]);
 
-  // Resolved canonical business name and owner name
-  const displayBusinessName = vendorData?.storeName || vendorData?.businessName || (userProfile as any)?.businessName || 'BioCart Partner';
+  const lifecycle = resolveVendorLifecycle(vendorData, userProfile);
+  const sellingUnlocked = canVendorSell(lifecycle, userProfile);
+  const statusMeta = VENDOR_LIFECYCLE_LABELS[lifecycle];
+
+  const displayBusinessName = vendorData?.brandName || vendorData?.storeName || vendorData?.businessName || (userProfile as any)?.businessName || 'BioCart Partner';
   const displayOwnerName = vendorData?.ownerName || (userProfile?.name && !['biocart', 'biocart vendor', 'biocart user'].includes(userProfile.name.toLowerCase()) ? userProfile.name : '');
   const displayLogo = vendorData?.logo || (userProfile as any)?.logoUrl || null;
 
-  const navItems: { id: VendorSection; label: string; icon: React.FC<{ className?: string }>; nestedUnderProducts?: boolean; badge?: number }[] = [
+  const navItems: {
+    id: VendorSection;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    nestedUnderProducts?: boolean;
+    badge?: number;
+    requiresApproval?: boolean;
+  }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'products', label: 'My Products', icon: Package },
-    { id: 'catalog', label: 'Bulk Upload', icon: Upload, nestedUnderProducts: true },
-    { id: 'inventory', label: 'Inventory', icon: Boxes, nestedUnderProducts: true },
-    { id: 'orders', label: 'My Orders', icon: ShoppingBag },
-    { id: 'returns', label: 'Returns & Cancellations', icon: Undo2 },
+    ...(!sellingUnlocked
+      ? [{ id: 'onboarding' as VendorSection, label: 'Onboarding & Docs', icon: ClipboardCheck }]
+      : []),
+    { id: 'products', label: 'My Products', icon: Package, requiresApproval: true },
+    { id: 'catalog', label: 'Bulk Upload', icon: Upload, nestedUnderProducts: true, requiresApproval: true },
+    { id: 'inventory', label: 'Inventory', icon: Boxes, nestedUnderProducts: true, requiresApproval: true },
+    { id: 'orders', label: 'My Orders', icon: ShoppingBag, requiresApproval: true },
+    { id: 'returns', label: 'Returns & Cancellations', icon: Undo2, requiresApproval: true },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-    { id: 'coupons', label: 'Coupons', icon: Tag },
+    { id: 'coupons', label: 'Coupons', icon: Tag, requiresApproval: true },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
     { id: 'vendor-app', label: 'Download App', icon: Smartphone },
     { id: 'store', label: 'Store (Coming Soon)', icon: Store },
@@ -89,7 +134,7 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
         />
       )}
 
-      {/* Sidebar (Desktop fixed, Mobile sliding drawer) */}
+      {/* Sidebar */}
       <aside
         className={`w-64 bg-white border-r border-gray-200 flex flex-col fixed inset-y-0 z-50 transition-transform duration-300 ease-in-out md:translate-x-0 ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
@@ -110,37 +155,57 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
             {displayLogo ? (
               <img src={displayLogo} alt="Vendor Logo" className="w-8 h-8 rounded bg-white object-cover border border-gray-200" />
             ) : null}
-            <div className="flex flex-col">
+            <div className="flex flex-col min-w-0">
               <span className="truncate leading-tight">{displayBusinessName}</span>
               <span className="text-[10px] font-mono text-emerald-600 uppercase tracking-wider mt-1">Vendor Console</span>
             </div>
           </h1>
-          <p className="text-sm text-gray-500 mt-2 truncate">{displayOwnerName}</p>
+          <p className="text-sm text-gray-500 mt-1.5 truncate">{displayOwnerName}</p>
+          <span
+            className={`inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+              statusMeta.tone === 'emerald'
+                ? 'bg-emerald-100 text-emerald-800'
+                : statusMeta.tone === 'rose'
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {lifecycle.replaceAll('_', ' ')}
+          </span>
         </div>
         <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => { onSectionChange(item.id); setIsMobileOpen(false); }}
-              className={`w-full flex items-center justify-between gap-2 py-3 rounded-xl transition-all ${
-                item.nestedUnderProducts ? 'pl-8 pr-4 text-sm' : 'px-4'
-              } ${
-                activeSection === item.id ? 'bg-emerald-600 text-white font-semibold shadow-lg shadow-emerald-600/20' : 'text-slate-600 hover:text-slate-900 hover:bg-emerald-50'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <item.icon className={`${item.nestedUnderProducts ? 'w-4 h-4' : 'w-5 h-5'} shrink-0`} />
-                <span className="truncate text-left">{item.label}</span>
-              </span>
-              {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                  activeSection === item.id ? 'bg-white text-emerald-700' : 'bg-emerald-100 text-emerald-700'
-                }`}>
-                  {item.badge}
+          {navItems.map((item) => {
+            const locked = Boolean(item.requiresApproval && !sellingUnlocked);
+            return (
+              <button
+                key={item.id}
+                onClick={() => { onSectionChange(item.id); setIsMobileOpen(false); }}
+                className={`w-full flex items-center justify-between gap-2 py-3 rounded-xl transition-all cursor-pointer ${
+                  item.nestedUnderProducts ? 'pl-8 pr-4 text-sm' : 'px-4'
+                } ${
+                  activeSection === item.id
+                    ? 'bg-emerald-600 text-white font-semibold shadow-lg shadow-emerald-600/20'
+                    : locked
+                    ? 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-emerald-50'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <item.icon className={`${item.nestedUnderProducts ? 'w-4 h-4' : 'w-5 h-5'} shrink-0`} />
+                  <span className="truncate text-left">{item.label}</span>
                 </span>
-              )}
-            </button>
-          ))}
+                {locked ? (
+                  <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                ) : typeof item.badge === 'number' && item.badge > 0 ? (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    activeSection === item.id ? 'bg-white text-emerald-700' : 'bg-emerald-100 text-emerald-700'
+                  }`}>
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
         <div className="p-4 border-t border-gray-200">
           <button
@@ -159,10 +224,29 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
       <main className="flex-1 md:ml-64 p-4 md:p-8 overflow-x-hidden">
         <ErrorBoundary>
           <div className="max-w-7xl mx-auto">
-            {vendorData?.status === 'pending' && (
-              <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="vendor-pending-banner">
-                <strong>Your store is waiting for BioCart approval.</strong> You can add products, photos and stock now.
-                Customers will see your store, and orders and payouts start, once BioCart approves it.
+            {!sellingUnlocked && (
+              <div
+                className={`mb-5 rounded-2xl border px-4 py-3.5 text-sm flex flex-wrap items-center justify-between gap-3 ${
+                  lifecycle === 'REJECTED' || lifecycle === 'SUSPENDED'
+                    ? 'border-rose-200 bg-rose-50 text-rose-950'
+                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                }`}
+                data-testid="vendor-pending-banner"
+              >
+                <div>
+                  <strong>{statusMeta.label}:</strong> {statusMeta.description}
+                </div>
+                {lifecycle !== 'SUSPENDED' && activeSection !== 'onboarding' && (
+                  <button
+                    type="button"
+                    onClick={() => onSectionChange('onboarding')}
+                    className="px-3.5 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 cursor-pointer shrink-0"
+                  >
+                    {lifecycle === 'REGISTERED' || lifecycle === 'ONBOARDING_INCOMPLETE'
+                      ? 'Complete Onboarding'
+                      : 'View / Update Onboarding'}
+                  </button>
+                )}
               </div>
             )}
             {children}

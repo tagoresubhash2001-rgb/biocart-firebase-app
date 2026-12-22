@@ -373,8 +373,11 @@ export class AdminService {
         const d = docSnap.data();
         list.push({
           id: docSnap.id,
+            ...d,
             ownerUid: d.ownerUid || 'system',
-            storeName: d.storeName || '',
+            brandName: d.brandName || d.storeName || '',
+            businessName: d.businessName || d.storeName || '',
+            storeName: d.storeName || d.brandName || '',
             ownerName: d.ownerName || '',
             email: d.email || '',
             phone: d.phone || '',
@@ -384,7 +387,23 @@ export class AdminService {
             legal: d.legal || {},
             addresses: d.addresses || {},
             settlement: d.settlement || {},
-            status: ['pending', 'suspended', 'rejected'].includes(d.status) ? d.status : 'active',
+            documents: Array.isArray(d.documents) ? d.documents : [],
+            consents: d.consents || null,
+            onboardingStatus: d.onboardingStatus || '',
+            approvalStatus: d.approvalStatus || '',
+            adminFeedback: d.adminFeedback || '',
+            ekartPickupAlias: d.ekartPickupAlias || '',
+            status: [
+              'registered',
+              'onboarding_incomplete',
+              'pending',
+              'approved',
+              'active',
+              'suspended',
+              'rejected',
+            ].includes(String(d.status || '').toLowerCase())
+              ? (String(d.status).toLowerCase() as VendorItem['status'])
+              : 'active',
             commission: d.commission || { baseRateBps: Math.round(Number(d.commissionRate ?? d.commissionPercent ?? 10) * 100) },
             ...(d.rejectionReason ? { rejectionReason: d.rejectionReason } : {}),
             createdAt: d.createdAt || new Date().toISOString(),

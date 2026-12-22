@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { createHash, randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
-import { db, REGION, getCaller, requireAdmin, callerOwnsVendor, audit } from './core';
+import { db, REGION, getCaller, requireAdmin, callerOwnsApprovedVendor, audit } from './core';
 import { applyStockOnHand } from './policyAdmin';
 import { normalizeUnit, formatQuantity, quantityToGrams, buildSeoTitle, buildSeoDescription, buildDefaultDescription } from './productText';
 
@@ -211,12 +211,12 @@ function validateProduct(raw: any, requireComplete = true): CatalogProduct {
 }
 
 async function vendorContext(auth: any, vendorId: string) {
-  if (auth?.token?.email_verified !== true) {
-    throw new HttpsError('permission-denied', 'Verify your email before uploading product catalogs.');
+  if (auth?.token?.email_verified !== true && !auth?.token?.phone_number) {
+    throw new HttpsError('permission-denied', 'Verify your email or mobile number before uploading product catalogs.');
   }
   const caller = await getCaller(auth);
-  if (!(await callerOwnsVendor(caller, vendorId))) {
-    throw new HttpsError('permission-denied', 'An active verified vendor account is required.');
+  if (!(await callerOwnsApprovedVendor(caller, vendorId))) {
+    throw new HttpsError('permission-denied', 'An active verified vendor account is required (approved by BioCart Admin) before creating or submitting products.');
   }
   return caller;
 }

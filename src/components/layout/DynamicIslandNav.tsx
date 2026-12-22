@@ -69,7 +69,13 @@ export const DynamicIslandNav: React.FC = () => {
   // Use stable useCallback for all event handlers to optimize performance and prevent re-renders
   const handleProfileClick = useCallback(() => {
     if (user) {
-      setSubView('dashboard');
+      if (user.role === 'admin' || user.role === 'super_admin') {
+        setSubView('admin');
+      } else if (user.role === 'vendor') {
+        setSubView('vendor');
+      } else {
+        setSubView('dashboard');
+      }
     } else {
       setAuthModalOpen(true);
     }
@@ -440,6 +446,30 @@ export const DynamicIslandNav: React.FC = () => {
               </div>
 
               <div className="h-[1px] bg-black/10 dark:bg-white/10" />
+
+              <div className="flex flex-wrap gap-2 text-xs" id="mobile-menu-portals">
+                <button
+                  type="button"
+                  onClick={() => { setSubView(null); setTab('vendor-onboarding'); handleCloseMobileMenu(); }}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-900 font-semibold cursor-pointer"
+                >
+                  Vendor Onboarding
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSubView(null); setTab('vendor-login'); handleCloseMobileMenu(); }}
+                  className="px-3 py-2 rounded-xl bg-slate-100 text-slate-800 font-semibold cursor-pointer"
+                >
+                  Vendor Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSubView(null); setTab('admin-login'); handleCloseMobileMenu(); }}
+                  className="px-3 py-2 rounded-xl bg-slate-100 text-slate-800 font-semibold cursor-pointer"
+                >
+                  Admin Login
+                </button>
+              </div>
 
 
 

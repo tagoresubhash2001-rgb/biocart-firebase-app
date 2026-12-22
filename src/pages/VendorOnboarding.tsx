@@ -1,13 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
+import React from 'react';
 import {
   ArrowRight,
   BadgeCheck,
-  Ban,
   Box,
   Building2,
-  CheckCircle2,
   CircleHelp,
   FileText,
   IndianRupee,
@@ -17,10 +13,10 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { db, functions } from '../config/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useApp } from '../context/AppContext';
 import { useVendor } from '../hooks/useVendor';
+import { VendorOnboardingFlow } from '../components/vendor/VendorOnboardingFlow';
 
 const benefits = [
   {
@@ -155,89 +151,16 @@ const faqs = [
 ];
 
 export const VendorOnboarding: React.FC = () => {
-  const { firebaseUser, userProfile, sendEmailVerification } = useAuth();
-  const { setAuthModalOpen, setAuthModalMode, setSubView, addToast } = useApp();
-  const { vendorId } = useVendor();
-  // Owner rule (20 Dec 2026): firm name, owner name, phone, email (the signed-in account), pickup
-  // address + PIN, GSTIN (optional — Udyam when there is no GSTIN) and bank details. No documents.
-  const [form, setForm] = useState({
-    firmName: '',
-    ownerName: userProfile?.name || '',
-    phone: '',
-    addressLine1: '',
-    city: '',
-    state: '',
-    pinCode: '',
-    gstin: '',
-    udyam: '',
-    beneficiaryName: '',
-    bankName: '',
-    accountNumber: '',
-    confirmAccountNumber: '',
-    ifscCode: '',
-    accountType: 'current',
-  });
-  const [application, setApplication] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (userProfile?.name && !form.ownerName) {
-      setForm((prev) => ({ ...prev, ownerName: userProfile.name }));
-    }
-  }, [userProfile?.name]);
-
-  useEffect(() => {
-    if (!firebaseUser) return;
-    return onSnapshot(
-      doc(db, 'vendor_applications', firebaseUser.uid),
-      (s) => setApplication(s.exists() ? s.data() : null),
-      () => setApplication(null)
-    );
-  }, [firebaseUser]);
+  const { firebaseUser, userProfile } = useAuth();
+  const { setSubView } = useApp();
+  const { vendorId, vendorData } = useVendor();
 
   const start = () => {
     if (vendorId && userProfile?.role === 'vendor') {
       setSubView('vendor');
-      window.location.hash = 'vendor/dashboard';
-      return;
-    }
-    if (!firebaseUser) {
-      setAuthModalMode('register');
-      setAuthModalOpen(true);
       return;
     }
     document.getElementById('vendor-application')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!firebaseUser?.emailVerified) {
-      addToast('Verify your email address before applying.', 'error');
-      return;
-    }
-    if (form.accountNumber !== form.confirmAccountNumber) {
-      addToast('The two account numbers do not match.', 'warning');
-      return;
-    }
-    setBusy(true);
-    try {
-      // A token from before the email link was tapped still says "not verified": refresh it first.
-      await firebaseUser.reload().catch(() => undefined);
-      await firebaseUser.getIdToken(true).catch(() => undefined);
-      await httpsCallable(functions, 'registerVendorStore')({
-        firmName: form.firmName, ownerName: form.ownerName, phone: form.phone,
-        addressLine1: form.addressLine1, city: form.city, state: form.state, pinCode: form.pinCode,
-        gstin: form.gstin, udyam: form.udyam, source: 'web',
-        bank: { beneficiaryName: form.beneficiaryName, bankName: form.bankName, accountNumber: form.accountNumber, ifscCode: form.ifscCode, accountType: form.accountType },
-      });
-      addToast('Your store is registered! You can add products now; customers see them after BioCart approves your store.', 'success');
-      await firebaseUser.getIdToken(true).catch(() => undefined);
-      setTimeout(() => window.location.reload(), 1200);
-    } catch (err: any) {
-      addToast(err?.message || 'Could not submit your application.', 'error');
-    } finally {
-      setBusy(false);
-    }
   };
 
   return (
@@ -324,7 +247,8 @@ export const VendorOnboarding: React.FC = () => {
               <li>• Legal business details (Proprietorship / Partnership / LLP / Pvt Ltd / FPO)</li>
               <li>• PAN and GSTIN or Udyam registration details (where applicable)</li>
               <li>• Valid Indian pickup warehouse address with 6-digit serviceable PIN code</li>
-              <li>• Payout bank account (account number + IFSC). No document uploads needed.</li>
+              <li>• MSME / Udyam certificate and applicable business registration proof (PDF / Image)</li>
+              <li>• Payout bank account (account number + IFSC, stored privately)</li>
             </ul>
             <p className="text-xs text-slate-500 pt-2 border-t border-emerald-200/70">
               Bank details are stored privately and checked by BioCart before the first payout. BioCart never asks for passwords or OTPs. Commission is confirmed when your store is approved.
@@ -385,165 +309,27 @@ export const VendorOnboarding: React.FC = () => {
 
       {/* 13. Start Vendor Onboarding CTA & Authenticated Application Workflow */}
       <section id="vendor-application" className="max-w-7xl mx-auto px-5 sm:px-8 py-14 scroll-mt-8">
-        <div className="grid lg:grid-cols-[.85fr_1.15fr] gap-10 items-start">
+        <div className="grid lg:grid-cols-[.8fr_1.2fr] gap-10 items-start">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">13. Start Vendor Onboarding</p>
             <h2 className="text-3xl font-bold mt-2">Submit your BioCart Vendor Application</h2>
             <p className="text-slate-600 mt-3 leading-relaxed">
-              Only verified accounts may apply or access vendor catalog tools. Once approved by BioCart Admin, you can manage orders and submit products from both the Web Console and the BioCart Vendor Android APK.
+              Sign in or register as a Vendor first, enter your business &amp; payout bank details, upload MSME/registration documents securely, and accept our vendor agreement. You can immediately enter your Vendor Portal while awaiting approval.
             </p>
-            {application && (
-              <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
-                <p className="flex items-center gap-2 font-bold text-emerald-900">
-                  <CheckCircle2 className="w-5 h-5" />
-                  Application status: {String(application.status).replaceAll('_', ' ')}
-                </p>
-                {application.adminFeedback && (
-                  <p className="text-sm text-slate-700">BioCart feedback: {application.adminFeedback}</p>
-                )}
-              </div>
+            {firebaseUser && userProfile?.role === 'vendor' && (
+              <button
+                type="button"
+                onClick={() => setSubView('vendor')}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold hover:bg-emerald-100 cursor-pointer"
+              >
+                Open Vendor Portal <ArrowRight className="w-4 h-4" />
+              </button>
             )}
           </div>
 
-          {vendorId && userProfile?.role === 'vendor' ? (
-            <div className="bg-white rounded-2xl border border-emerald-200 p-8 shadow-sm space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                <CheckCircle2 className="w-4 h-4" />
-                BioCart Seller
-              </div>
-              <h3 className="text-xl font-bold text-slate-900">Your seller store is registered</h3>
-              <p className="text-sm text-slate-600">
-                Open your Vendor Console (or the BioCart Vendor app) to add products and stock. If your store is still waiting for approval, customers will see it as soon as BioCart approves it.
-              </p>
-              <button
-                type="button"
-                onClick={start}
-                className="inline-flex items-center gap-2 rounded-xl px-6 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
-              >
-                Go to Vendor Dashboard
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          ) : firebaseUser ? (
-            <form onSubmit={submit} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm grid sm:grid-cols-2 gap-4">
-              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700">Your business</p>
-              <Field label="Firm / business name *">
-                <input required maxLength={120} value={form.firmName} onChange={(e) => setForm({ ...form, firmName: e.target.value })} className={input} />
-              </Field>
-              <Field label="Owner name *">
-                <input required maxLength={120} value={form.ownerName} onChange={(e) => setForm({ ...form, ownerName: e.target.value })} className={input} />
-              </Field>
-              <Field label="Mobile number *">
-                <input required type="tel" inputMode="numeric" maxLength={14} placeholder="10-digit mobile" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={input} />
-              </Field>
-              <Field label="Email">
-                <input disabled value={firebaseUser.email || ''} className={`${input} bg-slate-50 text-slate-500`} />
-              </Field>
-              <Field label="GSTIN (optional)">
-                <input maxLength={15} placeholder="36ABCDE1234F1Z5" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
-              </Field>
-              <Field label={form.gstin ? 'Udyam number (optional)' : 'Udyam number * (needed without GSTIN)'}>
-                <input required={!form.gstin} maxLength={19} placeholder="UDYAM-TS-02-0012345" value={form.udyam} onChange={(e) => setForm({ ...form, udyam: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
-              </Field>
-
-              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700 pt-2">Pickup address (EKART collects parcels here)</p>
-              <Field label="Address line *" className="sm:col-span-2">
-                <input required maxLength={300} value={form.addressLine1} onChange={(e) => setForm({ ...form, addressLine1: e.target.value })} className={input} />
-              </Field>
-              <Field label="City *">
-                <input required maxLength={80} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className={input} />
-              </Field>
-              <Field label="State *">
-                <input required maxLength={80} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className={input} />
-              </Field>
-              <Field label="PIN code *">
-                <input required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '') })} className={input} />
-              </Field>
-              <div />
-
-              <p className="sm:col-span-2 text-xs font-bold uppercase tracking-widest text-emerald-700 pt-2">Payout bank account</p>
-              <Field label="Account holder name *">
-                <input required maxLength={120} value={form.beneficiaryName} onChange={(e) => setForm({ ...form, beneficiaryName: e.target.value })} className={input} />
-              </Field>
-              <Field label="Bank name *">
-                <input required maxLength={120} value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} className={input} />
-              </Field>
-              <Field label="Account number *">
-                <input required inputMode="numeric" autoComplete="off" maxLength={18} value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value.replace(/\D/g, '') })} className={`${input} font-mono`} />
-              </Field>
-              <Field label="Re-enter account number *">
-                <input required inputMode="numeric" autoComplete="off" maxLength={18} value={form.confirmAccountNumber} onChange={(e) => setForm({ ...form, confirmAccountNumber: e.target.value.replace(/\D/g, '') })} className={`${input} font-mono`} />
-              </Field>
-              <Field label="IFSC code *">
-                <input required maxLength={11} placeholder="SBIN0001234" value={form.ifscCode} onChange={(e) => setForm({ ...form, ifscCode: e.target.value.toUpperCase().replace(/\s/g, '') })} className={`${input} font-mono`} />
-              </Field>
-              <Field label="Account type">
-                <select value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value })} className={input}>
-                  <option value="current">Current</option>
-                  <option value="savings">Savings</option>
-                </select>
-              </Field>
-              <p className="sm:col-span-2 text-xs text-slate-500">No documents to upload. You can use the seller app and add products right away; customers see your store once BioCart approves it.</p>
-              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200">
-                <span>Signed in as {firebaseUser.email || firebaseUser.phoneNumber}.</span>
-                {firebaseUser.emailVerified ? (
-                  <span className="font-bold text-emerald-700">Email verified</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void sendEmailVerification()
-                        .then(() => addToast('Verification email sent. Check your inbox and reload.', 'success'))
-                        .catch((err) => addToast(err?.message || 'Could not send verification email.', 'error'))
-                    }
-                    className="font-bold text-amber-800 underline cursor-pointer"
-                  >
-                    Email not verified — resend link
-                  </button>
-                )}
-              </div>
-              <button
-                type="submit"
-                disabled={busy || !firebaseUser.emailVerified}
-                className="sm:col-span-2 justify-self-start rounded-xl px-6 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold disabled:opacity-50 cursor-pointer"
-              >
-                {busy ? 'Registering…' : 'Register my store'}
-              </button>
-            </form>
-          ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 flex flex-col items-start justify-center shadow-sm">
-              <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full mb-3">
-                <Ban className="w-3.5 h-3.5" />
-                Verified BioCart account required
-              </div>
-              <p className="font-bold text-lg text-slate-900">Sign in or register to start onboarding</p>
-              <p className="text-sm text-slate-600 mt-2">
-                We use your authenticated BioCart account to keep your vendor application, approvals, catalog submissions, and Android APK access unified.
-              </p>
-              <button
-                type="button"
-                onClick={start}
-                className="mt-5 rounded-xl px-6 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-2 cursor-pointer"
-              >
-                Create Account or Sign In
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+          <VendorOnboardingFlow existingVendorData={vendorData} />
         </div>
       </section>
     </main>
   );
 };
-
-const input =
-  'block w-full mt-1 rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
-
-function Field({ label, className = '', children }: { label: string; className?: string; children: React.ReactNode }) {
-  return (
-    <label className={`block text-sm font-semibold text-slate-700 ${className}`}>
-      {label}
-      {children}
-    </label>
-  );
-}

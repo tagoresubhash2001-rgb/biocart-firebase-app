@@ -26,6 +26,8 @@ import { VendorOnboardingModal } from './VendorOnboardingModal';
 import { VendorCatalogueAssignmentModal } from './VendorCatalogueAssignmentModal';
 import { VendorDetailsDrawer } from './VendorDetailsDrawer';
 import { VendorIndividualDashboardModal } from './VendorIndividualDashboardModal';
+import { VendorReviewModal } from './VendorReviewModal';
+import { resolveVendorLifecycle, VendorLifecycleStatus } from '../../utils/authz';
 import { BioCartLoading } from '../ui/BioCartLoading';
 
 const functions = getFunctions(app, 'asia-southeast1');
@@ -49,6 +51,8 @@ export const AdminVendors: React.FC = () => {
   const [assignmentVendor, setAssignmentVendor] = useState<VendorItem | null>(null);
   const [detailVendor, setDetailVendor] = useState<VendorItem | null>(null);
   const [dashboardVendor, setDashboardVendor] = useState<VendorItem | null>(null);
+  const [reviewVendor, setReviewVendor] = useState<any | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | VendorLifecycleStatus>('all');
 
   useEffect(() => {
     return AdminService.subscribeToVendors((list) => setVendors(list));
@@ -251,24 +255,76 @@ export const AdminVendors: React.FC = () => {
     addToast('Credentials copied to clipboard', 'success');
   };
 
+  const filteredVendors = React.useMemo(() => {
+    const sorted = [...vendors].sort((a, b) => {
+      const priority = (v: any) => {
+        const lc = resolveVendorLifecycle(v);
+        if (lc === 'PENDING_REVIEW') return 0;
+        if (lc === 'REVISION_REQUIRED') return 1;
+        if (lc === 'ONBOARDING_INCOMPLETE' || lc === 'REGISTERED') return 2;
+        if (lc === 'APPROVED') return 3;
+        return 4;
+      };
+      return priority(a) - priority(b);
+    });
+    if (statusFilter === 'all') return sorted;
+    return sorted.filter((v) => resolveVendorLifecycle(v) === statusFilter);
+  }, [vendors, statusFilter]);
+
+  const pendingCount = React.useMemo(
+    () => vendors.filter((v) => ['PENDING_REVIEW', 'REVISION_REQUIRED'].includes(resolveVendorLifecycle(v))).length,
+    [vendors]
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Store className="w-5 h-5 text-amber-400" />
-            Vendor Marketplace Management
+            Vendor Marketplace &amp; Approval Management
+            {pendingCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
+                {pendingCount} awaiting review
+              </span>
+            )}
           </h1>
-          <p className="text-xs text-[#777777]">Approve vendor accounts, manage platform commissions, and assign multi-vendor product catalogs.</p>
+          <p className="text-xs text-[#777777]">Review pending onboarding applications &amp; MSME documents, approve vendor accounts, manage commissions, and assign multi-vendor catalogs.</p>
         </div>
 
         <button
           onClick={handleOpenCreateModal}
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all"
+          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Add Vendor Partner
         </button>
+      </div>
+
+      {/* Status Filter Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {([
+          ['all', 'All Vendors'],
+          ['PENDING_REVIEW', 'Pending Approval'],
+          ['REVISION_REQUIRED', 'Revision Requested'],
+          ['ONBOARDING_INCOMPLETE', 'Incomplete'],
+          ['APPROVED', 'Approved'],
+          ['REJECTED', 'Rejected'],
+          ['SUSPENDED', 'Suspended'],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setStatusFilter(key)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+              statusFilter === key
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {/* New vendor credentials banner — shown once, right after creation */}
@@ -290,7 +346,7 @@ export const AdminVendors: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {vendors.map((v) => (
+        {filteredVendors.map((v) => (
           <div key={v.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 hover:border-slate-300 transition-all">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
@@ -425,6 +481,14 @@ export const AdminVendors: React.FC = () => {
                 >
                   {(v as any).ekartPickupAlias ? 'EKART pickup ✓' : 'Register EKART pickup'}
                 </button>
+
+                <button
+                  onClick={() => setReviewVendor(v)}
+                  className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                  data-testid={`review-application-${v.id}`}
+                >
+                  Review Application
+                </button>
               </div>
 
               <div className="flex items-center gap-1">
@@ -494,6 +558,14 @@ export const AdminVendors: React.FC = () => {
           isOpen={!!dashboardVendor}
           onClose={() => setDashboardVendor(null)}
           vendor={dashboardVendor}
+        />
+      )}
+
+      {/* Vendor Onboarding & Document Review Modal */}
+      {reviewVendor && (
+        <VendorReviewModal
+          vendor={reviewVendor}
+          onClose={() => setReviewVendor(null)}
         />
       )}
     </div>

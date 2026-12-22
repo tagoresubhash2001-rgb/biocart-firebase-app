@@ -30,9 +30,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Vendor doc id == the vendor's own Firebase Auth uid, or vendor doc has ownerUid == uid
-    function isVendorOwner(vendorId) {
-      return isSignedIn() && isEmailVerified() &&
+    // Vendor identity/profile ownership across all onboarding & lifecycle states.
+    // Vendor doc id == the vendor's own Firebase Auth uid, or vendor doc has ownerUid == uid.
+    function isVendorAccount(vendorId) {
+      return isVerifiedAccount() &&
         vendorId is string && vendorId.size() > 0 && vendorId.size() <= 128 && !vendorId.matches('.*/.*') &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'vendor' &&
@@ -45,10 +46,16 @@ service cloud.firestore {
             get(/databases/$(database)/documents/vendors/$(vendorId)).data.ownerUid == request.auth.uid
           )
         ) &&
-        // 'pending' (owner rule, 20 Dec 2026): a newly registered seller can use the app — profile,
-        // catalog drafts, stock — before approval. Nothing of theirs reaches customers: products go live
-        // only through admin approval, and createOrder refuses sellers that are not active.
-        get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in ['active', 'approved', 'pending'];
+        get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in [
+          'registered', 'onboarding_incomplete', 'pending', 'active', 'approved', 'rejected', 'suspended'
+        ];
+    }
+
+    // Approved/active selling permission ONLY. Pending, incomplete, rejected, and suspended
+    // vendors MUST NOT sell, create/edit products, modify inventory, or manage coupons.
+    function isVendorOwner(vendorId) {
+      return isVendorAccount(vendorId) &&
+        get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in ['active', 'approved'];
     }
 
     function callerHasRefundVendorId(vendorIds) {
@@ -180,7 +187,9 @@ service cloud.firestore {
       allow create: if isSignedIn() && isOwner(userId) && isValidUser(incoming()) &&
                     incoming().role in ['customer', 'guest'];
       allow update: if isSignedIn() && isValidUser(incoming()) && (
-        (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneNumber', 'location', 'photoURL', 'lastLoginAt', 'updatedAt', 'customerId'])) ||
+        (isOwner(userId) && incoming().role == existing().role &&
+         !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'vendorId']) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneNumber', 'location', 'photoURL', 'lastLoginAt', 'updatedAt', 'customerId'])) ||
         isSuperAdmin() ||
         (isAdmin() && (incoming().role == existing().role || (!(incoming().role in ['admin', 'super_admin']) && !(existing().role in ['admin', 'super_admin']))))
       );
@@ -225,7 +234,7 @@ service cloud.firestore {
     // Catalog submissions are private, server-written records. Vendors can
     // read only their own; only callable functions may change review state.
     match /vendor_catalog_submissions/{submissionId} {
-      allow get, list: if isAdmin() || (isVendorOwner(resource.data.vendorId) &&
+      allow get, list: if isAdmin() || (isVendorAccount(resource.data.vendorId) &&
         resource.data.authenticatedUserId == request.auth.uid);
       allow create, update, delete: if false;
     }
@@ -407,15 +416,18 @@ service cloud.firestore {
     match /vendor_push_tokens/{userId}/tokens/{tokenId} {
       allow read: if isSignedIn() && request.auth.uid == userId &&
         get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
-        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' && isEmailVerified();
+        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' &&
+        (isEmailVerified() || request.auth.token.get('phone_number', null) != null);
       allow create, update: if isSignedIn() && request.auth.uid == userId &&
         get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
-        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' && isEmailVerified() &&
+        get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' &&
+        (isEmailVerified() || request.auth.token.get('phone_number', null) != null) &&
         incoming().keys().hasOnly(['token', 'platform', 'updatedAt']) &&
         incoming().token is string && incoming().token.size() > 20 && incoming().token.size() < 4096 &&
         incoming().platform == 'android' &&
         incoming().updatedAt is int;
-      allow delete: if isSignedIn() && request.auth.uid == userId && isEmailVerified();
+      allow delete: if isSignedIn() && request.auth.uid == userId &&
+        (isEmailVerified() || request.auth.token.get('phone_number', null) != null);
     }
 
     // 18. Global Settings Configuration
@@ -495,23 +507,30 @@ service cloud.firestore {
 
     // 22. Marketplace Vendors
     // Vendor doc id == the vendor owner's Firebase Auth uid or mapped ownerUid (see
-    // isVendorOwner above). Vendors are onboarded via the
+    // isVendorAccount / isVendorOwner above). Vendors are onboarded via the
     // createVendorAccount Cloud Function (Admin SDK, bypasses rules) —
     // clients never create a vendor doc directly.
     match /vendors/{vendorId} {
-      // The owner can always read their own store record (also while rejected, to see the reason).
-      allow get: if isAdmin() || isVendorOwner(vendorId) || (isSignedIn() && request.auth.uid == vendorId);
+      // The owner can always read their own store record (also while pending/incomplete/rejected/suspended, to see status & feedback).
+      allow get: if isAdmin() || isVendorAccount(vendorId) || (isSignedIn() && request.auth.uid == vendorId);
       allow list: if isAdmin();
       allow create: if isAdmin();
-      // Bank details cannot be written from client (strictly excluded from allow-list and barred via !hasAny)
-      allow update: if isAdmin() ||
-        (isVendorOwner(vendorId) &&
-         !incoming().diff(existing()).affectedKeys().hasAny(['settlement', 'bankDetails', 'commission', 'commissionRate', 'commissionRateBps', 'wallets', 'status', 'ownerUid', 'id', 'vendorId']) &&
-         incoming().diff(existing()).affectedKeys().hasOnly([
-           'storeName', 'businessName', 'ownerName', 'phone', 'description', 
-           'website', 'addresses', 'legal', 'notificationPreferences', 
-           'shippingPreferences', 'orderThresholds', 'logo', 'updatedAt'
-         ]));
+      // Bank details, onboarding/approval state, and admin feedback cannot be written from client.
+      allow update: if isAdmin() || (
+        isVendorAccount(vendorId) &&
+        existing().status != 'suspended' &&
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'settlement', 'bankDetails', 'commission', 'commissionRate', 'commissionRateBps',
+          'wallets', 'status', 'approvalStatus', 'onboardingStatus', 'ownerUid', 'id', 'vendorId',
+          'adminFeedback', 'rejectionReason', 'approvedBy', 'approvedAt', 'reviewedBy', 'reviewedAt',
+          'documents', 'consents'
+        ]) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeName', 'businessName', 'ownerName', 'phone', 'description',
+          'website', 'businessCategory', 'addresses', 'legal', 'notificationPreferences',
+          'shippingPreferences', 'orderThresholds', 'logo', 'updatedAt'
+        ])
+      );
       allow delete: if isAdmin();
 
       // Nested private bank / settlement details: readable ONLY by Admin; writable ONLY by backend callables (Admin SDK)
@@ -530,7 +549,7 @@ service cloud.firestore {
     // 22b. Vendor Wallets — never client-writable. Only the createOrder /
     // settlement Cloud Functions touch this, via the Admin SDK.
     match /vendor_wallets/{vendorId} {
-      allow get: if isAdmin() || isVendorOwner(vendorId);
+      allow get: if isAdmin() || isVendorAccount(vendorId);
       allow list: if isAdmin() || isVendorOwner(resource.data.vendorId);
       allow write: if false;
     }

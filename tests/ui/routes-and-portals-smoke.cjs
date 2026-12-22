@@ -48,7 +48,7 @@ function serve() {
     { name: 'mobile', width: 390, height: 844 },
   ];
 
-  const publicRoutes = ['/', '/shop', '/about-us', '/contact-us', '/blogs', '/vendor-onboarding', '/terms-of-service', '/privacy-policy'];
+  const publicRoutes = ['/', '/shop', '/about-us', '/contact-us', '/blogs', '/vendor-onboarding', '/vendor-login', '/admin-login', '/customer-login', '/terms-of-service', '/privacy-policy'];
 
   for (const vp of viewports) {
     const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height } });

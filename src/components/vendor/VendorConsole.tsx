@@ -12,12 +12,16 @@ import { VendorNotifications } from './VendorNotifications';
 import { VendorAppDownload } from './VendorAppDownload';
 import { VendorInventory } from './VendorInventory';
 import { VendorStoreComingSoon } from './VendorStoreComingSoon';
+import { VendorOnboardingFlow } from './VendorOnboardingFlow';
 import { RoleGuard } from '../../guards/RoleGuard';
 import { useVendor } from '../../hooks/useVendor';
 import { BioCartLoader } from '../ui/BioCartLoader';
+import { Lock, ClipboardCheck, LayoutDashboard } from 'lucide-react';
+import { VENDOR_LIFECYCLE_LABELS } from '../../utils/authz';
 
 const VALID_VENDOR_SECTIONS: VendorSection[] = [
   'dashboard',
+  'onboarding',
   'products',
   'catalog',
   'orders',
@@ -31,9 +35,18 @@ const VALID_VENDOR_SECTIONS: VendorSection[] = [
   'settings',
 ];
 
+const RESTRICTED_UNTIL_APPROVED: VendorSection[] = [
+  'products',
+  'catalog',
+  'inventory',
+  'orders',
+  'returns',
+  'coupons',
+];
+
 const VendorConsoleContent: React.FC = () => {
   const [activeSection, setActiveSection] = useState<VendorSection>('dashboard');
-  const { vendorId, vendorData, loading, error, errorMessage, refetch } = useVendor();
+  const { vendorId, vendorData, lifecycleStatus, canSell, loading, error, errorMessage, refetch } = useVendor();
 
   useEffect(() => {
     const handleLocationChange = () => {
@@ -108,9 +121,9 @@ const VendorConsoleContent: React.FC = () => {
             🛡️
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900 mb-1">Access Denied</h2>
+            <h2 className="text-lg font-bold text-slate-900 mb-1">Vendor Profile Setup Required</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {errorMessage || 'No authorized vendor identity found for this account. Please contact BioCart administration.'}
+              {errorMessage || 'No vendor store identity could be resolved for this account.'}
             </p>
           </div>
           <div className="pt-2 flex flex-col gap-2">
@@ -120,12 +133,6 @@ const VendorConsoleContent: React.FC = () => {
             >
               Check Identity Again
             </button>
-            <a
-              href="/contact-us"
-              className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold"
-            >
-              Contact Support
-            </a>
           </div>
         </div>
       </div>
@@ -141,9 +148,73 @@ const VendorConsoleContent: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const renderRestrictedGate = (sectionLabel: string) => {
+    const info = VENDOR_LIFECYCLE_LABELS[lifecycleStatus];
+    return (
+      <div className="max-w-xl mx-auto bg-white border border-amber-200 rounded-3xl p-8 text-center shadow-sm space-y-4 my-8" data-testid="vendor-restricted-gate">
+        <div className="w-14 h-14 bg-amber-50 text-amber-700 rounded-full flex items-center justify-center mx-auto border border-amber-200">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900">{sectionLabel} Unlocks After Admin Approval</h2>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          Your store status is currently <strong>{info.label}</strong>. Until BioCart Admin approves your vendor store, product creation, publishing, inventory updates, order dispatch, coupons, and withdrawals remain locked.
+        </p>
+        {(vendorData?.adminFeedback || vendorData?.rejectionReason) && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 text-left">
+            <strong>Admin Feedback:</strong> {vendorData.adminFeedback || vendorData.rejectionReason}
+          </div>
+        )}
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => handleSectionChange('dashboard')}
+            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LayoutDashboard className="w-4 h-4" /> Back to Pending Dashboard
+          </button>
+          {lifecycleStatus !== 'SUSPENDED' && (
+            <button
+              type="button"
+              onClick={() => handleSectionChange('onboarding')}
+              className="px-4 py-2.5 rounded-xl bg-[#004643] hover:bg-[#003532] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ClipboardCheck className="w-4 h-4" /> View / Update Onboarding
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const renderContent = () => {
+    if (!canSell && RESTRICTED_UNTIL_APPROVED.includes(activeSection)) {
+      const labels: Record<string, string> = {
+        products: 'Product Management',
+        catalog: 'Catalog Submission',
+        inventory: 'Inventory Management',
+        orders: 'Order Processing & EKART Dispatch',
+        returns: 'Returns & Cancellations',
+        coupons: 'Promotional Coupons',
+      };
+      return renderRestrictedGate(labels[activeSection] || 'This feature');
+    }
+
     switch (activeSection) {
-      case 'dashboard': return <VendorDashboardHome />;
+      case 'dashboard': return <VendorDashboardHome onNavigateSection={handleSectionChange} />;
+      case 'onboarding':
+        return (
+          <div className="max-w-4xl mx-auto space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Vendor Onboarding &amp; Verification Documents</h1>
+              <p className="text-sm text-slate-500 mt-1">Complete your business details, upload verification certificates, and track approval status.</p>
+            </div>
+            <VendorOnboardingFlow
+              existingVendorData={vendorData}
+              embeddedInConsole
+              onCompleted={() => handleSectionChange('dashboard')}
+            />
+          </div>
+        );
       case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} />;
       case 'catalog': return <UploadCatalog />;
       case 'orders': return <VendorOrders />;
@@ -155,7 +226,7 @@ const VendorConsoleContent: React.FC = () => {
       case 'wallet': return <VendorWallet />;
       case 'vendor-app': return <VendorAppDownload />;
       case 'settings': return <VendorSettings />;
-      default: return <VendorDashboardHome />;
+      default: return <VendorDashboardHome onNavigateSection={handleSectionChange} />;
     }
   };
 

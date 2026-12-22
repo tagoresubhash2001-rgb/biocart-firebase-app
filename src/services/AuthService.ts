@@ -27,6 +27,7 @@ import { AppError } from '../utils/errors';
 import { UserProfile, UserRole } from '../types/backend';
 import { UserService } from './UserService';
 import { normalizeError } from '../utils/errors';
+import { PortalIntent, VendorLifecycleStatus } from '../utils/authz';
 
 export type { ConfirmationResult };
 
@@ -40,20 +41,100 @@ export const isMobileDevice = (): boolean => {
   return mobileRegex.test(userAgent);
 };
 
+const PORTAL_INTENT_KEY = 'biocart_auth_portal_intent';
+
+export interface ResolvedIdentityResponse {
+  status: 'ok' | 'conflict' | 'unauthorized_admin';
+  created?: boolean;
+  identityVerified?: boolean;
+  profile: UserProfile | null;
+  vendor: any | null;
+  lifecycleStatus?: VendorLifecycleStatus;
+  canSell?: boolean;
+  conflictRole?: string;
+  reason?: string;
+  message?: string;
+}
+
 export class AuthService {
   private static recaptchaVerifier: RecaptchaVerifier | null = null;
+  private static inFlightResolve = new Map<string, Promise<ResolvedIdentityResponse>>();
+  private static pendingRegisterPromise: Promise<void> | null = null;
+
+  static async waitPendingRegistration(): Promise<void> {
+    if (AuthService.pendingRegisterPromise) {
+      await AuthService.pendingRegisterPromise.catch(() => undefined);
+    }
+  }
+
+  static getStoredPortalIntent(): PortalIntent {
+    if (typeof window === 'undefined') return 'customer';
+    const path = window.location.pathname.toLowerCase();
+    if (path.startsWith('/vendor-login') || path.startsWith('/vendor-onboarding') || path.startsWith('/vendor')) {
+      return 'vendor';
+    }
+    if (path.startsWith('/admin-login') || path.startsWith('/admin')) {
+      return 'admin';
+    }
+    try {
+      const saved = sessionStorage.getItem(PORTAL_INTENT_KEY);
+      if (saved === 'vendor' || saved === 'admin' || saved === 'customer') return saved;
+    } catch { /* ignore */ }
+    return 'customer';
+  }
+
+  static setStoredPortalIntent(intent: PortalIntent): void {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(PORTAL_INTENT_KEY, intent);
+    } catch { /* ignore */ }
+  }
+
+  static clearStoredPortalIntent(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.removeItem(PORTAL_INTENT_KEY);
+    } catch { /* ignore */ }
+  }
+
+  static async resolveAuthenticatedIdentity(
+    portalIntent: PortalIntent,
+    extra?: { name?: string; firmName?: string; source?: string }
+  ): Promise<ResolvedIdentityResponse> {
+    const user = auth.currentUser;
+    if (!user) throw new Error('User is not authenticated.');
+    const key = `${user.uid}:${portalIntent}`;
+    const existingPromise = AuthService.inFlightResolve.get(key);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const promise = (async () => {
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../config/firebase');
+      const fn = httpsCallable<any, ResolvedIdentityResponse>(functions, 'resolveAuthenticatedIdentity');
+      const res = await fn({
+        portalIntent,
+        ...(extra?.name ? { name: extra.name } : {}),
+        ...(extra?.firmName ? { firmName: extra.firmName } : {}),
+        ...(extra?.source ? { source: extra.source } : {}),
+      });
+      return res.data;
+    })().finally(() => {
+      AuthService.inFlightResolve.delete(key);
+    });
+
+    AuthService.inFlightResolve.set(key, promise);
+    return promise;
+  }
 
   /**
-   * Safe login with email or username and password
+   * Safe login with email and password
    */
   static async login(emailOrUsername: string, password: string): Promise<FirebaseUser> {
     try {
       const targetEmail = emailOrUsername.trim().toLowerCase();
-
       const result = await signInWithEmailAndPassword(auth, targetEmail, password);
-      if (result.user) {
-        if (!result.user.emailVerified) await sendEmailVerification(result.user);
-      }
       return result.user;
     } catch (err) {
       throw normalizeError(err);
@@ -276,47 +357,74 @@ export class AuthService {
   }
 
   /**
-   * Account registration with default profile provisioning
+   * Account registration via Firebase Auth; authoritative Firestore role provisioning is
+   * handled by resolveAuthenticatedIdentity according to portalIntent (never hardcoding customer for vendors).
    */
   static async register(
-    email: string, 
-    password: string, 
+    email: string,
+    password: string,
     name: string,
     phoneNumber?: string,
-    location?: string
+    location?: string,
+    portalIntent: PortalIntent = 'customer'
   ): Promise<FirebaseUser> {
+    let resolvePending: (() => void) | null = null;
+    AuthService.pendingRegisterPromise = new Promise<void>((res) => {
+      resolvePending = res;
+    });
     try {
       const normalizedEmail = email.trim().toLowerCase();
+      if (portalIntent !== 'admin') {
+        AuthService.setStoredPortalIntent(portalIntent);
+      }
       const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       const user = result.user;
 
-      // Provision new user profile document
-      await sendEmailVerification(user);
-      const role: UserRole = 'customer';
+      if (name && name.trim()) {
+        await updateProfile(user, { displayName: name.trim() }).catch(() => undefined);
+      }
 
-      const newProfile: UserProfile = {
-        uid: user.uid,
-        email: normalizedEmail,
-        name,
-        role,
-        status: 'active',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      if (phoneNumber) {
-        newProfile.phoneNumber = phoneNumber;
-        newProfile.phone = phoneNumber;
-      }
-      if (location) {
-        newProfile.location = location;
-      }
-      
+      // Send verification email for new email/password registrations
+      await sendEmailVerification(user).catch(() => undefined);
+
+      // Provision server-side via resolveAuthenticatedIdentity (never downgrade vendor or create admin).
       try {
-        await UserService.saveProfile(newProfile);
-      } catch (e) { console.warn("Failed saving normal registration profile", e); }
+        const resolved = await AuthService.resolveAuthenticatedIdentity(
+          portalIntent === 'vendor' ? 'vendor' : 'customer',
+          { name: name.trim(), source: 'web' }
+        );
+        if (resolved.profile && location && resolved.profile.role === 'customer') {
+          await UserService.updateProfile(user.uid, { location }).catch(() => undefined);
+        }
+      } catch (resolveErr) {
+        // Offline / unmocked unit fallback strictly for customer signup only
+        if (portalIntent !== 'vendor') {
+          const role: UserRole = 'customer';
+          const newProfile: UserProfile = {
+            uid: user.uid,
+            email: normalizedEmail,
+            name,
+            role,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          if (phoneNumber) {
+            newProfile.phoneNumber = phoneNumber;
+            newProfile.phone = phoneNumber;
+          }
+          if (location) newProfile.location = location;
+          await UserService.saveProfile(newProfile).catch(() => undefined);
+        } else {
+          console.warn('Vendor identity resolution deferred to AuthContext:', resolveErr);
+        }
+      }
       return user;
     } catch (err) {
       throw normalizeError(err);
+    } finally {
+      if (resolvePending) resolvePending();
+      AuthService.pendingRegisterPromise = null;
     }
   }
 

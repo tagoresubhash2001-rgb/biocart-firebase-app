@@ -1,18 +1,18 @@
 /**
- * Seller self-onboarding (owner rules, 20 Dec 2026).
+ * Vendor self-onboarding, document verification, dual-consent tracking, and Admin approval workflow.
  *
- * A seller signs up in the vendor app or on the website with: firm name, owner name, phone, email,
- * pickup address + PIN, GSTIN (optional — Udyam number when there is no GSTIN) and payout bank
- * details. No document uploads.
+ * Lifecycle statuses:
+ *  REGISTERED -> ONBOARDING_INCOMPLETE -> PENDING_REVIEW -> APPROVED | REVISION_REQUIRED | REJECTED | SUSPENDED
  *
- * The store is created at once with status "pending": the seller can use the app (profile, catalog,
- * stock) but nothing of theirs is visible to customers, no orders can be placed and no payouts are
- * made until an administrator approves the store (approveVendorStore). On approval the store becomes
- * active automatically; each product still goes through product approval.
+ * Pending / incomplete / rejected / suspended vendors keep authenticated access to their Vendor Portal
+ * (profile, onboarding, document replacement, consent history, notifications, support), while selling,
+ * product creation/publishing, inventory, orders, shipments, coupons, and withdrawals remain locked until APPROVED.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
-import { db, REGION, getCaller, requireAdmin, rateLimit, audit } from './core';
+import {
+  db, REGION, getCaller, requireAdmin, rateLimit, audit, isIdentityVerifiedFromToken, nowIso,
+} from './core';
 import { maskedBank, cleanSettlementInput } from './bank';
 
 const str = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
@@ -20,8 +20,23 @@ const str = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 
 export const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const UDYAM_RE = /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/;
 export const DEFAULT_COMMISSION_PERCENT = 20;
+export const AGREEMENT_VERSION = 'BIOCART-VENDOR-TERMS-2026-v1';
 
-/** Indian mobile number → 10 digits, or '' when it is not one. */
+export interface VendorDocumentRecord {
+  docType: string;
+  label: string;
+  storagePath: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  rejectionReason?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+}
+
+/** Indian mobile number -> 10 digits, or '' when it is not one. */
 export function cleanIndianPhone(raw: unknown): string {
   let d = str(raw, 20).replace(/[^\d]/g, '');
   if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
@@ -29,23 +44,68 @@ export function cleanIndianPhone(raw: unknown): string {
   return /^[6-9]\d{9}$/.test(d) ? d : '';
 }
 
-/** Validates the onboarding form. Throws a plain-language error for the first problem found. */
+function sanitizeDocuments(rawDocs: unknown, uid: string, existingDocs: any[] = []): VendorDocumentRecord[] {
+  if (!Array.isArray(rawDocs)) return Array.isArray(existingDocs) ? existingDocs : [];
+  const prevByPath = new Map<string, any>();
+  for (const prev of Array.isArray(existingDocs) ? existingDocs : []) {
+    if (prev?.storagePath) prevByPath.set(String(prev.storagePath), prev);
+  }
+  const now = nowIso();
+  const out: VendorDocumentRecord[] = [];
+  for (const item of rawDocs.slice(0, 12)) {
+    const d = item || {};
+    const path = str(d.storagePath, 400);
+    if (!path || path.includes('..') || !path.startsWith(`kyc/${uid}/`)) {
+      throw new HttpsError('invalid-argument', 'Uploaded document path is invalid for this vendor.');
+    }
+    const contentType = str(d.contentType, 120).toLowerCase();
+    if (!['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(contentType)) {
+      throw new HttpsError('invalid-argument', 'Verification documents must be PDF, JPG, PNG, or WebP.');
+    }
+    const sizeBytes = Number(d.sizeBytes || 0);
+    if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 10 * 1024 * 1024) {
+      throw new HttpsError('invalid-argument', 'Each verification document must be under 10 MB.');
+    }
+    const prev = prevByPath.get(path);
+    out.push({
+      docType: str(d.docType, 64) || 'business_registration',
+      label: str(d.label, 120) || 'Business Document',
+      storagePath: path,
+      fileName: str(d.fileName, 160) || 'document',
+      contentType,
+      sizeBytes: Math.round(sizeBytes),
+      uploadedAt: prev?.uploadedAt || str(d.uploadedAt, 64) || now,
+      verificationStatus: prev?.verificationStatus === 'VERIFIED' ? 'VERIFIED' : (prev?.verificationStatus === 'REJECTED' ? 'REJECTED' : 'PENDING'),
+      rejectionReason: prev?.rejectionReason || null,
+      verifiedBy: prev?.verifiedBy || null,
+      verifiedAt: prev?.verifiedAt || null,
+    });
+  }
+  return out;
+}
+
+/** Validates the onboarding form. Preserves unit test contract while supporting extended business fields. */
 export function validateOnboarding(raw: any) {
   const d = raw || {};
-  const firmName = str(d.firmName ?? d.storeName ?? d.businessName, 120);
+  const firmName = str(d.legalBusinessName ?? d.firmName ?? d.storeName ?? d.businessName, 120);
+  const brandName = str(d.brandName ?? d.storeName ?? firmName, 120) || firmName;
   const ownerName = str(d.ownerName, 120);
   const phone = cleanIndianPhone(d.phone);
   const line1 = str(d.addressLine1 ?? d.pickupAddressLine1, 300);
-  const city = str(d.city ?? d.pickupCity, 80);
+  const city = str(d.city ?? d.district ?? d.pickupCity, 80);
+  const district = str(d.district ?? d.city ?? d.pickupCity, 80) || city;
   const state = str(d.state ?? d.pickupState, 80);
   const pinCode = str(d.pinCode ?? d.pickupPincode, 10).replace(/\s/g, '');
   const gstin = str(d.gstin, 20).toUpperCase().replace(/\s/g, '');
   const udyam = str(d.udyam, 30).toUpperCase().replace(/\s/g, '');
-  if (firmName.length < 2) throw new HttpsError('invalid-argument', 'Enter your firm / business name.');
-  if (ownerName.length < 2) throw new HttpsError('invalid-argument', "Enter the owner's name.");
+  const businessCategory = str(d.businessCategory ?? d.category, 120);
+  const description = str(d.description ?? d.businessDescription, 1500);
+  if (firmName.length < 2) throw new HttpsError('invalid-argument', 'Enter your firm / legal business name.');
+  if (brandName.length < 2) throw new HttpsError('invalid-argument', 'Enter your brand name.');
+  if (ownerName.length < 2) throw new HttpsError('invalid-argument', "Enter the owner's / contact person's name.");
   if (!phone) throw new HttpsError('invalid-argument', 'Enter a 10-digit Indian mobile number.');
-  if (line1.length < 5 || !city || !state) throw new HttpsError('invalid-argument', 'Enter the full pickup address: address line, city and state.');
-  if (!/^[1-9]\d{5}$/.test(pinCode)) throw new HttpsError('invalid-argument', 'Enter a valid 6-digit pickup PIN code.');
+  if (line1.length < 5 || !city || !state) throw new HttpsError('invalid-argument', 'Enter the full business address: street line, district/city and state.');
+  if (!/^[1-9]\d{5}$/.test(pinCode)) throw new HttpsError('invalid-argument', 'Enter a valid 6-digit PIN code.');
   if (gstin && !GSTIN_RE.test(gstin)) throw new HttpsError('invalid-argument', 'GSTIN looks wrong. It has 15 characters, like 36ABCDE1234F1Z5. Leave it empty if you have no GST.');
   if (!gstin && !UDYAM_RE.test(udyam)) throw new HttpsError('invalid-argument', 'Without a GSTIN, enter your Udyam registration number, like UDYAM-TS-02-0012345.');
   const bank = cleanSettlementInput(d.bank || d.settlement);
@@ -53,44 +113,192 @@ export function validateOnboarding(raw: any) {
     if (!bank[k]) throw new HttpsError('invalid-argument', `${label} is required for payouts.`);
   }
   if (!bank.accountType) bank.accountType = 'current';
-  const address = { addressLine1: line1, line1, city, state, pinCode, pincode: pinCode, country: 'India' };
-  return { firmName, ownerName, phone, address, gstin, udyam: gstin ? (UDYAM_RE.test(udyam) ? udyam : '') : udyam, bank };
+  const address = { addressLine1: line1, line1, district, city, state, pinCode, pincode: pinCode, country: 'India' };
+  return {
+    brandName,
+    firmName,
+    ownerName,
+    phone,
+    address,
+    businessCategory,
+    description,
+    gstin,
+    udyam: gstin ? (UDYAM_RE.test(udyam) ? udyam : '') : udyam,
+    bank,
+  };
 }
+
+async function syncVendorClaims(uid: string, approved: boolean) {
+  try {
+    const user = await getAuth().getUser(uid);
+    await getAuth().setCustomUserClaims(uid, {
+      ...(user.customClaims || {}),
+      role: 'vendor',
+      vendorApproved: approved,
+    });
+  } catch (e) {
+    console.warn('[onboarding] could not sync vendor claims', uid, e);
+  }
+}
+
+/** Save incomplete onboarding progress so vendors can resume without losing entered data or docs. */
+export const saveVendorOnboardingDraft = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in first.');
+  if (!isIdentityVerifiedFromToken(request.auth.token)) {
+    throw new HttpsError('permission-denied', 'Verify your email address or mobile OTP first.');
+  }
+  const caller = await getCaller(request.auth);
+  const uid = caller.uid;
+  if (caller.role === 'admin' || caller.role === 'super_admin') {
+    throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a vendor store.');
+  }
+  if (caller.role === 'customer') {
+    throw new HttpsError('permission-denied', 'Customer accounts cannot self-upgrade to vendor. Register a dedicated vendor account via Vendor Onboarding.');
+  }
+  if (caller.status === 'suspended' || caller.status === 'blocked') {
+    throw new HttpsError('permission-denied', 'This account is suspended. Contact BioCart support.');
+  }
+
+  const vendorRef = db().collection('vendors').doc(uid);
+  const prior = await vendorRef.get();
+  const priorData = prior.data() || {};
+  const priorStatus = String(priorData.status || '').toLowerCase();
+  if (prior.exists && ['active', 'approved'].includes(priorStatus)) {
+    throw new HttpsError('failed-precondition', 'Your store is already approved. Edit details in Settings.');
+  }
+  if (prior.exists && priorStatus === 'suspended') {
+    throw new HttpsError('permission-denied', 'This store is suspended. Contact BioCart support.');
+  }
+
+  const d = request.data || {};
+  const now = nowIso();
+  const brandName = str(d.brandName ?? d.storeName, 120);
+  const firmName = str(d.legalBusinessName ?? d.firmName ?? d.businessName, 120);
+  const ownerName = str(d.ownerName, 120);
+  const contactEmail = str(d.email, 254).toLowerCase() || String(request.auth.token?.email || caller.data?.email || '').toLowerCase();
+  const phone = cleanIndianPhone(d.phone) || cleanIndianPhone(request.auth.token?.phone_number) || '';
+  const line1 = str(d.addressLine1, 300);
+  const district = str(d.district ?? d.city, 80);
+  const city = str(d.city ?? district, 80);
+  const state = str(d.state, 80);
+  const pinCode = str(d.pinCode, 10).replace(/\D/g, '').slice(0, 6);
+  const gstin = str(d.gstin, 20).toUpperCase().replace(/\s/g, '');
+  const udyam = str(d.udyam, 30).toUpperCase().replace(/\s/g, '');
+  const businessCategory = str(d.businessCategory, 120);
+  const description = str(d.description, 1500);
+  const docs = d.documents !== undefined ? sanitizeDocuments(d.documents, uid, priorData.documents || []) : (priorData.documents || []);
+
+  const draftAddress = {
+    addressLine1: line1, line1, district, city, state, pinCode, pincode: pinCode, country: 'India',
+  };
+
+  await vendorRef.set({
+    id: uid,
+    ownerUid: uid,
+    brandName: brandName || priorData.brandName || '',
+    storeName: brandName || firmName || priorData.storeName || '',
+    businessName: firmName || priorData.businessName || '',
+    ownerName: ownerName || priorData.ownerName || '',
+    email: contactEmail,
+    phone: phone || priorData.phone || '',
+    businessCategory: businessCategory || priorData.businessCategory || '',
+    description: description || priorData.description || '',
+    legal: { ...(priorData.legal || {}), gstin, udyam },
+    addresses: { pickupAddress: draftAddress, registeredAddress: draftAddress, sameAsRegistered: true },
+    documents: docs,
+    status: priorStatus === 'rejected' ? 'rejected' : (priorStatus === 'pending' ? 'pending' : 'onboarding_incomplete'),
+    onboardingStatus: priorStatus === 'pending' && priorData.onboardingStatus === 'PENDING_REVIEW' ? 'PENDING_REVIEW' : 'ONBOARDING_INCOMPLETE',
+    updatedAt: now,
+    ...(prior.exists ? {} : { createdAt: now }),
+  }, { merge: true });
+
+  await db().collection('users').doc(uid).set({
+    uid,
+    email: contactEmail,
+    name: caller.data?.name || ownerName || 'BioCart Vendor',
+    ...(phone ? { phone } : {}),
+    role: 'vendor',
+    status: 'active',
+    vendorId: uid,
+    updatedAt: now,
+    ...(caller.data && Object.keys(caller.data).length ? {} : { createdAt: now }),
+  }, { merge: true });
+  await syncVendorClaims(uid, false);
+
+  return { success: true, vendorId: uid, onboardingStatus: 'ONBOARDING_INCOMPLETE' };
+});
 
 export const registerVendorStore = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in first.');
-  if (request.auth.token?.email_verified !== true) {
-    throw new HttpsError('permission-denied', 'Verify your email address first (check your inbox), then try again.');
+  if (!isIdentityVerifiedFromToken(request.auth.token)) {
+    throw new HttpsError('permission-denied', 'Verify your email address or mobile OTP first, then try again.');
   }
   const caller = await getCaller(request.auth);
   const uid = caller.uid;
   if (caller.role === 'admin' || caller.role === 'super_admin') {
     throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a seller store. Use a separate email.');
   }
+  if (caller.role === 'customer') {
+    throw new HttpsError('permission-denied', 'Customer accounts cannot self-upgrade to vendor. Register a dedicated vendor account via Vendor Onboarding.');
+  }
   if (caller.status === 'suspended' || caller.status === 'blocked') {
     throw new HttpsError('permission-denied', 'This account cannot register a seller store. Contact BioCart support.');
   }
-  await rateLimit(`vendor_register_${uid}`, 6, 600);
-  const f = validateOnboarding(request.data);
-  const email = String(request.auth.token?.email || caller.data?.email || '').toLowerCase();
-  if (!email) throw new HttpsError('failed-precondition', 'Your account has no email address.');
+  await rateLimit(`vendor_register_${uid}`, 8, 600);
+
+  const d = request.data || {};
+  const source = str(d.source, 20) || 'web';
+  const f = validateOnboarding(d);
+  const authEmail = String(request.auth.token?.email || '').toLowerCase();
+  const submittedEmail = str(d.email, 254).toLowerCase();
+  const email = authEmail || submittedEmail || String(caller.data?.email || '').toLowerCase();
+  if (source === 'web') {
+    if (f.businessCategory.length < 2) {
+      throw new HttpsError('invalid-argument', 'Select your primary business category.');
+    }
+    if (f.description.length < 15) {
+      throw new HttpsError('invalid-argument', 'Enter a short description of your business and products (at least 15 characters).');
+    }
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+      throw new HttpsError('invalid-argument', 'Enter a valid business email address.');
+    }
+    if (d.consents?.termsAccepted !== true || d.consents?.accuracyConfirmed !== true) {
+      throw new HttpsError('invalid-argument', 'You must accept both mandatory vendor terms and accuracy declarations before submitting.');
+    }
+  }
+  if (!email && !request.auth.token?.phone_number) {
+    throw new HttpsError('failed-precondition', 'Your account has no verified email or mobile number.');
+  }
 
   const vendorRef = db().collection('vendors').doc(uid);
   const prior = await vendorRef.get();
-  const priorStatus = String(prior.data()?.status || '').toLowerCase();
+  const priorData = prior.data() || {};
+  const priorStatus = String(priorData.status || '').toLowerCase();
   if (prior.exists && ['active', 'approved'].includes(priorStatus)) {
     throw new HttpsError('already-exists', 'Your store is already approved. Edit details in Profile.');
   }
   if (prior.exists && priorStatus === 'suspended') {
     throw new HttpsError('permission-denied', 'This store is suspended. Contact BioCart support.');
   }
-  // Another store already using this phone number?
+
+  // Prevent duplicate mobile or email across other stores
   const dupPhone = await db().collection('vendors').where('phone', '==', f.phone).limit(2).get();
-  if (dupPhone.docs.some((d) => d.id !== uid)) {
+  if (dupPhone.docs.some((docSnap) => docSnap.id !== uid && docSnap.data()?.ownerUid !== uid)) {
     throw new HttpsError('already-exists', 'Another seller store already uses this phone number.');
   }
+  if (email) {
+    const dupEmail = await db().collection('vendors').where('email', '==', email).limit(2).get();
+    if (dupEmail.docs.some((docSnap) => docSnap.id !== uid && docSnap.data()?.ownerUid !== uid)) {
+      throw new HttpsError('already-exists', 'Another seller store already uses this email address.');
+    }
+  }
 
-  const now = new Date().toISOString();
+  const docs = sanitizeDocuments(d.documents, uid, priorData.documents || []);
+  if (source === 'web' && docs.length === 0) {
+    throw new HttpsError('invalid-argument', 'Upload at least one verification document (MSME/Udyam certificate or business registration proof).');
+  }
+
+  const now = nowIso();
   const privRef = vendorRef.collection('private').doc('settlement');
   const priv = (await privRef.get()).data() || {};
   const bankChanged = ['beneficiaryName', 'bankName', 'accountNumber', 'ifscCode', 'accountType'].some((k) => (f.bank as any)[k] !== priv[k]);
@@ -102,23 +310,41 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
     delete fullBank.verifiedBy; delete fullBank.verifiedAt;
   }
 
+  const consentsRecord = d.consents?.termsAccepted === true && d.consents?.accuracyConfirmed === true
+    ? {
+        termsAccepted: true,
+        accuracyConfirmed: true,
+        agreementVersion: str(d.consents?.agreementVersion, 64) || AGREEMENT_VERSION,
+        acceptedAt: priorData.consents?.acceptedAt || now,
+        lastConfirmedAt: now,
+        acceptedByUid: uid,
+      }
+    : (priorData.consents || null);
+
   const batch = db().batch();
   batch.set(vendorRef, {
     id: uid,
     ownerUid: uid,
-    storeName: f.firmName,
+    brandName: f.brandName,
+    storeName: f.brandName,
     businessName: f.firmName,
     ownerName: f.ownerName,
     email,
     phone: f.phone,
-    legal: { ...(prior.data()?.legal || {}), gstin: f.gstin, udyam: f.udyam, registrationType: f.gstin ? 'gstin' : 'udyam' },
+    ...(f.businessCategory ? { businessCategory: f.businessCategory } : {}),
+    ...(f.description ? { description: f.description } : {}),
+    legal: { ...(priorData.legal || {}), gstin: f.gstin, udyam: f.udyam, registrationType: f.gstin ? 'gstin' : 'udyam' },
     addresses: { pickupAddress: f.address, registeredAddress: f.address, sameAsRegistered: true },
     settlement: maskedBank(fullBank),
+    documents: docs,
+    ...(consentsRecord ? { consents: consentsRecord } : {}),
     status: 'pending',
-    approvalStatus: 'pending',
-    onboardingSource: str(request.data?.source, 20) || 'app',
+    onboardingStatus: 'PENDING_REVIEW',
+    approvalStatus: 'PENDING_REVIEW',
+    onboardingSource: source,
     onboardingSubmittedAt: now,
     rejectionReason: null,
+    adminFeedback: null,
     updatedAt: now,
     ...(prior.exists ? {} : { createdAt: now }),
   }, { merge: true });
@@ -143,67 +369,186 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
   }
   batch.set(db().collection('notifications').doc(`vendor_registered_${uid}`), {
     userId: uid, vendorId: uid, type: 'vendor_application_received',
-    title: 'Store registered — waiting for approval',
-    message: `Thank you! "${f.firmName}" is registered. You can add products and stock now. Customers will see your store after BioCart approves it.`,
+    title: 'Application submitted — Pending Review',
+    message: `"${f.brandName}" onboarding details and documents are under BioCart Admin review. Selling tools unlock once approved.`,
     createdAt: now, read: false,
   });
   await batch.commit();
-  try {
-    const user = await getAuth().getUser(uid);
-    await getAuth().setCustomUserClaims(uid, { ...(user.customClaims || {}), role: 'vendor' });
-  } catch (e) {
-    console.warn('[onboarding] could not set vendor claim', uid, e);
-  }
+  await syncVendorClaims(uid, false);
+
   await audit(uid, prior.exists ? 'vendor_store_resubmitted' : 'vendor_store_registered', 'vendor', uid, {
-    firmName: f.firmName, registrationType: f.gstin ? 'gstin' : 'udyam',
+    brandName: f.brandName,
+    firmName: f.firmName,
+    registrationType: f.gstin ? 'gstin' : 'udyam',
+    documentCount: docs.length,
+    agreementVersion: consentsRecord?.agreementVersion || null,
   });
-  return { success: true, vendorId: uid, status: 'pending' };
+  return { success: true, vendorId: uid, status: 'pending', onboardingStatus: 'PENDING_REVIEW' };
 });
 
 /**
- * Admin: approve (with commission, default 20%) or reject a pending seller store.
- * Approval activates the store at once; products still need product approval.
+ * Admin: approve, reject, request additional docs/revision, suspend, or reactivate a vendor store.
  */
 export const approveVendorStore = onCall({ region: REGION }, async (request) => {
   const admin = await requireAdmin(request.auth);
   const vendorId = str(request.data?.vendorId, 128);
-  const action = str(request.data?.action, 20) || 'approve';
+  const action = str(request.data?.action, 32) || 'approve';
   if (!vendorId || vendorId.includes('/')) throw new HttpsError('invalid-argument', 'vendorId is required.');
-  if (!['approve', 'reject'].includes(action)) throw new HttpsError('invalid-argument', 'Action must be approve or reject.');
+  if (!['approve', 'reject', 'request_revision', 'suspend', 'reactivate'].includes(action)) {
+    throw new HttpsError('invalid-argument', 'Action must be approve, reject, request_revision, suspend, or reactivate.');
+  }
   const ref = db().collection('vendors').doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Seller store not found.');
   const v = snap.data()!;
-  const now = new Date().toISOString();
+  const now = nowIso();
   const ownerUid = String(v.ownerUid || vendorId);
 
   if (action === 'reject') {
-    const reason = str(request.data?.reason, 500);
-    if (!reason) throw new HttpsError('invalid-argument', 'Tell the seller why (they can fix and resubmit).');
-    await ref.update({ status: 'rejected', approvalStatus: 'rejected', rejectionReason: reason, reviewedBy: admin.uid, reviewedAt: now, updatedAt: now });
+    const reason = str(request.data?.reason, 800);
+    if (!reason) throw new HttpsError('invalid-argument', 'Tell the seller why (they can fix details and resubmit).');
+    await ref.update({
+      status: 'rejected',
+      onboardingStatus: 'REJECTED',
+      approvalStatus: 'REJECTED',
+      rejectionReason: reason,
+      adminFeedback: reason,
+      reviewedBy: admin.uid,
+      reviewedAt: now,
+      updatedAt: now,
+    });
+    await syncVendorClaims(ownerUid, false);
     await db().collection('notifications').doc(`vendor_store_rejected_${vendorId}_${Date.now()}`).set({
       userId: ownerUid, vendorId, type: 'vendor_application_rejected',
-      title: 'Store not approved yet', message: `BioCart could not approve "${v.storeName || 'your store'}": ${reason}. Fix the details in Profile and submit again.`,
+      title: 'Store application needs attention',
+      message: `BioCart could not approve "${v.storeName || 'your store'}": ${reason}.`,
       createdAt: now, read: false,
     });
     await audit(admin.uid, 'vendor_store_rejected', 'vendor', vendorId, { reason });
-    return { success: true, status: 'rejected' };
+    return { success: true, status: 'rejected', onboardingStatus: 'REJECTED' };
   }
 
-  const pct = request.data?.commissionRate === undefined || request.data?.commissionRate === '' ? DEFAULT_COMMISSION_PERCENT : Number(request.data.commissionRate);
+  if (action === 'request_revision') {
+    const reason = str(request.data?.reason || request.data?.feedback, 800);
+    if (!reason) throw new HttpsError('invalid-argument', 'Specify what additional documents or corrections are needed.');
+    await ref.update({
+      status: 'pending',
+      onboardingStatus: 'REVISION_REQUIRED',
+      approvalStatus: 'REVISION_REQUIRED',
+      adminFeedback: reason,
+      rejectionReason: null,
+      reviewedBy: admin.uid,
+      reviewedAt: now,
+      updatedAt: now,
+    });
+    await syncVendorClaims(ownerUid, false);
+    await db().collection('notifications').doc(`vendor_store_revision_${vendorId}_${Date.now()}`).set({
+      userId: ownerUid, vendorId, type: 'vendor_application_revision_required',
+      title: 'Additional documents / corrections requested',
+      message: `Admin requested changes for "${v.storeName || 'your store'}": ${reason}`,
+      createdAt: now, read: false,
+    });
+    await audit(admin.uid, 'vendor_store_revision_requested', 'vendor', vendorId, { reason });
+    return { success: true, status: 'pending', onboardingStatus: 'REVISION_REQUIRED' };
+  }
+
+  if (action === 'suspend') {
+    const reason = str(request.data?.reason, 800) || 'Suspended by BioCart administration.';
+    await ref.update({
+      status: 'suspended',
+      onboardingStatus: 'SUSPENDED',
+      approvalStatus: 'SUSPENDED',
+      suspensionReason: reason,
+      adminFeedback: reason,
+      reviewedBy: admin.uid,
+      reviewedAt: now,
+      updatedAt: now,
+    });
+    await syncVendorClaims(ownerUid, false);
+    await db().collection('notifications').doc(`vendor_store_suspended_${vendorId}_${Date.now()}`).set({
+      userId: ownerUid, vendorId, type: 'vendor_store_suspended',
+      title: 'Vendor store suspended',
+      message: `Your store "${v.storeName || 'your store'}" is suspended: ${reason}`,
+      createdAt: now, read: false,
+    });
+    await audit(admin.uid, 'vendor_store_suspended', 'vendor', vendorId, { reason });
+    return { success: true, status: 'suspended', onboardingStatus: 'SUSPENDED' };
+  }
+
+  // 'approve' or 'reactivate'
+  const existingPct = v.commission?.baseRateBps !== undefined ? v.commission.baseRateBps / 100 : (typeof v.commissionRate === 'number' ? v.commissionRate : DEFAULT_COMMISSION_PERCENT);
+  const pct = request.data?.commissionRate === undefined || request.data?.commissionRate === '' ? existingPct : Number(request.data.commissionRate);
   if (!Number.isFinite(pct) || pct < 0 || pct > 60) throw new HttpsError('invalid-argument', 'Commission must be between 0% and 60%.');
   const bps = Math.round(pct * 100);
+
+  const docs = Array.isArray(v.documents)
+    ? v.documents.map((docItem: any) =>
+        docItem?.verificationStatus === 'PENDING'
+          ? { ...docItem, verificationStatus: 'VERIFIED', verifiedBy: admin.uid, verifiedAt: now }
+          : docItem
+      )
+    : [];
+
   await ref.update({
-    status: 'active', approvalStatus: 'approved', commissionRate: bps / 100, 'commission.baseRateBps': bps,
-    rejectionReason: null, approvedBy: admin.uid, approvedAt: now, reviewedBy: admin.uid, reviewedAt: now, updatedAt: now,
+    status: 'active',
+    onboardingStatus: 'APPROVED',
+    approvalStatus: 'APPROVED',
+    commissionRate: bps / 100,
+    'commission.baseRateBps': bps,
+    documents: docs,
+    rejectionReason: null,
+    suspensionReason: null,
+    adminFeedback: null,
+    approvedBy: admin.uid,
+    approvedAt: now,
+    reviewedBy: admin.uid,
+    reviewedAt: now,
+    updatedAt: now,
   });
   await db().collection('users').doc(ownerUid).set({ role: 'vendor', status: 'active', vendorId, updatedAt: now }, { merge: true });
-  await db().collection('notifications').doc(`vendor_store_approved_${vendorId}`).set({
+  await syncVendorClaims(ownerUid, true);
+  await db().collection('notifications').doc(`vendor_store_approved_${vendorId}_${Date.now()}`).set({
     userId: ownerUid, vendorId, type: 'vendor_application_approved',
-    title: 'Your store is approved 🎉',
-    message: `"${v.storeName || 'Your store'}" is now active on BioCart (commission ${bps / 100}%). Products you submit are reviewed one by one and go live once approved.`,
+    title: action === 'reactivate' ? 'Your store is reactivated' : 'Your store is approved',
+    message: `"${v.storeName || 'Your store'}" is now active on BioCart (commission ${bps / 100}%). You can now submit products, manage inventory, and process orders.`,
     createdAt: now, read: false,
   });
-  await audit(admin.uid, 'vendor_store_approved', 'vendor', vendorId, { commissionBps: bps });
-  return { success: true, status: 'active', commissionRate: bps / 100 };
+  await audit(admin.uid, action === 'reactivate' ? 'vendor_store_reactivated' : 'vendor_store_approved', 'vendor', vendorId, { commissionBps: bps });
+  return { success: true, status: 'active', onboardingStatus: 'APPROVED', commissionRate: bps / 100 };
+});
+
+/** Admin: mark a specific vendor document verified or rejected. */
+export const verifyVendorDocument = onCall({ region: REGION }, async (request) => {
+  const admin = await requireAdmin(request.auth);
+  const vendorId = str(request.data?.vendorId, 128);
+  const storagePath = str(request.data?.storagePath, 400);
+  const decision = str(request.data?.status, 24).toUpperCase();
+  const reason = str(request.data?.reason, 500);
+  if (!vendorId || !storagePath) throw new HttpsError('invalid-argument', 'vendorId and storagePath are required.');
+  if (!['VERIFIED', 'REJECTED'].includes(decision)) throw new HttpsError('invalid-argument', 'status must be VERIFIED or REJECTED.');
+  if (decision === 'REJECTED' && !reason) throw new HttpsError('invalid-argument', 'Provide a reason when rejecting a document.');
+
+  const ref = db().collection('vendors').doc(vendorId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Vendor not found.');
+  const v = snap.data()!;
+  const docs = Array.isArray(v.documents) ? [...v.documents] : [];
+  const idx = docs.findIndex((x: any) => x?.storagePath === storagePath);
+  if (idx === -1) throw new HttpsError('not-found', 'Document record not found.');
+
+  const now = nowIso();
+  docs[idx] = {
+    ...docs[idx],
+    verificationStatus: decision,
+    rejectionReason: decision === 'REJECTED' ? reason : null,
+    verifiedBy: admin.uid,
+    verifiedAt: now,
+  };
+  await ref.update({ documents: docs, updatedAt: now });
+  await audit(admin.uid, `vendor_document_${decision.toLowerCase()}`, 'vendor', vendorId, {
+    storagePath,
+    docType: docs[idx].docType,
+    reason: reason || null,
+  });
+  return { success: true, documents: docs };
 });

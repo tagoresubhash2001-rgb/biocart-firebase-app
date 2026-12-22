@@ -359,8 +359,8 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
   const userDoc = await db.collection('users').doc(callerUid).get();
   const isAdminUser = userDoc.exists && (userDoc.data()?.role === 'admin' || userDoc.data()?.role === 'super_admin') && userDoc.data()?.status === 'active';
   // Vendor id can differ from the login uid (e.g. the "biocart" store) — use the shared ownership check.
-  const { getCaller, callerOwnsVendor } = await import('./core');
-  const isVendorOwnerUser = !isAdminUser && (await callerOwnsVendor(await getCaller(request.auth as any), String(prodData.vendorId || '')));
+  const { getCaller, callerOwnsApprovedVendor } = await import('./core');
+  const isVendorOwnerUser = !isAdminUser && (await callerOwnsApprovedVendor(await getCaller(request.auth as any), String(prodData.vendorId || '')));
 
   if (!isAdminUser && !isVendorOwnerUser) {
     throw new HttpsError('permission-denied', 'You do not own this product.');
@@ -1081,6 +1081,7 @@ export { updateFinancialPolicy, setProductStock, setProductSoldOut } from './pol
 export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
 export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
 export { reviewProductChange } from './productChanges';
-export { registerVendorStore, approveVendorStore } from './vendorOnboarding';
+export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, verifyVendorDocument } from './vendorOnboarding';
+export { resolveAuthenticatedIdentity } from './authIdentity';
 export { submitProductReview, onReviewWritten } from './reviews';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';

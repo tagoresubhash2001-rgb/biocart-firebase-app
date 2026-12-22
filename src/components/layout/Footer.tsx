@@ -381,6 +381,18 @@ export const Footer: React.FC = () => {
                 <div className="flex flex-col gap-2">
                   <button
                     onClick={() => {
+                      setTab('customer-login');
+                      setSubView(null);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#004643] dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer group"
+                    id="footer-customer-login-link"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#004643] group-hover:scale-125 transition-transform" />
+                    <span>Customer Login</span>
+                  </button>
+                  <button
+                    onClick={() => {
                       setTab('vendor-onboarding');
                       setSubView(null);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -393,7 +405,8 @@ export const Footer: React.FC = () => {
                   </button>
                   <button
                     onClick={() => {
-                      setSubView('vendor');
+                      setTab('vendor-login');
+                      setSubView(null);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#004643] dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer group"
@@ -404,7 +417,8 @@ export const Footer: React.FC = () => {
                   </button>
                   <button
                     onClick={() => {
-                      setSubView('admin');
+                      setTab('admin-login');
+                      setSubView(null);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#004643] dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer group"

@@ -134,11 +134,20 @@ export interface VendorEntity {
   id: string;
   ownerUid: string;
   storeName: string;
+  brandName?: string;
+  businessName?: string;
+  businessCategory?: string;
   ownerName: string;
   email: string;
   phone: string;
   logo?: string;
-  status: 'pending' | 'active' | 'suspended' | 'rejected';
+  status: 'registered' | 'onboarding_incomplete' | 'pending' | 'approved' | 'active' | 'suspended' | 'rejected';
+  onboardingStatus?: string;
+  approvalStatus?: string;
+  adminFeedback?: string;
+  ekartPickupAlias?: string;
+  documents?: any[];
+  consents?: Record<string, any> | null;
   rejectionReason?: string;
   legal?: {
     pan?: string;

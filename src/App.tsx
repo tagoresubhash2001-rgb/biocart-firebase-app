@@ -33,6 +33,7 @@ const VendorConsole = lazy(() => import('./components/vendor/VendorConsole'));
 
 const Blogs = lazy(() => import('./pages/Blogs').then(m => ({ default: m.BlogsPage })));
 const VendorOnboarding = lazy(() => import('./pages/VendorOnboarding').then(m => ({ default: m.VendorOnboarding })));
+const PortalLoginPage = lazy(() => import('./pages/PortalLoginPages').then(m => ({ default: m.PortalLoginPage })));
 
 const AppContent: React.FC = () => {
   const { currentTab, subView } = useApp();
@@ -78,6 +79,9 @@ const AppContent: React.FC = () => {
                 case 'blog':
                   return <Blogs />;
                 case 'vendor-onboarding': return <VendorOnboarding />;
+                case 'vendor-login': return <PortalLoginPage portal="vendor" />;
+                case 'admin-login': return <PortalLoginPage portal="admin" />;
+                case 'customer-login': return <PortalLoginPage portal="customer" />;
                 default: 
                   return <GenericCMSPage pageId={currentTab} />;
               }
@@ -88,6 +92,15 @@ const AppContent: React.FC = () => {
     );
   };
 
+  const isPortalChromeHidden =
+    subView === 'admin' ||
+    subView === 'vendor' ||
+    currentTab === 'admin' ||
+    currentTab === 'vendor' ||
+    currentTab === 'vendor-login' ||
+    currentTab === 'admin-login' ||
+    currentTab === 'customer-login';
+
   return (
     <div className="storefront-surface min-h-screen text-slate-900 font-body flex flex-col selection:bg-emerald-500/20">
       {appLoading && (
@@ -97,14 +110,14 @@ const AppContent: React.FC = () => {
       )}
 
       <SEOManager />
-      {subView !== 'admin' && subView !== 'vendor' && currentTab !== 'admin' && currentTab !== 'vendor' && <DynamicIslandNav />}
-      {subView !== 'admin' && subView !== 'vendor' && currentTab !== 'admin' && currentTab !== 'vendor' && <FloatingSocials />}
+      {!isPortalChromeHidden && <DynamicIslandNav />}
+      {!isPortalChromeHidden && <FloatingSocials />}
       
       <main className="flex-grow flex flex-col" id="main-content-flow">
         {renderContent()}
       </main>
 
-      {subView !== 'admin' && subView !== 'vendor' && currentTab !== 'admin' && currentTab !== 'vendor' && <Footer />}
+      {!isPortalChromeHidden && <Footer />}
       <ToastContainer />
       <NotificationToasts />
       <AuthModal />

@@ -67,12 +67,14 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { 
-    userProfile, 
-    isAuthenticated, 
-    loginWithEmail, 
-    registerWithEmail, 
-    logout: firebaseLogout, 
+  const {
+    userProfile,
+    userRole,
+    portalIntent,
+    isAuthenticated,
+    loginWithEmail,
+    registerWithEmail,
+    logout: firebaseLogout,
     loginWithGoogle,
     resetPassword,
     sendPhoneOtp,
@@ -428,13 +430,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           addToast('Please enter your password', 'warning');
           return;
         }
-        await loginWithEmail(email, password);
+        await loginWithEmail(email, password, portalIntent);
       } else if (authModalMode === 'register') {
         if (!password) {
           addToast('Please set a secure password', 'warning');
           return;
         }
-        await registerWithEmail(email, password, name);
+        await registerWithEmail(email, password, name, undefined, undefined, portalIntent);
       } else if (authModalMode === 'forgot') {
         await resetPassword(email);
       }
@@ -446,13 +448,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loginWithGoogleProvider = async () => {
     try {
-      await loginWithGoogle();
+      await loginWithGoogle(portalIntent);
       setAuthModalOpen(false);
-      setSubViewState('dashboard');
     } catch (err: any) {
       console.error('Firebase Google Auth failed:', err);
     }
   };
+
+  // Automatic authoritative portal redirect right after sign-in completes cleanly
+  const prevAuthRef = React.useRef<boolean>(false);
+  useEffect(() => {
+    if (!isAuthenticated || !userProfile) {
+      prevAuthRef.current = isAuthenticated;
+      return;
+    }
+    const justAuthenticated = !prevAuthRef.current;
+    prevAuthRef.current = true;
+    if (!justAuthenticated) return;
+    if (isCartOpen) return;
+    if (subView === 'admin' || subView === 'vendor') return;
+    if (currentTabRef.current === 'vendor-onboarding') return;
+
+    if (userRole === 'admin' || userRole === 'super_admin') {
+      setSubView('admin');
+    } else if (userRole === 'vendor') {
+      setSubView('vendor');
+    } else if (userRole === 'customer' && ['customer-login', 'vendor-login', 'admin-login'].includes(currentTabRef.current)) {
+      setSubView('dashboard');
+    }
+  }, [isAuthenticated, userProfile, userRole, isCartOpen, subView]);
 
   const logout = async () => {
     try {

@@ -103,13 +103,55 @@ export async function loadCourierRates(): Promise<CourierRates> {
 // ---------------------------------------------------------------------------
 // Auth helpers
 // ---------------------------------------------------------------------------
-export interface Caller { uid: string; role: string | null; status: string | null; email?: string; data: any }
+export const ALLOWED_ADMIN_EMAILS = ['sinfoxmedia@gmail.com', 'tagoresubhash2001@gmail.com'];
+
+export type VendorLifecycleStatus =
+  | 'NONE'
+  | 'REGISTERED'
+  | 'ONBOARDING_INCOMPLETE'
+  | 'PENDING_REVIEW'
+  | 'REVISION_REQUIRED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'SUSPENDED';
+
+export function resolveVendorLifecycle(vendor: any): VendorLifecycleStatus {
+  if (!vendor) return 'NONE';
+  const rawStatus = String(vendor.status || '').toLowerCase();
+  const explicit = String(vendor.onboardingStatus || vendor.approvalStatus || '').toUpperCase();
+  if (rawStatus === 'suspended' || explicit === 'SUSPENDED') return 'SUSPENDED';
+  if (rawStatus === 'active' || rawStatus === 'approved' || explicit === 'APPROVED') return 'APPROVED';
+  if (rawStatus === 'rejected' || explicit === 'REJECTED') return 'REJECTED';
+  if (explicit === 'REVISION_REQUIRED') return 'REVISION_REQUIRED';
+  if (rawStatus === 'pending' || explicit === 'PENDING_REVIEW' || explicit === 'PENDING') return 'PENDING_REVIEW';
+  if (rawStatus === 'onboarding_incomplete' || explicit === 'ONBOARDING_INCOMPLETE') return 'ONBOARDING_INCOMPLETE';
+  if (rawStatus === 'registered' || explicit === 'REGISTERED') return 'REGISTERED';
+  return 'PENDING_REVIEW';
+}
+
+export function isIdentityVerifiedFromToken(token: any): boolean {
+  if (!token) return false;
+  return token.email_verified === true || Boolean(token.phone_number);
+}
+
+export interface Caller { uid: string; role: string | null; status: string | null; email?: string; phoneNumber?: string; emailVerified?: boolean; identityVerified?: boolean; data: any }
 
 export async function getCaller(auth: { uid: string; token: any } | undefined): Promise<Caller> {
   if (!auth) throw new HttpsError('unauthenticated', 'Please sign in first.');
   const snap = await db().collection('users').doc(auth.uid).get();
   const data = snap.exists ? snap.data() || {} : {};
-  return { uid: auth.uid, role: data.role || null, status: data.status || null, email: auth.token?.email, data };
+  const emailVerified = auth.token?.email_verified === true;
+  const phoneNumber = typeof auth.token?.phone_number === 'string' ? auth.token.phone_number : undefined;
+  return {
+    uid: auth.uid,
+    role: data.role || null,
+    status: data.status || null,
+    email: auth.token?.email,
+    phoneNumber,
+    emailVerified,
+    identityVerified: emailVerified || Boolean(phoneNumber),
+    data,
+  };
 }
 
 export function isAdminCaller(c: Caller): boolean {
@@ -118,28 +160,37 @@ export function isAdminCaller(c: Caller): boolean {
 
 export async function requireAdmin(auth: any): Promise<Caller> {
   const c = await getCaller(auth);
-  if (!isAdminCaller(c)) throw new HttpsError('permission-denied', 'Only BioCart administrators can do this.');
+  if (!isAdminCaller(c) || c.emailVerified !== true) throw new HttpsError('permission-denied', 'Only BioCart administrators can do this.');
   return c;
 }
 
 export async function requireSuperAdmin(auth: any): Promise<Caller> {
   const c = await getCaller(auth);
-  if (c.role !== 'super_admin' || c.status !== 'active') {
+  if (c.role !== 'super_admin' || c.status !== 'active' || c.emailVerified !== true) {
     throw new HttpsError('permission-denied', 'Only the BioCart super admin can do this.');
   }
   return c;
 }
 
-/** Returns true when the caller owns the vendor (vendor doc id == uid, or ownerUid == uid). */
+/** Returns true when the caller owns the vendor (any lifecycle status). */
 export async function callerOwnsVendor(c: Caller, vendorId: string): Promise<boolean> {
   if (!vendorId) return false;
   if (c.role !== 'vendor' || c.status !== 'active') return false;
-  if (c.uid === vendorId || c.data?.vendorId === vendorId) {
-    const v = await db().collection('vendors').doc(vendorId).get();
-    return v.exists && (v.id === c.uid || v.data()?.ownerUid === c.uid || c.data?.vendorId === vendorId);
-  }
   const v = await db().collection('vendors').doc(vendorId).get();
-  return v.exists && v.data()?.ownerUid === c.uid;
+  if (!v.exists) return false;
+  const d = v.data()!;
+  return v.id === c.uid || d.ownerUid === c.uid || c.data?.vendorId === vendorId;
+}
+
+/** Returns true ONLY when the caller owns the vendor AND the store is approved/active (permitted to sell). */
+export async function callerOwnsApprovedVendor(c: Caller, vendorId: string): Promise<boolean> {
+  if (!vendorId) return false;
+  if (c.role !== 'vendor' || c.status !== 'active') return false;
+  const v = await db().collection('vendors').doc(vendorId).get();
+  if (!v.exists) return false;
+  const d = v.data()!;
+  const owns = v.id === c.uid || d.ownerUid === c.uid || c.data?.vendorId === vendorId;
+  return owns && ['active', 'approved'].includes(String(d.status || '').toLowerCase());
 }
 
 // ---------------------------------------------------------------------------

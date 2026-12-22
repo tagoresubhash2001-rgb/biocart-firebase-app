@@ -23,6 +23,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Browser flows', await node('flows.cjs', [base])]);
     console.log('\n===== Round-2 role checks (login, reset, bank, print, quantity/SEO, live sync) =====');
     summary.push(['Round-2 role checks', await node('round2.cjs', [base])]);
+    console.log('\n===== RBAC, Portal Routing & New Vendor Onboarding E2E =====');
+    summary.push(['RBAC & Vendor Onboarding', await node('rbac-onboarding.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

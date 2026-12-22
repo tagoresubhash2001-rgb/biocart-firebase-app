@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsVendor, loadCourierRates, COD_FLOOR_PAISE } from './core';
+import { db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsApprovedVendor, loadCourierRates, COD_FLOOR_PAISE } from './core';
 import { normaliseCourierRates } from './courierRates';
 
 /** Admin: edit the marketplace rules (shipping fee, free-shipping threshold, COD switch, payout hold). */
@@ -98,7 +98,7 @@ export const setProductSoldOut = onCall({ region: REGION }, async (request) => {
   const prod = await prodRef.get();
   if (!prod.exists) throw new HttpsError('not-found', 'Product not found.');
   const admin = isAdminCaller(caller);
-  if (!admin && !(await callerOwnsVendor(caller, prod.data()!.vendorId || 'biocart'))) throw new HttpsError('permission-denied', 'Not your product.');
+  if (!admin && !(await callerOwnsApprovedVendor(caller, prod.data()!.vendorId || 'biocart'))) throw new HttpsError('permission-denied', 'An approved vendor account is required to change product availability.');
   const result = await db().runTransaction(async (t) => {
     const inv = await t.get(invRef);
     const available = Math.max(0, Number(inv.data()?.availableQuantity ?? 0));
@@ -120,6 +120,6 @@ export const setProductStock = onCall({ region: REGION }, async (request) => {
   const prod = await db().collection('products').doc(productId).get();
   if (!prod.exists) throw new HttpsError('not-found', 'Product not found.');
   const ownerVendor = prod.data()!.vendorId || 'biocart';
-  if (!isAdminCaller(caller) && !(await callerOwnsVendor(caller, ownerVendor))) throw new HttpsError('permission-denied', 'Not your product.');
+  if (!isAdminCaller(caller) && !(await callerOwnsApprovedVendor(caller, ownerVendor))) throw new HttpsError('permission-denied', 'An approved vendor account is required to manage inventory.');
   return { success: true, ...(await applyStockOnHand(productId, stock)) };
 });
