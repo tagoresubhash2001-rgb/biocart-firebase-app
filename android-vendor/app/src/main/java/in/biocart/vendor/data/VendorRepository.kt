@@ -250,6 +250,7 @@ class VendorRepository(
                         commissionPercent = (d["commissionPercent"] as? Number)?.toDouble() ?: 0.0,
                         courierPaise = courierPaise,
                         courierBillableGrams = (courierMap?.get("billableWeightGrams") as? Number)?.toLong() ?: 0L,
+                        totalWeightGrams = (d["totalWeightGrams"] as? Number)?.toLong() ?: 0L,
                         vendorId = d["vendorId"]?.toString().orEmpty(),
                         status = st,
                         shipmentStatus = d["shipmentStatus"]?.toString() ?: "pending",
@@ -289,6 +290,7 @@ class VendorRepository(
                         carrier = d["carrier"]?.toString() ?: "ekart",
                         carrierStatus = d["carrierStatus"]?.toString().orEmpty(),
                         labelUrl = d["labelUrl"]?.toString(),
+                        lastError = d["lastError"]?.toString().orEmpty(),
                         updatedAt = d["updatedAt"]?.toString().orEmpty()
                     )
                 }.sortedByDescending { it.updatedAt }

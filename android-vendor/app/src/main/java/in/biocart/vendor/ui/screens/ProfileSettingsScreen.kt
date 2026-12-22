@@ -28,8 +28,6 @@ fun ProfileSettingsScreen(
     onSyncToken: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onCancelUpdate: () -> Unit,
-    onInstallDownloadedUpdate: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val v = state.vendor
@@ -163,33 +161,17 @@ fun ProfileSettingsScreen(
                     upd.errorMessage?.let { err ->
                         Text(err, fontSize = 12.sp, color = Color(0xFFDC2626))
                     }
-                    if (upd.stage == AppUpdateStage.DOWNLOADING) {
-                        LinearProgressIndicator(
-                            progress = { (upd.downloadPercent / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("Downloading update… ${upd.downloadPercent}%", fontSize = 11.sp, color = BioCartMuted)
-                    } else if (upd.stage == AppUpdateStage.VERIFYING) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("Verifying package identity & signature…", fontSize = 11.sp, color = BioCartMuted)
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onCheckUpdates,
-                            enabled = upd.stage != AppUpdateStage.CHECKING && upd.stage != AppUpdateStage.DOWNLOADING
+                            enabled = upd.stage != AppUpdateStage.CHECKING
                         ) {
                             Text(if (upd.stage == AppUpdateStage.CHECKING) "Checking…" else "Check Updates")
                         }
-                        when (upd.stage) {
-                            AppUpdateStage.DOWNLOADING -> OutlinedButton(onClick = onCancelUpdate) { Text("Cancel") }
-                            AppUpdateStage.READY_TO_INSTALL, AppUpdateStage.PERMISSION_REQUIRED ->
-                                Button(onClick = onInstallDownloadedUpdate) { Text("Install APK") }
-                            AppUpdateStage.UPDATE_AVAILABLE ->
-                                Button(onClick = onDownloadUpdate) { Text("Update Now") }
-                            AppUpdateStage.FAILED -> if (upd.latestRelease != null && upd.latestRelease.versionCode > upd.installedVersionCode) {
-                                Button(onClick = onDownloadUpdate) { Text("Retry Update") }
-                            }
-                            else -> Unit
+                        if (upd.stage == AppUpdateStage.UPDATE_AVAILABLE ||
+                            (upd.stage == AppUpdateStage.FAILED && upd.latestRelease != null && upd.latestRelease.versionCode > upd.installedVersionCode)
+                        ) {
+                            Button(onClick = onDownloadUpdate) { Text("Download on BioCart") }
                         }
                     }
                 }

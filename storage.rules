@@ -34,6 +34,19 @@ service firebase.storage {
         );
     }
 
+    function isCatalogDraftVendorOwner(vendorId) {
+      return isSignedIn() && request.auth.token.email_verified == true &&
+        firestore.exists(userPath(request.auth.uid)) &&
+        firestore.exists(vendorPath(vendorId)) &&
+        firestore.get(userPath(request.auth.uid)).data.role == 'vendor' &&
+        firestore.get(userPath(request.auth.uid)).data.status == 'active' &&
+        firestore.get(vendorPath(vendorId)).data.status in ['active', 'approved', 'pending'] &&
+        (
+          request.auth.uid == vendorId ||
+          firestore.get(vendorPath(vendorId)).data.ownerUid == request.auth.uid
+        );
+    }
+
     function isValidImage() {
       return request.resource != null &&
              request.resource.contentType != null &&
@@ -53,8 +66,8 @@ service firebase.storage {
     // Original vendor submissions remain private; edited approved assets are
     // copied into the existing public /products/ area only by trusted admin flow.
     match /vendor_catalog_submissions/{vendorId}/{allPaths=**} {
-      allow read: if isAdmin() || isVendorOwner(vendorId);
-      allow create: if (isAdmin() || isVendorOwner(vendorId)) && isValidImage();
+      allow read: if isAdmin() || isCatalogDraftVendorOwner(vendorId);
+      allow create: if (isAdmin() || isCatalogDraftVendorOwner(vendorId)) && isValidImage();
       allow update, delete: if false;
     }
     match /cms/{allPaths=**} {

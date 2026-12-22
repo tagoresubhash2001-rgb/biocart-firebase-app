@@ -33,6 +33,7 @@ service cloud.firestore {
     // Vendor doc id == the vendor's own Firebase Auth uid, or vendor doc has ownerUid == uid
     function isVendorOwner(vendorId) {
       return isSignedIn() && isEmailVerified() &&
+        vendorId is string && vendorId.size() > 0 && vendorId.size() <= 128 && !vendorId.matches('.*/.*') &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'vendor' &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
@@ -48,6 +49,24 @@ service cloud.firestore {
         // catalog drafts, stock — before approval. Nothing of theirs reaches customers: products go live
         // only through admin approval, and createOrder refuses sellers that are not active.
         get(/databases/$(database)/documents/vendors/$(vendorId)).data.status in ['active', 'approved', 'pending'];
+    }
+
+    function callerHasRefundVendorId(vendorIds) {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '') is string &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '').size() > 0 &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '') in vendorIds &&
+        isVendorOwner(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', ''));
+    }
+
+    function isRefundVendor(data) {
+      return isSignedIn() &&
+        'vendorIds' in data &&
+        data.vendorIds is list &&
+        (
+          (request.auth.uid in data.vendorIds && isVendorOwner(request.auth.uid)) ||
+          callerHasRefundVendorId(data.vendorIds)
+        );
     }
 
     // FIXED: this previously returned `true` unconditionally for everyone
@@ -319,8 +338,12 @@ service cloud.firestore {
 
     // 14. Promotional Discount Coupons
     match /coupons/{couponId} {
-      // Signed-in users, customers checking out, vendors, and admins can read coupons
-      allow read: if isSignedIn();
+      // Customers can fetch a specific coupon by code at checkout; listing is restricted to admins,
+      // platform-wide admin coupons, or the owning vendor's own coupons.
+      allow get: if isSignedIn();
+      allow list: if isAdmin() ||
+        isVendorOwner(resource.data.creatorVendorId) ||
+        (isSignedIn() && resource.data.creatorRole == 'admin');
 
       // Admins have full create, update, delete permissions
       allow create: if isAdmin() || (
@@ -460,7 +483,7 @@ service cloud.firestore {
 
     // 21. System Counters (Customer ID Generation & Global Sequences)
     match /counters/{counterId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin();
       allow write: if false; // Remove isSignedIn() write access - callable / admin SDK only
     }
 
@@ -529,16 +552,14 @@ service cloud.firestore {
 
     // 25. Field Operations Agents
     match /agents/{agentId} {
-      // Admins and agents can read agent profiles
-      allow read: if isSignedIn();
-      // Only admins can create, modify permissions, or delete agents
-      allow write: if isAdmin();
+      // Only admins can read, create, modify permissions, or delete agents
+      allow read, write: if isAdmin();
     }
 
     // 26. Vendor Product Catalog Assignments
     match /vendor_product_assignments/{assignmentId} {
-      // Public and customer queries can view catalog assignments
-      allow read: if true;
+      // Only admins and the assigned vendor can view catalog assignments (contains assignedByEmail)
+      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId);
       // Only admins can link/unlink catalogue products
       allow write: if isAdmin();
     }
@@ -570,7 +591,19 @@ service cloud.firestore {
 
     // 30. Order Refunds & Reversals
     match /refunds/{refundId} {
-      allow read: if isAdmin() || (isSignedIn() && (resource.data.userId == request.auth.uid || request.auth.uid in resource.data.get('vendorIds', [])));
+      allow get: if isAdmin() || (isSignedIn() && (
+        ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+        isRefundVendor(resource.data)
+      ));
+      allow list: if isAdmin();
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && isVendorOwner(request.auth.uid) && request.auth.uid in resource.data.vendorIds;
+      allow list: if isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '') is string &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '').size() > 0 &&
+        isVendorOwner(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '')) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorId', '') in resource.data.vendorIds;
       // Refunds are processed strictly via backend callable functions (Admin SDK)
       allow write: if false;
     }

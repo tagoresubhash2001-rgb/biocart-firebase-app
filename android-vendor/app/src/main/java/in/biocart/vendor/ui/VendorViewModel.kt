@@ -8,8 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.ListenerRegistration
 import `in`.biocart.vendor.BuildConfig
 import `in`.biocart.vendor.data.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +15,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 
 data class VendorUiState(
@@ -67,7 +64,6 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
     private val repo = VendorRepository()
     private val prefs = application.getSharedPreferences("biocart_vendor_drafts", Context.MODE_PRIVATE)
     private val listeners = mutableListOf<ListenerRegistration>()
-    private var updateDownloadJob: Job? = null
 
     private val _state = MutableStateFlow(VendorUiState())
     val state: StateFlow<VendorUiState> = _state.asStateFlow()
@@ -765,112 +761,17 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun startAppUpdateDownload(context: Context) {
-        val release = _state.value.appUpdate.latestRelease ?: return
-        updateDownloadJob?.cancel()
-        updateDownloadJob = viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    appUpdate = it.appUpdate.copy(
-                        stage = AppUpdateStage.DOWNLOADING,
-                        downloadPercent = 0,
-                        downloadedBytes = 0L,
-                        totalBytes = release.apkSizeBytes,
-                        errorMessage = null,
-                        downloadedApkPath = null
-                    )
-                )
-            }
-            try {
-                val apkFile = AppUpdateManager.downloadUpdateApk(context, release) { read, total, pct ->
-                    _state.update {
-                        it.copy(
-                            appUpdate = it.appUpdate.copy(
-                                stage = AppUpdateStage.DOWNLOADING,
-                                downloadedBytes = read,
-                                totalBytes = total,
-                                downloadPercent = pct
-                            )
-                        )
-                    }
-                }
-                _state.update {
-                    it.copy(appUpdate = it.appUpdate.copy(stage = AppUpdateStage.VERIFYING, downloadPercent = 100))
-                }
-                AppUpdateManager.verifyDownloadedApk(context, apkFile, release)
-                    .onSuccess { verified ->
-                        val canInstall = AppUpdateManager.canInstallPackages(context)
-                        _state.update {
-                            it.copy(
-                                appUpdate = it.appUpdate.copy(
-                                    stage = if (canInstall) AppUpdateStage.READY_TO_INSTALL else AppUpdateStage.PERMISSION_REQUIRED,
-                                    downloadedApkPath = verified.absolutePath,
-                                    errorMessage = null
-                                )
-                            )
-                        }
-                        if (canInstall) {
-                            launchVerifiedInstaller(context)
-                        }
-                    }
-                    .onFailure { secErr ->
-                        _state.update {
-                            it.copy(
-                                appUpdate = it.appUpdate.copy(
-                                    stage = AppUpdateStage.FAILED,
-                                    errorMessage = secErr.message ?: "APK signature verification failed."
-                                )
-                            )
-                        }
-                    }
-            } catch (_: CancellationException) {
-                _state.update {
-                    it.copy(
-                        appUpdate = it.appUpdate.copy(
-                            stage = AppUpdateStage.UPDATE_AVAILABLE,
-                            downloadPercent = 0,
-                            errorMessage = "Update download cancelled."
-                        )
-                    )
-                }
-            } catch (t: Throwable) {
-                _state.update {
-                    it.copy(
-                        appUpdate = it.appUpdate.copy(
-                            stage = AppUpdateStage.FAILED,
-                            errorMessage = t.message ?: "Update download failed. Tap Retry."
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelAppUpdateDownload() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-    }
-
-    fun launchVerifiedInstaller(context: Context) {
-        val path = _state.value.appUpdate.downloadedApkPath ?: return
-        val file = File(path)
-        if (!file.exists()) {
+        val release = _state.value.appUpdate.latestRelease
+        val opened = AppUpdateManager.openOfficialUpdatePortal(context, release)
+        if (!opened) {
             _state.update {
                 it.copy(
                     appUpdate = it.appUpdate.copy(
                         stage = AppUpdateStage.FAILED,
-                        errorMessage = "Downloaded installer was cleared. Tap Retry."
+                        errorMessage = "Could not open browser. Visit https://biocart.in/vendor/vendor-app"
                     )
                 )
             }
-            return
         }
-        if (!AppUpdateManager.canInstallPackages(context)) {
-            _state.update {
-                it.copy(appUpdate = it.appUpdate.copy(stage = AppUpdateStage.PERMISSION_REQUIRED))
-            }
-            context.startActivity(AppUpdateManager.buildInstallPermissionIntent(context))
-            return
-        }
-        context.startActivity(AppUpdateManager.buildPackageInstallerIntent(context, file))
     }
 }

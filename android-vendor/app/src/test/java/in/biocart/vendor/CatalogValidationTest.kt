@@ -135,5 +135,9 @@ class CatalogValidationTest {
         assertTrue(AppUpdateEvaluator.doApkChecksumsMatch(apkSha.uppercase(), apkSha))
         assertFalse(AppUpdateEvaluator.doApkChecksumsMatch("b".repeat(64), apkSha))
         assertTrue(AppUpdateEvaluator.doApkChecksumsMatch("anything", ""))
+        assertEquals(
+            "https://biocart.in/vendor/vendor-app",
+            `in`.biocart.vendor.data.AppUpdateManager.resolveOfficialUpdateUrl(relOptional)
+        )
     }
 }

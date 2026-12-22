@@ -278,7 +278,12 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
       addToast('Mark the order as Packed first, then book EKART.', 'warning');
       return;
     }
-    const weightInput = window.prompt('Packed parcel weight in grams (e.g. 1200):', '1000');
+    const recordedGrams = Math.round(Number((order as any).totalWeightGrams || 0));
+    const heldPaise = (order as any).courierCharges?.forward ?? (order as any).courierChargePaise ?? 0;
+    const weightPromptMsg = recordedGrams > 0
+      ? `Packed parcel weight in grams (order items total ${recordedGrams} g / ${(recordedGrams / 1000).toFixed(2)} kg${heldPaise > 0 ? `, est. courier ₹${(heldPaise / 100).toFixed(2)}` : ''}):`
+      : 'Packed parcel weight in grams (e.g. 1200):';
+    const weightInput = window.prompt(weightPromptMsg, String(recordedGrams > 0 ? recordedGrams : 1000));
     if (!weightInput) return;
     const sizeInput = window.prompt('Parcel size in cm as Length x Width x Height (e.g. 20x15x10):', '20x15x10');
     if (!sizeInput) return;
@@ -758,18 +763,25 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => handleCreateShipment(o)}
-                            disabled={isProcessing || currentStatus === 'rejected' || currentStatus === 'cancelled'}
-                            className="px-3 py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-all shadow-sm flex items-center gap-1.5 font-bold disabled:opacity-50 ml-auto cursor-pointer"
-                          >
-                            {isProcessing ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Truck className="w-3.5 h-3.5" />
+                          <div className="space-y-1">
+                            <button
+                              onClick={() => handleCreateShipment(o)}
+                              disabled={isProcessing || currentStatus === 'rejected' || currentStatus === 'cancelled'}
+                              className="px-3 py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-all shadow-sm flex items-center gap-1.5 font-bold disabled:opacity-50 ml-auto cursor-pointer"
+                            >
+                              {isProcessing ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Truck className="w-3.5 h-3.5" />
+                              )}
+                              Dispatch EKART
+                            </button>
+                            {(shipment as any)?.status === 'booking_failed' && (shipment as any)?.lastError && (
+                              <p className="text-[10px] text-rose-600 text-right max-w-[240px] ml-auto leading-snug" title={String((shipment as any).lastError)}>
+                                {String((shipment as any).lastError)}
+                              </p>
                             )}
-                            Dispatch EKART
-                          </button>
+                          </div>
                         )}
                       </td>
 

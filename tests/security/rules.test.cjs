@@ -309,3 +309,243 @@ test('App releases Firestore manifest allows active reads and denies client writ
     })
   );
 });
+
+test('Agents collection is strictly admin-only for reads and writes', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'agents', 'agent-1'), {
+      id: 'agent-1',
+      name: 'Field Agent One',
+      email: 'agent1@biocart.in',
+      phone: '9876543210',
+      status: 'active',
+      permissions: ['view_vendors'],
+    });
+  });
+
+  const dbAnon = testEnv.unauthenticatedContext().firestore();
+  const dbCust = testEnv.authenticatedContext('cust1', { email_verified: true }).firestore();
+  const dbVendor = testEnv.authenticatedContext('vendorA', { email_verified: true }).firestore();
+  const dbAdmin = testEnv.authenticatedContext('admin1', { email_verified: true }).firestore();
+
+  await assertFails(getDoc(doc(dbAnon, 'agents', 'agent-1')));
+  await assertFails(getDoc(doc(dbCust, 'agents', 'agent-1')));
+  await assertFails(getDocs(collection(dbCust, 'agents')));
+  await assertFails(getDoc(doc(dbVendor, 'agents', 'agent-1')));
+  await assertFails(
+    setDoc(doc(dbVendor, 'agents', 'agent-2'), {
+      id: 'agent-2',
+      name: 'Rogue Agent',
+      status: 'active',
+    })
+  );
+
+  await assertSucceeds(getDoc(doc(dbAdmin, 'agents', 'agent-1')));
+  await assertSucceeds(getDocs(collection(dbAdmin, 'agents')));
+  await assertSucceeds(
+    setDoc(doc(dbAdmin, 'agents', 'agent-2'), {
+      id: 'agent-2',
+      name: 'Field Agent Two',
+      status: 'active',
+    })
+  );
+});
+
+test('Refunds allow customer, matching vendor (uid or separate storeId), and admin while isolating others', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    // Vendor whose store doc ID ('store_green_sep') differs from Firebase Auth UID ('vendorSepUid')
+    await setDoc(doc(db, 'users', 'vendorSepUid'), {
+      uid: 'vendorSepUid',
+      email: 'sep@biocart.in',
+      name: 'Separate Store Owner',
+      role: 'vendor',
+      status: 'active',
+      vendorId: 'store_green_sep',
+    });
+    await setDoc(doc(db, 'vendors', 'store_green_sep'), {
+      id: 'store_green_sep',
+      ownerUid: 'vendorSepUid',
+      storeName: 'Green Separate Store',
+      status: 'active',
+    });
+    // Spoofed user claiming vendorId: 'store_green_sep' without owning vendors/store_green_sep
+    await setDoc(doc(db, 'users', 'spoofVendorUid'), {
+      uid: 'spoofVendorUid',
+      email: 'spoof@biocart.in',
+      name: 'Spoofer',
+      role: 'vendor',
+      status: 'active',
+      vendorId: 'store_green_sep',
+    });
+    // Customer 2 (unrelated)
+    await setDoc(doc(db, 'users', 'cust2'), {
+      uid: 'cust2',
+      email: 'cust2@biocart.in',
+      name: 'Customer Two',
+      role: 'customer',
+      status: 'active',
+    });
+
+    // Refund for canonical uid-based vendorA
+    await setDoc(doc(db, 'refunds', 'RF_UID_1'), {
+      refundId: 'RF_UID_1',
+      orderId: 'ORD-1',
+      userId: 'cust1',
+      vendorIds: ['vendorA'],
+      amountPaise: 12000,
+      status: 'processing',
+    });
+    // Refund for separate-ID store ('store_green_sep') and official store ('biocart')
+    await setDoc(doc(db, 'refunds', 'RF_SEP_1'), {
+      refundId: 'RF_SEP_1',
+      orderId: 'ORD-2',
+      userId: 'cust1',
+      vendorIds: ['store_green_sep', 'biocart'],
+      amountPaise: 25000,
+      status: 'success',
+    });
+  });
+
+  const dbAnon = testEnv.unauthenticatedContext().firestore();
+  const dbCust1 = testEnv.authenticatedContext('cust1', { email_verified: true }).firestore();
+  const dbCust2 = testEnv.authenticatedContext('cust2', { email_verified: true }).firestore();
+  const dbVendorA = testEnv.authenticatedContext('vendorA', { email_verified: true }).firestore();
+  const dbVendorB = testEnv.authenticatedContext('vendorB', { email_verified: true }).firestore();
+  const dbVendorSep = testEnv.authenticatedContext('vendorSepUid', { email_verified: true }).firestore();
+  const dbSpoof = testEnv.authenticatedContext('spoofVendorUid', { email_verified: true }).firestore();
+  const dbAdmin = testEnv.authenticatedContext('admin1', { email_verified: true }).firestore();
+
+  // Unauthenticated and unrelated customer denied
+  await assertFails(getDoc(doc(dbAnon, 'refunds', 'RF_SEP_1')));
+  await assertFails(getDoc(doc(dbCust2, 'refunds', 'RF_SEP_1')));
+
+  // Customer 1 can get and list their own refunds
+  await assertSucceeds(getDoc(doc(dbCust1, 'refunds', 'RF_UID_1')));
+  await assertSucceeds(getDoc(doc(dbCust1, 'refunds', 'RF_SEP_1')));
+  await assertSucceeds(getDocs(query(collection(dbCust1, 'refunds'), where('userId', '==', 'cust1'))));
+
+  // Canonical UID vendorA can read/query RF_UID_1, denied RF_SEP_1
+  await assertSucceeds(getDoc(doc(dbVendorA, 'refunds', 'RF_UID_1')));
+  await assertSucceeds(getDocs(query(collection(dbVendorA, 'refunds'), where('vendorIds', 'array-contains', 'vendorA'))));
+  await assertFails(getDoc(doc(dbVendorA, 'refunds', 'RF_SEP_1')));
+
+  // Separate store vendor (vendorId != uid) can read/query RF_SEP_1, denied RF_UID_1
+  await assertSucceeds(getDoc(doc(dbVendorSep, 'refunds', 'RF_SEP_1')));
+  await assertSucceeds(
+    getDocs(query(collection(dbVendorSep, 'refunds'), where('vendorIds', 'array-contains', 'store_green_sep')))
+  );
+  await assertFails(getDoc(doc(dbVendorSep, 'refunds', 'RF_UID_1')));
+
+  // Other vendor and spoofing vendor are strictly isolated
+  await assertFails(getDoc(doc(dbVendorB, 'refunds', 'RF_SEP_1')));
+  await assertFails(
+    getDocs(query(collection(dbVendorB, 'refunds'), where('vendorIds', 'array-contains', 'store_green_sep')))
+  );
+  await assertFails(getDoc(doc(dbSpoof, 'refunds', 'RF_SEP_1')));
+  await assertFails(
+    getDocs(query(collection(dbSpoof, 'refunds'), where('vendorIds', 'array-contains', 'store_green_sep')))
+  );
+
+  // Admin can read and list all refunds; nobody can write refunds from client
+  await assertSucceeds(getDoc(doc(dbAdmin, 'refunds', 'RF_SEP_1')));
+  await assertSucceeds(getDocs(collection(dbAdmin, 'refunds')));
+  await assertFails(setDoc(doc(dbAdmin, 'refunds', 'RF_FAKE'), { userId: 'cust1', vendorIds: ['vendorA'] }));
+  await assertFails(updateDoc(doc(dbVendorSep, 'refunds', 'RF_SEP_1'), { status: 'success' }));
+});
+
+test('Assignments, coupons, and counters enforce least-privilege read isolation', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'vendor_product_assignments', 'vendorA_prodA1'), {
+      id: 'vendorA_prodA1',
+      vendorId: 'vendorA',
+      productId: 'prodA1',
+      assignedByEmail: 'admin@biocart.in',
+      status: 'active',
+    });
+    await setDoc(doc(db, 'coupons', 'SAVE10A'), {
+      id: 'SAVE10A',
+      code: 'SAVE10A',
+      creatorVendorId: 'vendorA',
+      creatorRole: 'vendor',
+      discountType: 'percentage',
+      discountValue: 10,
+      usageLimit: 100,
+      usedCount: 0,
+      status: 'active',
+    });
+    await setDoc(doc(db, 'coupons', 'ADMIN20'), {
+      id: 'ADMIN20',
+      code: 'ADMIN20',
+      creatorRole: 'admin',
+      discountType: 'percentage',
+      discountValue: 20,
+      usageLimit: 100,
+      usedCount: 0,
+      status: 'active',
+    });
+    await setDoc(doc(db, 'counters', 'customers'), { currentSerial: 42 });
+  });
+
+  const dbAnon = testEnv.unauthenticatedContext().firestore();
+  const dbCust = testEnv.authenticatedContext('cust1', { email_verified: true }).firestore();
+  const dbVendorA = testEnv.authenticatedContext('vendorA', { email_verified: true }).firestore();
+  const dbVendorB = testEnv.authenticatedContext('vendorB', { email_verified: true }).firestore();
+  const dbAdmin = testEnv.authenticatedContext('admin1', { email_verified: true }).firestore();
+
+  // vendor_product_assignments: private to admin and assigned vendor
+  await assertFails(getDoc(doc(dbAnon, 'vendor_product_assignments', 'vendorA_prodA1')));
+  await assertFails(getDoc(doc(dbCust, 'vendor_product_assignments', 'vendorA_prodA1')));
+  await assertFails(getDoc(doc(dbVendorB, 'vendor_product_assignments', 'vendorA_prodA1')));
+  await assertSucceeds(getDoc(doc(dbVendorA, 'vendor_product_assignments', 'vendorA_prodA1')));
+  await assertSucceeds(getDoc(doc(dbAdmin, 'vendor_product_assignments', 'vendorA_prodA1')));
+
+  // coupons: customer can get by code, cannot list all; vendor can list own & admin coupons, not vendorB's
+  await assertSucceeds(getDoc(doc(dbCust, 'coupons', 'SAVE10A')));
+  await assertFails(getDocs(collection(dbCust, 'coupons')));
+  await assertSucceeds(getDocs(query(collection(dbVendorA, 'coupons'), where('creatorVendorId', '==', 'vendorA'))));
+  await assertSucceeds(getDocs(query(collection(dbVendorA, 'coupons'), where('creatorRole', '==', 'admin'))));
+  await assertFails(getDocs(query(collection(dbVendorB, 'coupons'), where('creatorVendorId', '==', 'vendorA'))));
+  await assertSucceeds(getDocs(collection(dbAdmin, 'coupons')));
+
+  // counters: admin-only read, no client writes
+  await assertFails(getDoc(doc(dbCust, 'counters', 'customers')));
+  await assertFails(getDoc(doc(dbVendorA, 'counters', 'customers')));
+  await assertSucceeds(getDoc(doc(dbAdmin, 'counters', 'customers')));
+  await assertFails(setDoc(doc(dbAdmin, 'counters', 'customers'), { currentSerial: 99 }));
+});
+
+test('Pending vendor can upload private catalog draft images in Storage but cannot publish or write vendor_products', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'vendorPending'), {
+      uid: 'vendorPending',
+      email: 'pending@biocart.in',
+      name: 'Pending Seller',
+      role: 'vendor',
+      status: 'active',
+      vendorId: 'vendorPending',
+    });
+    await setDoc(doc(db, 'vendors', 'vendorPending'), {
+      id: 'vendorPending',
+      ownerUid: 'vendorPending',
+      storeName: 'Pending Farm',
+      status: 'pending',
+    });
+  });
+
+  const stPending = testEnv.authenticatedContext('vendorPending', { email_verified: true }).storage();
+  const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+  await assertSucceeds(
+    stPending.ref('vendor_catalog_submissions/vendorPending/b1/s1/draft.png').put(pngBytes, { contentType: 'image/png' })
+  );
+  await assertSucceeds(stPending.ref('vendor_catalog_submissions/vendorPending/b1/s1/draft.png').getMetadata());
+  await assertFails(
+    stPending.ref('vendor_products/vendorPending/p1/live.png').put(pngBytes, { contentType: 'image/png' })
+  );
+  await assertFails(
+    stPending.ref('products/vendorPending/p1/live.png').put(pngBytes, { contentType: 'image/png' })
+  );
+});

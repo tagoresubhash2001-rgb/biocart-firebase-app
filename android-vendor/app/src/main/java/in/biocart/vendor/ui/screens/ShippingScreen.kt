@@ -123,6 +123,9 @@ fun ShippingScreen(
                         if (s.carrierStatus.isNotBlank()) {
                             Text(s.carrierStatus, fontSize = 12.sp, color = BioCartMuted)
                         }
+                        if (s.lastError.isNotBlank() && s.status == "booking_failed") {
+                            Text(s.lastError, fontSize = 12.sp, color = Color(0xFFB91C1C))
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {

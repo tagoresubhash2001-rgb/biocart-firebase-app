@@ -91,6 +91,7 @@ data class VendorOrder(
     val commissionPercent: Double = 0.0,
     val courierPaise: Long = 0L,
     val courierBillableGrams: Long = 0L,
+    val totalWeightGrams: Long = 0L,
     val vendorId: String = "",
     val status: String = "new",
     val shipmentStatus: String = "pending",
@@ -120,6 +121,7 @@ data class ShipmentRecord(
     val carrier: String = "ekart",
     val carrierStatus: String = "",
     val labelUrl: String? = null,
+    val lastError: String = "",
     val updatedAt: String = ""
 )
 
@@ -288,24 +290,16 @@ enum class AppUpdateStage {
     CHECKING,
     UP_TO_DATE,
     UPDATE_AVAILABLE,
-    DOWNLOADING,
-    VERIFYING,
-    READY_TO_INSTALL,
-    PERMISSION_REQUIRED,
     FAILED
 }
 
 data class AppUpdateState(
     val stage: AppUpdateStage = AppUpdateStage.IDLE,
-    val installedVersionName: String = "1.0.0",
-    val installedVersionCode: Long = 1L,
+    val installedVersionName: String = "1.0.4",
+    val installedVersionCode: Long = 5L,
     val latestRelease: AppReleaseManifest? = null,
     val isMandatory: Boolean = false,
     val dismissedOptional: Boolean = false,
-    val downloadPercent: Int = 0,
-    val downloadedBytes: Long = 0L,
-    val totalBytes: Long = 0L,
-    val downloadedApkPath: String? = null,
     val errorMessage: String? = null
 )
 

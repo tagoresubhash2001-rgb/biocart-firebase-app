@@ -13,4 +13,5 @@ test('alternate phone is never the delivery phone', () => {
 test('invalid numbers are skipped', () => {
   assert.equal(alternatePhone('9000000001', ['12345', 'abc', null, '5000000000', '7000000003']), '7000000003');
   assert.equal(alternatePhone('9000000001', []), '');
+  assert.equal(alternatePhone('9494080479', ['9494080479', '9876543210', '9494080479']), '9876543210');
 });

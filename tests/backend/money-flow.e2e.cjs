@@ -72,6 +72,7 @@ global.fetch = async (url, opts = {}) => {
     if (u.pathname === '/api/v1/package/create') {
       // EKART's real reply while the account is not onboarded (captured from production on 15 Nov 2026)
       if (ek.blocked) return json(400, { statusCode: 400, code: 'x', message: 'SWIFT_VALIDATION_EXCEPTION', description: 'Shipment creation is blocked. Please complete the onboarding process to start shipping or contact your account manager.', severity: 'ERROR' });
+      if (ek.walletInsufficient) return json(400, { statusCode: 400, code: 'x', message: 'SWIFT_VALIDATION_EXCEPTION', description: 'Could not create prepaid Shipment. You don\'t have enough balance in your wallet to create this shipment. Please recharge wallet!', severity: 'ERROR' });
       const id = '500999A' + (Object.keys(ek.shipments).length + 1000);
       ek.shipments[id] = body; return json(200, { status: true, remark: 'Successfully created shipment', tracking_id: id, vendor: 'EKART', barcodes: { wbn: 'W' + id, order: body.order_number } });
     }
@@ -399,8 +400,29 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   ek.blocked = false;
   const sBlocked = get(`shipments/ekart_${o9.data.orderId}_${ravi}`) || {};
   check('RULE-13', 'EKART "complete onboarding" block → vendor sees EKART\'s full message; no AWB invented; order stays Packed; hold unchanged',
-    !blockedShip.ok && /Shipment creation is blocked\. Please complete the onboarding process/.test(blockedShip.err) && !sBlocked.awb && sBlocked.status === 'booking_failed' && /onboarding/.test(sBlocked.lastError || '') && vendorOrder(o9.data.orderId, ravi).status === 'packed' && !vendorOrder(o9.data.orderId, ravi).awbNumber && vendorOrder(o9.data.orderId, ravi).courierChargePaise === 11800,
+    !blockedShip.ok && /^failed-precondition /.test(blockedShip.err) && /Shipment creation is blocked\. Please complete the onboarding process/.test(blockedShip.err) && !sBlocked.awb && sBlocked.status === 'booking_failed' && /onboarding/.test(sBlocked.lastError || '') && vendorOrder(o9.data.orderId, ravi).status === 'packed' && !vendorOrder(o9.data.orderId, ravi).awbNumber && vendorOrder(o9.data.orderId, ravi).courierChargePaise === 11800,
     `err="${blockedShip.err}" | shipment=${sBlocked.status} awb=${sBlocked.awb || 'none'} | order=${vendorOrder(o9.data.orderId, ravi).status}`);
+
+  // Regression (21 Dec 2026): EKART 400 wallet-balance rejection returns failed-precondition (never 503), weight & freight breakdown, and no stale booking lock on invalid phone
+  ek.walletInsufficient = true;
+  const walletShip = await call('createEkartShipment', RAVI, { orderNumber: o9.data.orderId, vendorId: ravi, weightGrams: 50000, lengthCm: 20, widthCm: 15, heightCm: 10 });
+  ek.walletInsufficient = false;
+  const sWallet = get(`shipments/ekart_${o9.data.orderId}_${ravi}`) || {};
+  check('EKART-WALLET', 'EKART wallet shortage → failed-precondition (not 503 unavailable) with weight + est. freight, booking_failed, order stays Packed',
+    !walletShip.ok && /^failed-precondition /.test(walletShip.err) && /50\.00 kg/.test(walletShip.err) && /₹/.test(walletShip.err) && sWallet.status === 'booking_failed' && !sWallet.awb && Number(sWallet.estimatedEkartPaise) > 0 && vendorOrder(o9.data.orderId, ravi).status === 'packed',
+    `err="${walletShip.err}" | estPaise=${sWallet.estimatedEkartPaise} | status=${sWallet.status}`);
+
+  // Invalid delivery phone fails before creating a 120s booking lock
+  const origVo = vendorOrder(o9.data.orderId, ravi);
+  const badPhoneShipId = `shipments/ekart_BADPHONE_${ravi}`;
+  store.set(`orders/BADPHONE`, { ...get(`orders/${o9.data.orderId}`), orderNumber: 'BADPHONE' });
+  store.set(`orders/BADPHONE/vendor_orders/${ravi}`, { ...origVo, orderNumber: 'BADPHONE', fulfilment: { ...origVo.fulfilment, phone: '12345' } });
+  const badPhoneRes = await call('createEkartShipment', RAVI, { orderNumber: 'BADPHONE', vendorId: ravi, weightGrams: 1000, lengthCm: 20, widthCm: 15, heightCm: 10 });
+  check('EKART-LOCK-CLEAN', 'Invalid delivery phone rejects before creating stale booking lock',
+    !badPhoneRes.ok && /^failed-precondition /.test(badPhoneRes.err) && !get(badPhoneShipId),
+    `err="${badPhoneRes.err}" | docExists=${!!get(badPhoneShipId)}`);
+  store.delete('orders/BADPHONE');
+  store.delete(`orders/BADPHONE/vendor_orders/${ravi}`);
 
   // ---------- targeted routing: one order across 3 vendors (launch-week Part 2) ----------
   const lakshmi = (await call('createVendorAccount', ADMIN, { businessName: 'Lakshmi Naturals', ownerName: 'Lakshmi', email: 'lakshmi@nat.in', phone: '9000000003', commissionRate: 10 })).data.uid;

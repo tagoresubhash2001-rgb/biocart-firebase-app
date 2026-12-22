@@ -146,7 +146,7 @@ export const AdminShipments: React.FC = () => {
   const totalCount = shipments.length;
   const inTransitCount = shipments.filter((s) => ['in_transit', 'out_for_delivery', 'manifested'].includes(s.status)).length;
   const deliveredCount = shipments.filter((s) => s.status === 'delivered').length;
-  const exceptionCount = shipments.filter((s) => ['failed', 'returned', 'rto'].includes(s.status)).length;
+  const exceptionCount = shipments.filter((s) => ['failed', 'booking_failed', 'returned', 'rto'].includes(s.status)).length;
 
   return (
     <div className="space-y-6">
@@ -237,6 +237,7 @@ export const AdminShipments: React.FC = () => {
                 <option value="in_transit">In Transit</option>
                 <option value="out_for_delivery">Out for Delivery</option>
                 <option value="delivered">Delivered</option>
+                <option value="booking_failed">Booking Failed</option>
                 <option value="failed">Failed / RTO</option>
                 <option value="cancelled">Cancelled</option>
               </select>
@@ -313,13 +314,18 @@ export const AdminShipments: React.FC = () => {
                                   ? 'bg-blue-100 text-blue-700'
                                   : s.status === 'cancelled'
                                   ? 'bg-slate-100 text-slate-600'
-                                  : (s.status as string) === 'failed' || (s.status as string) === 'returned'
+                                  : (s.status as string) === 'failed' || (s.status as string) === 'booking_failed' || (s.status as string) === 'returned'
                                   ? 'bg-rose-100 text-rose-700'
                                   : 'bg-amber-100 text-amber-700'
                               }`}
                             >
                               {s.status.replace(/_/g, ' ')}
                             </span>
+                            {(raw.lastError || (s as any).lastError) && (
+                              <span className="text-[10px] text-rose-600 block mt-1 max-w-[220px] truncate" title={String(raw.lastError || (s as any).lastError)}>
+                                {String(raw.lastError || (s as any).lastError)}
+                              </span>
+                            )}
                           </td>
                           <td className="p-3">
                             <span className="font-mono text-[10px] uppercase text-slate-700 font-medium block">

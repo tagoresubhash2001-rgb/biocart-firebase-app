@@ -32,7 +32,13 @@ fun OrderDetailScreen(
     var rejectDialog by remember { mutableStateOf(false) }
     var rejectReason by remember { mutableStateOf("") }
     var ekartDialog by remember { mutableStateOf(false) }
-    var weightGrams by remember { mutableStateOf("1000") }
+    val defaultWeight = remember(order?.orderNumber, order?.totalWeightGrams, order?.courierBillableGrams) {
+        val g = (order?.totalWeightGrams ?: 0L).takeIf { it > 0L }
+            ?: (order?.courierBillableGrams ?: 0L).takeIf { it > 0L }
+            ?: 1000L
+        g.toString()
+    }
+    var weightGrams by remember(order?.orderNumber, defaultWeight) { mutableStateOf(defaultWeight) }
     var lengthCm by remember { mutableStateOf("20") }
     var widthCm by remember { mutableStateOf("15") }
     var heightCm by remember { mutableStateOf("10") }
@@ -226,6 +232,12 @@ fun OrderDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = weightGrams, onValueChange = { weightGrams = it }, label = { Text("Weight (grams)") })
+                    val recG = (order.totalWeightGrams).takeIf { it > 0L } ?: order.courierBillableGrams
+                    if (recG > 0L || order.courierPaise > 0L) {
+                        val kgText = "%.2f kg".format(recG / 1000.0)
+                        val feeText = if (order.courierPaise > 0L) " · Est. EKART ₹${"%.2f".format(order.courierPaise / 100.0)}" else ""
+                        Text("Recorded parcel: $recG g ($kgText)$feeText", fontSize = 11.sp, color = BioCartMuted)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = lengthCm, onValueChange = { lengthCm = it }, label = { Text("L (cm)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = widthCm, onValueChange = { widthCm = it }, label = { Text("W (cm)") }, modifier = Modifier.weight(1f))

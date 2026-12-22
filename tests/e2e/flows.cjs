@@ -168,6 +168,7 @@ const cartText = async (page, mustInclude) => {
     expect(!/Vermicompost Bulk Bag/.test(t), 'search for "Honey" still shows unrelated products');
     await shot(cp, 'customer-03-search');
     await go(cp, '/product-details?product=test-honey');
+    await cp.waitForFunction(() => /Wild Forest Honey/.test(document.body.innerText) && /650/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
     t = await bodyText(cp);
     expect(/Wild Forest Honey/.test(t) && /650/.test(t), 'product page does not show name and price');
     return 'shop lists products; search narrows to honey; product page shows ₹650';
@@ -423,7 +424,7 @@ const cartText = async (page, mustInclude) => {
     return 'weight and L × B × H fields present';
   });
   // The blocked booking in VEN-04 is expected to log EKART's rejection; anything else is a real error.
-  const vendorErrors = [...new Set([...vlog.pageErrors, ...vlog.consoleErrors])].filter((e) => !/status of 503|Failed to create shipment: FirebaseError: EKART could not book/.test(e));
+  const vendorErrors = [...new Set([...vlog.pageErrors, ...vlog.consoleErrors])].filter((e) => !(/\[during VEN-04\].*status of (400|503)/.test(e) || /Failed to create shipment: FirebaseError: EKART could not book/.test(e)));
   await step('VEN-09', 'No JavaScript errors during the vendor journey', async () => { expect(vendorErrors.length === 0, vendorErrors.slice(0, 4).join(' | ')); return '0 console errors, 0 crashes'; });
   await vctx.close();
 

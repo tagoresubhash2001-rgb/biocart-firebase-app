@@ -119,12 +119,7 @@ fun BioCartVendorAppRoot(
 
     val upd = state.appUpdate
     val showUpdateDialog = AppUpdateEvaluator.isUpdateAvailable(upd.installedVersionCode, upd.latestRelease) &&
-        (!upd.dismissedOptional || upd.isMandatory || upd.stage in listOf(
-            AppUpdateStage.DOWNLOADING,
-            AppUpdateStage.VERIFYING,
-            AppUpdateStage.READY_TO_INSTALL,
-            AppUpdateStage.PERMISSION_REQUIRED
-        ))
+        (!upd.dismissedOptional || upd.isMandatory)
     if (showUpdateDialog && upd.latestRelease != null) {
         val rel = upd.latestRelease
         AlertDialog(
@@ -141,44 +136,17 @@ fun BioCartVendorAppRoot(
                     if (rel.releaseNotes.isNotBlank()) {
                         Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
                     }
-                    when (upd.stage) {
-                        AppUpdateStage.DOWNLOADING -> {
-                            LinearProgressIndicator(
-                                progress = { (upd.downloadPercent / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text("Downloading signed APK… ${upd.downloadPercent}%")
-                        }
-                        AppUpdateStage.VERIFYING -> {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            Text("Verifying package identity & signing certificate…")
-                        }
-                        AppUpdateStage.PERMISSION_REQUIRED -> {
-                            Text(
-                                "Allow 'Install unknown apps' for BioCart Vendor to complete installation, then tap Install APK.",
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        AppUpdateStage.FAILED -> {
-                            Text(upd.errorMessage ?: "Update failed.", color = MaterialTheme.colorScheme.error)
-                        }
-                        else -> Unit
+                    if (upd.stage == AppUpdateStage.FAILED) {
+                        Text(upd.errorMessage ?: "Update check failed.", color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
             confirmButton = {
-                when (upd.stage) {
-                    AppUpdateStage.DOWNLOADING -> Button(onClick = { viewModel.cancelAppUpdateDownload() }) { Text("Cancel") }
-                    AppUpdateStage.VERIFYING -> Unit
-                    AppUpdateStage.READY_TO_INSTALL, AppUpdateStage.PERMISSION_REQUIRED ->
-                        Button(onClick = { viewModel.launchVerifiedInstaller(context) }) { Text("Install APK") }
-                    AppUpdateStage.FAILED ->
-                        Button(onClick = { viewModel.startAppUpdateDownload(context) }) { Text("Retry Update") }
-                    else ->
-                        Button(onClick = { viewModel.startAppUpdateDownload(context) }) { Text("Update Now") }
+                Button(onClick = { viewModel.startAppUpdateDownload(context) }) {
+                    Text("Download on BioCart")
                 }
             },
-            dismissButton = if (!upd.isMandatory && upd.stage != AppUpdateStage.DOWNLOADING) {
+            dismissButton = if (!upd.isMandatory) {
                 {
                     TextButton(onClick = { viewModel.dismissOptionalUpdate() }) { Text("Later") }
                 }
@@ -432,8 +400,6 @@ fun BioCartVendorAppRoot(
                     onSyncToken = viewModel::syncFcmToken,
                     onCheckUpdates = { viewModel.checkForAppUpdates(userInitiated = true) },
                     onDownloadUpdate = { viewModel.startAppUpdateDownload(context) },
-                    onCancelUpdate = viewModel::cancelAppUpdateDownload,
-                    onInstallDownloadedUpdate = { viewModel.launchVerifiedInstaller(context) },
                     onSignOut = viewModel::signOut
                 )
             }

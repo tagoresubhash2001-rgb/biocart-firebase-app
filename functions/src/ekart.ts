@@ -141,7 +141,16 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const L = Math.round(Number(request.data?.lengthCm) || 0), W = Math.round(Number(request.data?.widthCm) || 0), H = Math.round(Number(request.data?.heightCm) || 0);
   if (weight < 1 || L < 1 || W < 1 || H < 1) throw new HttpsError('invalid-argument', 'Enter the packed parcel weight (grams) and size (cm).');
 
-  // Lock: only one booking attempt at a time for this sub-order.
+  const f = so.fulfilment || {};
+  const totalRupees = rupees(so.customerPaidPaise || so.subtotalPaise || 0);
+  const codRupees = f.paymentMode === 'COD' ? rupees(f.codAmountPaise || 0) : 0;
+  const qty = (so.items || []).reduce((s: number, it: any) => s + (it.quantity || 1), 0) || 1;
+  const today = new Date().toISOString().slice(0, 10);
+  const sellerAddr = vendor.addresses?.registeredAddress || vendor.addresses?.pickupAddress || {};
+  const dropPhone = cleanPhone(f.phone);
+  if (!dropPhone) throw new HttpsError('failed-precondition', "The customer's delivery phone number is not a valid 10-digit number. Contact BioCart support to correct it, then book again.");
+
+  // Lock: only one booking attempt at a time for this sub-order (after cheap precondition checks).
   try {
     await sRef.create({ id: sRef.id, status: 'booking', parentOrderId: orderId, orderNumber: orderId, vendorId, userId: so.userId, carrier: 'ekart', createdAt: nowIso() });
   } catch {
@@ -151,14 +160,6 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     await sRef.set({ status: 'booking', createdAt: nowIso() }, { merge: true });
   }
 
-  const f = so.fulfilment || {};
-  const totalRupees = rupees(so.customerPaidPaise || so.subtotalPaise || 0);
-  const codRupees = f.paymentMode === 'COD' ? rupees(f.codAmountPaise || 0) : 0;
-  const qty = (so.items || []).reduce((s: number, it: any) => s + (it.quantity || 1), 0) || 1;
-  const today = new Date().toISOString().slice(0, 10);
-  const sellerAddr = vendor.addresses?.registeredAddress || vendor.addresses?.pickupAddress || {};
-  const dropPhone = cleanPhone(f.phone);
-  if (!dropPhone) throw new HttpsError('failed-precondition', "The customer's delivery phone number is not a valid 10-digit number. Contact BioCart support to correct it, then book again.");
   const parent = (await db().collection('orders').doc(orderId).get()).data() || {};
   const payload = {
     seller_name: vendor.storeName || vendor.businessName || 'BioCart Seller',
@@ -171,7 +172,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     consignee_name: f.name,
     // EKART requires this field and rejects it when it equals the delivery phone
     // ("Phone and Alternate Phone cannot be same").
-    consignee_alternate_phone: alternatePhone(dropPhone, [parent.billingAddress?.phone, parent.shippingAddress?.alternatePhone, pickup.phone, BIOCART_SUPPORT_PHONE]),
+    consignee_alternate_phone: alternatePhone(dropPhone, [parent.billingAddress?.phone, parent.shippingAddress?.alternatePhone, pickup.phone, sellerAddr.phone, vendor.phone, BIOCART_SUPPORT_PHONE]),
     payment_mode: f.paymentMode === 'COD' ? 'COD' : 'Prepaid',
     category_of_goods: 'Organic products',
     products_desc: (so.items || []).map((i: any) => `${i.name} x${i.quantity}`).join(', ').slice(0, 200),
@@ -192,15 +193,51 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   try {
     booked = await createShipment(payload);
   } catch (e: any) {
-    const msg = friendly(e);
+    const rawMsg = friendly(e);
+    const isAuthFailure = e instanceof EkartApiError && (e.status === 401 || e.status === 403);
+    const isWalletShortage = /\b(wallet|balance|recharge|insufficient)\b/i.test(rawMsg);
+    const isClientRejection = !isAuthFailure && e instanceof EkartApiError && e.status >= 200 && e.status < 500 && e.status !== 429;
+    let estimatedRupees: number | null = null;
+    if (isWalletShortage) {
+      try {
+        const pickupPinEst = cleanPincode(sellerAddr.pinCode || sellerAddr.pincode || sellerAddr.zip || vendor?.pickupPincode || '517501') || '517501';
+        const est = await pricingEstimate({
+          pickupPin: pickupPinEst,
+          dropPin: String(f.zip || ''),
+          weightGrams: weight,
+          lengthCm: L,
+          widthCm: W,
+          heightCm: H,
+          cod: f.paymentMode === 'COD',
+          codAmount: codRupees,
+          invoiceAmount: Math.max(1, totalRupees),
+        });
+        if (typeof est?.totalPaise === 'number' && est.totalPaise > 0) estimatedRupees = est.totalPaise / 100;
+      } catch {
+        // Best-effort estimate only; preserve original EKART validation error.
+      }
+    }
+    const kg = (weight / 1000).toFixed(2);
+    const recKg = orderWeight > 0 ? ` (order item weight: ${(orderWeight / 1000).toFixed(2)} kg)` : '';
+    const estNote = estimatedRupees != null ? ` Estimated EKART freight for ${kg} kg is ₹${estimatedRupees.toFixed(2)}.` : '';
+    const msg = isAuthFailure
+      ? `EKART API authentication failed (${e.status}). Verify BioCart EKART credentials with administrator before retrying. EKART response: ${rawMsg}`
+      : isWalletShortage
+        ? `EKART prepaid wallet cannot cover this shipment (${kg} kg${recKg}).${estNote} Recharge the EKART wallet or verify the parcel weight before retrying. EKART response: ${rawMsg}`
+        : `EKART could not book this shipment: ${rawMsg}`;
+
     await sRef.set({
-      status: 'booking_failed', lastError: msg, updatedAt: nowIso(),
+      status: 'booking_failed',
+      lastError: msg,
+      updatedAt: nowIso(),
+      weightGrams: weight,
+      estimatedEkartPaise: estimatedRupees != null ? Math.round(estimatedRupees * 100) : null,
       lastErrorStatus: e instanceof EkartApiError ? e.status : null,
       lastErrorResponse: e instanceof EkartApiError ? maskSensitive(e.body ?? null) : null,
       lastErrorRequest: maskSensitive(payload),
     }, { merge: true });
-    console.error('[EKART] booking failed', JSON.stringify({ orderId, vendorId, error: msg }));
-    throw new HttpsError('unavailable', `EKART could not book this shipment: ${msg}`);
+    console.error('[EKART] booking failed', JSON.stringify({ orderId, vendorId, status: e instanceof EkartApiError ? e.status : null, weight, estimatedRupees, error: msg }));
+    throw new HttpsError(isClientRejection ? 'failed-precondition' : 'unavailable', msg);
   }
   const ts = nowIso();
   const trackingUrl = `https://app.elite.ekartlogistics.in/track/${booked.trackingId}`;
