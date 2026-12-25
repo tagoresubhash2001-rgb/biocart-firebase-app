@@ -58,9 +58,8 @@ class VendorRepository(
     suspend fun resolveVendorIdentity(): Result<VendorProfile> = runCatching {
         val user = auth.currentUser ?: error("Not signed in.")
         user.reload().await()
-        if (!user.isEmailVerified) {
-            error("Please verify your email address (${user.email ?: "your account"}) before accessing the Vendor App.")
-        }
+        // No email-verification gate for vendors: verification mails were not reaching
+        // sellers and locked them out. Admin approval still controls selling.
 
         val userDoc = db.collection("users").document(user.uid).get().await()
         // New sellers: no BioCart profile yet, or a shopper account → show the "Register your store" form.
@@ -157,7 +156,6 @@ class VendorRepository(
 
     suspend fun syncFcmToken(): Result<String> = runCatching {
         val user = auth.currentUser ?: error("Not signed in")
-        if (!user.isEmailVerified) error("Email not verified")
         val token = FirebaseMessaging.getInstance().token.await()
         val docId = token.take(64).replace(Regex("[^a-zA-Z0-9_-]"), "_")
         db.collection("vendor_push_tokens")

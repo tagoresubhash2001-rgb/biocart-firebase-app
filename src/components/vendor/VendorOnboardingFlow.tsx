@@ -83,7 +83,8 @@ export const VendorOnboardingFlow: React.FC<VendorOnboardingFlowProps> = ({
 
   const vendorDoc = existingVendorData || vendorProfile;
   const lifecycle = resolveVendorLifecycle(vendorDoc, userProfile);
-  const identityOk = isIdentityVerified({
+  // A signed-in account is enough to apply; admin approval gates selling.
+  const identityOk = Boolean(firebaseUser) || isIdentityVerified({
     emailVerified: firebaseUser?.emailVerified,
     phoneNumber: firebaseUser?.phoneNumber,
   });
@@ -323,10 +324,6 @@ export const VendorOnboardingFlow: React.FC<VendorOnboardingFlowProps> = ({
     e.preventDefault();
     if (!firebaseUser || !identityOk) {
       addToast('Verify your email or mobile number before submitting.', 'error');
-      return;
-    }
-    if (documents.length === 0) {
-      addToast('Upload at least one verification document (MSME/Udyam or business registration proof).', 'warning');
       return;
     }
     if (!termsAccepted || !accuracyConfirmed) {

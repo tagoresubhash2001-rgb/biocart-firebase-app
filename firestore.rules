@@ -22,8 +22,13 @@ service cloud.firestore {
 
     // Phone OTP accounts prove phone ownership by completing Firebase's SMS
     // challenge; Firebase places the verified phone on the signed ID token.
+    // Vendor and customer accounts only need to be signed in. Their role is
+    // assigned by the server (never by the client), and a vendor cannot sell
+    // until an admin approves the store. Requiring a verified email locked out
+    // vendors whose verification mail never arrived. Admins still need a
+    // verified email (isAdmin / isSuperAdmin below).
     function isVerifiedAccount() {
-      return isSignedIn() && (isEmailVerified() || request.auth.token.get('phone_number', null) != null);
+      return isSignedIn();
     }
 
     function isOwner(userId) {
@@ -417,17 +422,17 @@ service cloud.firestore {
       allow read: if isSignedIn() && request.auth.uid == userId &&
         get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
         get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' &&
-        (isEmailVerified() || request.auth.token.get('phone_number', null) != null);
+        isVerifiedAccount();
       allow create, update: if isSignedIn() && request.auth.uid == userId &&
         get(/databases/$(database)/documents/users/$(userId)).data.role == 'vendor' &&
         get(/databases/$(database)/documents/users/$(userId)).data.status == 'active' &&
-        (isEmailVerified() || request.auth.token.get('phone_number', null) != null) &&
+        isVerifiedAccount() &&
         incoming().keys().hasOnly(['token', 'platform', 'updatedAt']) &&
         incoming().token is string && incoming().token.size() > 20 && incoming().token.size() < 4096 &&
         incoming().platform == 'android' &&
         incoming().updatedAt is int;
       allow delete: if isSignedIn() && request.auth.uid == userId &&
-        (isEmailVerified() || request.auth.token.get('phone_number', null) != null);
+        isVerifiedAccount();
     }
 
     // 18. Global Settings Configuration

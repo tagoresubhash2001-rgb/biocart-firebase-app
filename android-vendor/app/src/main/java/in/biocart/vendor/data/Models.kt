@@ -359,6 +359,7 @@ object CatalogValidator {
     fun validateProduct(item: CatalogDraftItem): List<String> {
         val errors = mutableListOf<String>()
         if (item.imagePath.isBlank()) errors += "Upload a product image."
+        else if (item.additionalImagePaths.isEmpty()) errors += "Add at least 1 more photo (2 minimum, 4 maximum)."
         if (item.name.trim().isEmpty()) errors += "Enter a product name."
         // Description is optional: BioCart writes a short one from the product's facts when it is empty.
         if (item.category.trim().isEmpty()) errors += "Choose a product category."

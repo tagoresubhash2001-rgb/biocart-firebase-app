@@ -126,7 +126,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                     return@onFailure
                 }
                 val current = repo.currentUser()
-                val needsVerify = current != null && !current.isEmailVerified
+                val needsVerify = false
                 if (current != null && !needsVerify) {
                     repo.signOut()
                 }
@@ -175,13 +175,9 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
             runCatching { repo.createAccount(email, password) }
                 .onSuccess {
-                    _state.update {
-                        it.copy(
-                            authBusy = false,
-                            needsEmailVerification = true,
-                            statusMessage = "Account created. We sent a verification link to ${email.trim()} — tap it, then tap I have verified."
-                        )
-                    }
+                    // Go straight to store registration; email verification is optional.
+                    _state.update { it.copy(authBusy = false, statusMessage = "Account created. Fill in your store details.") }
+                    restoreSession()
                 }
                 .onFailure { err -> _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) } }
         }
@@ -532,8 +528,8 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
         val vendorId = _state.value.vendor?.id ?: return
         val batchId = _state.value.batchId
         val item = _state.value.catalogDrafts.firstOrNull { it.id == itemId } ?: return
-        if (item.additionalImagePaths.size >= 6) {
-            _state.update { it.copy(statusMessage = "Maximum 6 additional images per product.") }
+        if (item.additionalImagePaths.size >= 3) {
+            _state.update { it.copy(statusMessage = "4 photos per product: 1 main + up to 3 more.") }
             return
         }
         viewModelScope.launch {

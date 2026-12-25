@@ -274,9 +274,9 @@ private fun ProductDraftCard(
                         }
                         OutlinedButton(
                             onClick = onPickAdditionalImage,
-                            enabled = !item.isUploadingImage && item.additionalImagePaths.size < 6
+                            enabled = !item.isUploadingImage && item.additionalImagePaths.size < 3
                         ) {
-                            Text("+ Extra (${item.additionalImagePaths.size}/6)", fontSize = 12.sp)
+                            Text("+ More photos (${item.additionalImagePaths.size}/3)", fontSize = 12.sp)
                         }
                     }
                 }

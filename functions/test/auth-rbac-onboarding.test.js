@@ -134,11 +134,7 @@ test('Vendor email signup resolves to VENDOR, persists draft, enforces consents/
     },
   };
 
-  // Missing document check
-  await assert.rejects(
-    () => call('registerVendorStore', VENDOR_AUTH, { ...validForm, documents: [] }),
-    /verification document/i
-  );
+  // Documents are optional (owner rule, 20 Dec 2026): no upload is required to apply.
 
   // Missing dual consent check
   await assert.rejects(
@@ -217,6 +213,7 @@ test('Vendor email signup resolves to VENDOR, persists draft, enforces consents/
       name: 'Approved BioCompost',
       category: 'Organic Fertilizers',
       image: `vendor_catalog_submissions/${vUid}/batch_12345678/sub_approved_ok_1234/orig.jpg`,
+      images: [`vendor_catalog_submissions/${vUid}/batch_12345678/sub_approved_ok_1234/side.jpg`],
       originalPrice: 120,
       mrp: 150,
       price: 130,
@@ -278,7 +275,7 @@ test('Mobile OTP vendor resolves to VENDOR and email/phone cross-UID conflicts n
   assert.equal(store.has(`users/${dupPhoneUid}`), false);
 });
 
-test('Admin portal login refuses non-admins without creating accounts, and customers cannot register stores', async () => {
+test('Admin portal login refuses non-admins without creating accounts, and shoppers can apply as sellers (unapproved)', async () => {
   resetState();
   const intrUid = 'random_user_1';
   users.set(intrUid, { uid: intrUid, email: 'someone@gmail.com', emailVerified: true, metadata: {} });
@@ -290,9 +287,8 @@ test('Admin portal login refuses non-admins without creating accounts, and custo
   const custRes = await call('resolveAuthenticatedIdentity', tokEmail(intrUid, 'someone@gmail.com', true), { portalIntent: 'customer', name: 'Normal Customer' });
   assert.equal(custRes.profile.role, 'customer');
 
-  // Customer cannot self-register a vendor store on the same UID or elevate role
-  await assert.rejects(
-    () => call('registerVendorStore', tokEmail(intrUid, 'someone@gmail.com', true), {
+  // A shopper can apply as a seller with the same login; the store stays pending (not selling)
+  const applied = await call('registerVendorStore', tokEmail(intrUid, 'someone@gmail.com', true), {
       brandName: 'Self Escalate',
       legalBusinessName: 'Self Escalate LLP',
       ownerName: 'Hack',
@@ -308,7 +304,42 @@ test('Admin portal login refuses non-admins without creating accounts, and custo
       documents: [{ docType: 'msme_udyam', label: 'MSME', storagePath: `kyc/${intrUid}/m.pdf`, fileName: 'm.pdf', contentType: 'application/pdf', sizeBytes: 1000 }],
       consents: { termsAccepted: true, accuracyConfirmed: true },
       bank: { beneficiaryName: 'A', bankName: 'B', accountNumber: '1234567890', ifscCode: 'SBIN0001234' },
-    }),
-    /Customer accounts cannot self-upgrade/i
-  );
+    });
+  assert.ok(applied);
+  const appliedVendor = store.get(`vendors/${intrUid}`);
+  assert.equal(appliedVendor.status, 'pending');
+  assert.notEqual(appliedVendor.approvalStatus, 'approved');
+});
+
+test('Admin-created vendor who signs in with mobile OTP gets that number linked to the store login', async () => {
+  resetState();
+  const ownerUid = 'vendor_email_owner';
+  users.set(ownerUid, { uid: ownerUid, email: 'farm@example.com', emailVerified: true, metadata: {}, providerData: [{ providerId: 'password' }] });
+  store.set(`users/${ownerUid}`, { uid: ownerUid, email: 'farm@example.com', role: 'vendor', status: 'active', vendorId: ownerUid });
+  store.set(`vendors/${ownerUid}`, { id: ownerUid, ownerUid, email: 'farm@example.com', phone: '9876500001', status: 'active' });
+
+  const otpUid = 'otp_dup_uid';
+  users.set(otpUid, { uid: otpUid, phoneNumber: '+919876500001', metadata: {}, providerData: [{ providerId: 'phone' }] });
+  const res = await call('resolveAuthenticatedIdentity', tokPhone(otpUid, '+919876500001'), { portalIntent: 'vendor' });
+  assert.equal(res.status, 'conflict');
+  assert.equal(res.reason, 'phone_linked');
+  assert.equal(users.has(otpUid), false);
+  assert.equal(users.get(ownerUid).phoneNumber, '+919876500001');
+  assert.equal(store.has(`users/${otpUid}`), false);
+
+  // A Google/email account with the same number is never deleted or merged
+  const otherUid = 'google_uid';
+  users.set(otherUid, { uid: otherUid, email: 'x@gmail.com', phoneNumber: '+919876500002', metadata: {}, providerData: [{ providerId: 'google.com' }, { providerId: 'phone' }] });
+  store.set(`vendors/v2`, { id: 'v2', ownerUid: 'v2owner', phone: '9876500002', status: 'active' });
+  users.set('v2owner', { uid: 'v2owner', email: 'v2@example.com', metadata: {} });
+  const res2 = await call('resolveAuthenticatedIdentity', tokPhone(otherUid, '+919876500002'), { portalIntent: 'vendor' });
+  assert.equal(res2.status, 'conflict');
+  assert.notEqual(res2.reason, 'phone_linked');
+  assert.equal(users.has(otherUid), true);
+});
+
+test('Theme marker survives publish renaming', () => {
+  const { themeMarkerFromPath } = require(path.join(__dirname, '..', 'lib', 'catalog.js'));
+  assert.equal(themeMarkerFromPath('vendor_catalog_submissions/v/b/s/abc_biocart-theme1-details-auto.webp'), '_biocart-theme1-details-auto');
+  assert.equal(themeMarkerFromPath('vendor_catalog_submissions/v/b/s/photo.jpg'), '');
 });

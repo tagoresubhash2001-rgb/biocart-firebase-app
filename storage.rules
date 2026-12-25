@@ -14,11 +14,10 @@ service firebase.storage {
       return /databases/(default)/documents/vendors/$(vendorId);
     }
 
+    // Vendors and customers only need to be signed in (roles are server-assigned;
+    // vendors sell only after admin approval). Admins still need a verified email.
     function isVerifiedIdentity() {
-      return isSignedIn() && (
-        request.auth.token.email_verified == true ||
-        request.auth.token.get('phone_number', null) != null
-      );
+      return isSignedIn();
     }
 
     function isAdmin() {

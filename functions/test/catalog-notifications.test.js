@@ -221,6 +221,18 @@ test('Phase 1 & 7: Vendor catalog upload, 200-product batch, validation, and cro
   assert.equal(draftRes.status, 'DRAFT');
   assert.equal(store.get('products/vendor_sub_000000000001'), undefined);
 
+  // Owner rule: at least 2 photos per product (1 main + 1 more) on submit
+  await assert.rejects(
+    () =>
+      call('saveVendorCatalog', authA, {
+        vendorId: 'vendorA',
+        batchId: 'batch_0000000001',
+        submit: true,
+        products: [{ id: 'sub_000000000001', name: 'Compost', category: 'Organic Fertilizers', weight: 1, unit: 'kg', originalPrice: 200, mrp: 250, price: 240, image: up.path }],
+      }),
+    /at least 2 photos/
+  );
+
   // Submit 200 products in one batch
   const batch100Id = 'batch_100_00000001';
   const batch100 = [];
@@ -243,6 +255,7 @@ test('Phase 1 & 7: Vendor catalog upload, 200-product batch, validation, and cro
       mrp: 250,
       price: 199,
       image: img.path,
+      images: [img.path],
       weight: 1,
       unit: 'kg',
       stockQuantity: 25,
@@ -368,6 +381,7 @@ test('Phase 3 & 7: Admin review, editing, separate image asset, partial batch ap
         mrp: 400,
         price: 349,
         image: img1.path,
+        images: [img1.path],
         weight: 500,
         unit: 'ml',
         stockQuantity: 40,
@@ -385,6 +399,7 @@ test('Phase 3 & 7: Admin review, editing, separate image asset, partial batch ap
         mrp: 120,
         price: 110,
         image: img2.path,
+        images: [img2.path],
       },
     ],
   });

@@ -5,6 +5,7 @@ import { UserRole } from '../types/backend';
 import { ShieldAlert, AlertTriangle, LogOut, Store, ShieldCheck } from 'lucide-react';
 import { BioCartLoader } from '../components/ui/BioCartLoader';
 import { getPortalPathForRole } from '../utils/authz';
+import { AuthService } from '../services/AuthService';
 
 interface RoleGuardProps {
   children: React.ReactNode;
@@ -18,7 +19,9 @@ interface RoleGuardProps {
  * supports verified email OR mobile OTP for Vendors, and handles identity conflicts cleanly.
  */
 export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fallback }) => {
-  const { hasRole, isAuthenticating, userProfile, userRole, firebaseUser, authConflict, clearAuthConflict, sendEmailVerification, logout } = useAuth();
+  const { hasRole, isAuthenticating, userProfile, userRole, firebaseUser, authConflict, clearAuthConflict, sendEmailVerification, logout, refreshProfile } = useAuth();
+  const [upgrading, setUpgrading] = React.useState(false);
+  const [upgradeError, setUpgradeError] = React.useState<string | null>(null);
   const { setTab, setSubView } = useApp();
   const [sendingVerification, setSendingVerification] = React.useState(false);
   const [verificationSent, setVerificationSent] = React.useState(false);
@@ -57,14 +60,11 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
   }
 
   const isAdminProfile = userProfile && ['admin', 'super_admin'].includes(userProfile.role) && userProfile.status === 'active';
-  const isVendorProfile = userProfile && userProfile.role === 'vendor' && userProfile.status === 'active';
-  const hasPhoneVerified = Boolean(firebaseUser?.phoneNumber);
   const needsEmailVerification =
     Boolean(firebaseUser) &&
     !firebaseUser?.emailVerified &&
     (
-      (isAdminProfile && (allowedRoles.includes('admin') || allowedRoles.includes('super_admin'))) ||
-      (isVendorProfile && allowedRoles.includes('vendor') && !hasPhoneVerified)
+      (isAdminProfile && (allowedRoles.includes('admin') || allowedRoles.includes('super_admin')))
     );
 
   if (!hasRole(allowedRoles)) {
@@ -142,7 +142,7 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
         : isVendorTryingAdmin
         ? 'Vendor accounts cannot access BioCart Administration. Return to your Vendor Portal.'
         : isCustomerTryingPortal && allowedRoles.includes('vendor')
-        ? 'You are currently signed in with a Customer account. Vendor access requires a dedicated Vendor account.'
+        ? 'You are signed in with a shopper account. Tap below to apply as a BioCart seller with this same account.'
         : 'Your account role does not have the privileges required to view this portal.';
 
     const portalTarget = getPortalPathForRole(userRole);
@@ -157,6 +157,7 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
         </div>
         <h3 className="text-lg font-bold text-slate-900 mb-2">{denyTitle}</h3>
         <p className="text-sm text-slate-600 mb-5">{denyMessage}</p>
+        {upgradeError && <p className="text-xs text-rose-700 mb-3">{upgradeError}</p>}
         <div className="flex flex-wrap gap-3 justify-center">
           {userRole === 'vendor' && (
             <button
@@ -176,14 +177,24 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
           )}
           {userRole === 'customer' && allowedRoles.includes('vendor') && (
             <button
+              disabled={upgrading}
               onClick={async () => {
-                await logout();
-                setSubView(null);
-                setTab('vendor-onboarding');
+                setUpgrading(true);
+                setUpgradeError(null);
+                try {
+                  await AuthService.resolveAuthenticatedIdentity('vendor');
+                  await refreshProfile();
+                  setSubView(null);
+                  setTab('vendor-onboarding');
+                } catch (err: any) {
+                  setUpgradeError(err?.message || 'Could not start seller registration. Please try again.');
+                } finally {
+                  setUpgrading(false);
+                }
               }}
-              className="px-4 py-2 bg-[#004643] hover:bg-[#003532] text-white rounded-xl text-xs font-bold cursor-pointer"
+              className="px-4 py-2 bg-[#004643] hover:bg-[#003532] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
             >
-              Sign Out & Register as Vendor
+              {upgrading ? 'Please wait…' : 'Register as Seller with this account'}
             </button>
           )}
           <button

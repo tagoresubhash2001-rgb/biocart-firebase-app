@@ -182,7 +182,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
   } else {
     // Generate a temp password the admin can hand to the vendor (or the vendor
     // can use "Forgot password" immediately — either works).
-    tempPassword = `${randomBytes(24).toString('base64url')}Aa1!`;
+    tempPassword = readableTempPassword();
     mustChangePassword = true;
 
     try {
@@ -205,6 +205,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
   }
 
   const uid = userRecord.uid;
+  if (phone) await linkVendorPhoneToLogin(uid, phone);
   const resolvedEmail = (userRecord.email || email).toLowerCase();
   await getAuth().setCustomUserClaims(uid, { role: 'vendor' });
 
@@ -656,10 +657,43 @@ export const updateVendorEmail = onCall({ region: 'asia-southeast1' }, async (re
 // account, provision/ensure users/{uid} role='vendor', and
 // initialize vendor_wallets/{vendorId} if missing.
 // ==========================================================
+
+/** Readable one-time password the admin can read out to a vendor (no look-alike chars). */
+function readableTempPassword(): string {
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  const lower = 'abcdefghjkmnpqrstuvwxyz';
+  const b = randomBytes(8);
+  const word = letters[b[0] % letters.length] + lower[b[1] % lower.length] + lower[b[2] % lower.length] + lower[b[3] % lower.length];
+  const digits = String(1000 + (b.readUInt16BE(4) % 9000));
+  return `Bio${word}@${digits}`;
+}
+
+/** Attach the store's 10-digit mobile to its login so mobile OTP opens the same account. */
+async function linkVendorPhoneToLogin(uid: string, rawPhone: string): Promise<boolean> {
+  const digits = String(rawPhone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+  if (!/^[6-9]\d{9}$/.test(digits)) return false;
+  const e164 = `+91${digits}`;
+  try {
+    const user = await getAuth().getUser(uid);
+    if (user.phoneNumber) return user.phoneNumber === e164;
+    try {
+      const other = await getAuth().getUserByPhoneNumber(e164);
+      if (other.uid !== uid) return false; // number already used by another login; leave it alone
+    } catch { /* not in use */ }
+    await getAuth().updateUser(uid, { phoneNumber: e164 });
+    return true;
+  } catch (err) {
+    console.warn('[linkVendorPhoneToLogin] skipped', (err as any)?.code || err);
+    return false;
+  }
+}
+
 interface ReconcileVendorPayload {
   vendorId: string;
   targetEmail?: string;
   createAuthIfMissing?: boolean;
+  /** Admin "Reset vendor login": set a new readable temporary password. */
+  resetPassword?: boolean;
 }
 
 export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, async (request) => {
@@ -675,7 +709,10 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     throw new HttpsError('permission-denied', 'Only authorized administrators can reconcile vendor accounts.');
   }
 
-  const { vendorId, targetEmail, createAuthIfMissing } = (request.data || {}) as ReconcileVendorPayload;
+  if (request.auth.token.email_verified !== true) {
+    throw new HttpsError('permission-denied', 'Verify your admin email first.');
+  }
+  const { vendorId, targetEmail, createAuthIfMissing, resetPassword } = (request.data || {}) as ReconcileVendorPayload;
   const cleanVendorId = typeof vendorId === 'string' ? vendorId.trim() : '';
 
   if (!cleanVendorId) {
@@ -707,7 +744,7 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     if (err.code === 'auth/user-not-found') {
       if (createAuthIfMissing) {
         // Create new Auth account with strong random password
-        tempPassword = `${randomBytes(24).toString('base64url')}Aa1!`;
+        tempPassword = readableTempPassword();
         authUser = await getAuth().createUser({
           email: emailToLink,
           password: tempPassword,
@@ -800,6 +837,12 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     });
   }
 
+  if (resetPassword && !tempPassword) {
+    tempPassword = readableTempPassword();
+    await getAuth().updateUser(targetUid, { password: tempPassword, emailVerified: true, disabled: false });
+  }
+  const phoneLinked = await linkVendorPhoneToLogin(targetUid, String(vendorData.phone || ''));
+
   // 5. Audit log entry
   const auditRef = db.collection('audit_logs').doc();
   batch.set(auditRef, {
@@ -813,7 +856,9 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
       vendorId: cleanVendorId,
       ownerUid: targetUid,
       email: emailToLink,
-      authCreated: !!tempPassword
+      authCreated: !!tempPassword && !resetPassword,
+      passwordReset: !!resetPassword,
+      phoneLinked
     },
     createdAt: now
   });
@@ -826,6 +871,7 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     ownerUid: targetUid,
     email: emailToLink,
     tempPassword: tempPassword || undefined,
+    phoneLinked,
     message: `Vendor "${vendorData.storeName || cleanVendorId}" successfully linked to account ${emailToLink}.`
   };
 });

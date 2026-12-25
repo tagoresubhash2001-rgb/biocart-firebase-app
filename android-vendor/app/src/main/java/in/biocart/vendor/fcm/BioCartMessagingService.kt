@@ -84,7 +84,6 @@ class BioCartMessagingService : FirebaseMessagingService() {
 
     private fun persistPushToken(token: String) {
         val user = FirebaseAuth.getInstance().currentUser ?: return
-        if (!user.isEmailVerified) return
         val docId = token.take(64).replace(Regex("[^a-zA-Z0-9_-]"), "_")
         FirebaseFirestore.getInstance()
             .collection("vendor_push_tokens")

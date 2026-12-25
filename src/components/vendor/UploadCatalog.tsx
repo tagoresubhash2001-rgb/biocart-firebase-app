@@ -358,8 +358,8 @@ export const UploadCatalog: React.FC = () => {
   const uploadAdditionalImages = async (product: CatalogDraft, files: FileList | null) => {
     if (!files?.length || !vendorId) return;
     const chosen = Array.from(files);
-    if (product.images.length + chosen.length > 6) {
-      setMessage({ text: 'You can add up to six additional images per product.', tone: 'error' });
+    if (product.images.length + chosen.length > 3) {
+      setMessage({ text: 'Each product has 4 photos: 1 main + up to 3 more.', tone: 'error' });
       return;
     }
     for (let i = 0; i < chosen.length; i++) {
@@ -415,6 +415,7 @@ export const UploadCatalog: React.FC = () => {
     items.forEach((p) => {
       const e: string[] = [];
       if (!p.image) e.push('Upload a product image.');
+      else if (p.images.length < 1) e.push('Add at least 1 more photo (2 minimum, 4 maximum).');
       if (!p.name.trim()) e.push('Enter a product name.');
       if (!(Number(p.weight) > 0) || !normalizeUnit(p.unit)) e.push('Enter the quantity in one pack (e.g. 500) and choose its unit (g, kg, ml, L, pcs, pack).');
       if (!p.category) e.push('Choose a product category.');
@@ -853,7 +854,7 @@ export const UploadCatalog: React.FC = () => {
 
                     <div className="pt-1 space-y-2">
                       <label className="block text-xs font-semibold text-slate-600">
-                        Additional Product Images ({p.images.length}/6)
+                        More Photos ({p.images.length}/3) · 4 photos per product, at least 2
                         <input
                           type="file"
                           multiple

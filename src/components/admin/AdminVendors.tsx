@@ -221,7 +221,10 @@ export const AdminVendors: React.FC = () => {
 
   const [reconcilingId, setReconcilingId] = useState<string | null>(null);
 
-  const handleReconcileVendor = async (v: VendorItem) => {
+  const handleReconcileVendor = async (v: VendorItem, resetPassword = false) => {
+    if (resetPassword && !window.confirm(`Set a new temporary password for ${v.storeName || v.email}? Their old password stops working. Share the new one with the vendor.`)) {
+      return;
+    }
     if (!v.email) {
       addToast('Cannot reconcile vendor: Missing email address. Edit vendor to add an email first.', 'warning');
       return;
@@ -231,14 +234,17 @@ export const AdminVendors: React.FC = () => {
       const res: any = await reconcileVendorAccountCF({
         vendorId: v.id,
         targetEmail: v.email,
-        createAuthIfMissing: true
+        createAuthIfMissing: true,
+        ...(resetPassword ? { resetPassword: true } : {})
       });
       if (res?.data?.tempPassword) {
         setNewVendorCreds({
           email: res.data.email,
           tempPassword: res.data.tempPassword
         });
-        addToast(`Vendor login created & linked! Auth account provisioned with temporary password.`, 'success');
+        addToast(resetPassword
+          ? `New temporary password ready. Vendor can also sign in with mobile OTP${res.data.phoneLinked ? ' (mobile linked)' : ''}.`
+          : `Vendor login created & linked! Auth account provisioned with temporary password.`, 'success');
       } else {
         addToast(`Vendor "${v.storeName}" successfully linked to existing account ${v.email}`, 'success');
       }
@@ -412,6 +418,16 @@ export const AdminVendors: React.FC = () => {
                     title="Provision/link Firebase Auth login account for this vendor"
                   >
                     <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Linking...' : 'Reconcile Login'}
+                  </button>
+                )}
+                {v.ownerUid && v.ownerUid !== 'system' && v.ownerUid !== 'biocart' && v.email && (
+                  <button
+                    onClick={() => handleReconcileVendor(v, true)}
+                    disabled={reconcilingId === v.id}
+                    className="px-2.5 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Vendor can't log in? Set a new temporary password and link their mobile for OTP login"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Working...' : 'Reset Login'}
                   </button>
                 )}
 

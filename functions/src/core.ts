@@ -129,9 +129,15 @@ export function resolveVendorLifecycle(vendor: any): VendorLifecycleStatus {
   return 'PENDING_REVIEW';
 }
 
+/**
+ * Vendor/customer gate: a signed-in Firebase account is enough. Roles are
+ * server-assigned and a vendor cannot sell until an admin approves the store,
+ * so an unverified email no longer blocks onboarding or the vendor console
+ * (verification mails were not reaching vendors). Admin checks still require
+ * email_verified (requireAdmin / requireSuperAdmin).
+ */
 export function isIdentityVerifiedFromToken(token: any): boolean {
-  if (!token) return false;
-  return token.email_verified === true || Boolean(token.phone_number);
+  return Boolean(token && (token.uid || token.sub || token.email || token.phone_number || token.firebase));
 }
 
 export interface Caller { uid: string; role: string | null; status: string | null; email?: string; phoneNumber?: string; emailVerified?: boolean; identityVerified?: boolean; data: any }
@@ -149,7 +155,7 @@ export async function getCaller(auth: { uid: string; token: any } | undefined): 
     email: auth.token?.email,
     phoneNumber,
     emailVerified,
-    identityVerified: emailVerified || Boolean(phoneNumber),
+    identityVerified: true,
     data,
   };
 }

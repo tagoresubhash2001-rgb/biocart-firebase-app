@@ -42,6 +42,16 @@ function toGrams(weight?: number, unit?: string): number | undefined {
   return quantityToGrams(weight, unit);
 }
 
+export const MAX_EXTRA_IMAGES = 3;
+export const MIN_TOTAL_IMAGES = 2;
+
+/** Keeps the 4-image theme marker (e.g. "biocart-theme1-details-auto") from the source file name. */
+export function themeMarkerFromPath(sourcePath: string): string {
+  const name = decodeURIComponent(String(sourcePath || '').split('?')[0].split('/').pop() || '');
+  const m = name.match(/biocart-theme1-[a-z0-9]+(?:-auto)?/i);
+  return m ? `_${m[0].toLowerCase()}` : '';
+}
+
 async function publishAsset(
   sourcePath: string,
   productId: string,
@@ -52,7 +62,7 @@ async function publishAsset(
   const source = bucket.file(sourcePath);
   const [metadata] = await source.getMetadata();
   const [buffer] = await source.download();
-  const publicPath = `products/vendor/${productId}/${submissionId}_${index}`;
+  const publicPath = `products/vendor/${productId}/${submissionId}_${index}${themeMarkerFromPath(sourcePath)}`;
   const token = createHash('sha256').update(`biocart-published-${submissionId}-${index}`).digest('hex');
   await bucket.file(publicPath).save(buffer, {
     resumable: false,
@@ -170,12 +180,16 @@ function validateProduct(raw: any, requireComplete = true): CatalogProduct {
   if (requireComplete && price > mrp) {
     throw new HttpsError('invalid-argument', 'BioCart Selling Price cannot exceed MRP.');
   }
+  // Owner rule (25 Dec 2026): 4 photos per product = 1 main + up to 3 more; at least 2 in total.
   const images = Array.isArray(p.images)
     ? p.images
-        .slice(0, 6)
+        .slice(0, MAX_EXTRA_IMAGES)
         .map((x: unknown) => clean(x, 2048))
         .filter(Boolean)
     : [];
+  if (requireComplete && 1 + images.length < MIN_TOTAL_IMAGES) {
+    throw new HttpsError('invalid-argument', `“${name || 'A product'}”: add at least ${MIN_TOTAL_IMAGES} photos (1 main + 1 more). Up to 4 photos per product.`);
+  }
   const stockQuantity =
     p.stockQuantity === '' || p.stockQuantity === undefined
       ? 0

@@ -92,6 +92,8 @@ async function detectCrossUidIdentityConflict(uid: string, email: string, phone1
     const otherVendor = vByPhone.docs.find((d) => d.id !== uid && d.data()?.ownerUid !== uid);
     if (otherVendor) {
       return {
+        vendorDocId: otherVendor.id,
+        vendorOwnerUid: String(otherVendor.data()?.ownerUid || otherVendor.id),
         conflictRole: 'vendor',
         reason: 'phone',
         message: 'This mobile number is already linked to an existing BioCart Vendor store. Please sign in with the registered email/password or Google account for that vendor, or link this mobile number in Account Security.',
@@ -154,6 +156,15 @@ export const resolveAuthenticatedIdentity = onCall({ region: REGION }, async (re
       role = 'super_admin';
       await userRef.set({ role: 'super_admin', status: 'active', updatedAt: now }, { merge: true });
       profile = { ...profile, role: 'super_admin', status: 'active' };
+    }
+
+    // A shopper who opens the vendor portal becomes a seller applicant. The store
+    // is created unapproved, so nothing is sold until an admin approves it.
+    if (role === 'customer' && portalIntent === 'vendor' && profile.status !== 'suspended' && profile.status !== 'blocked') {
+      role = 'vendor';
+      await userRef.set({ role: 'vendor', status: 'active', vendorId: uid, updatedAt: now }, { merge: true });
+      profile = { ...profile, role: 'vendor', status: 'active', vendorId: uid };
+      await audit(uid, 'customer_became_vendor_applicant', 'user', uid, { email: email || null }).catch(() => undefined);
     }
 
     // Reconcile orphaned vendor store created for this uid before users doc update
@@ -222,7 +233,41 @@ export const resolveAuthenticatedIdentity = onCall({ region: REGION }, async (re
   }
 
   // 2. New UID with no users/{uid} doc yet: check if email/mobile already belongs to an existing vendor/user
-  const conflict = await detectCrossUidIdentityConflict(uid, email, phone10, e164Phone);
+  const conflict: any = await detectCrossUidIdentityConflict(uid, email, phone10, e164Phone);
+
+  // Self-service fix for vendors created by the admin (email login) who then sign
+  // in with mobile OTP: the OTP proves they own the store's registered number, so
+  // attach that number to the store's existing login and drop the empty duplicate
+  // sign-in. Their next OTP sign-in opens the real store account.
+  if (conflict?.reason === 'phone' && conflict.vendorOwnerUid && e164Phone && token.phone_number === e164Phone) {
+    try {
+      const providers = (authUser.providerData || []).map((p) => p.providerId);
+      const onlyPhone = providers.length > 0 && providers.every((p) => p === 'phone');
+      const owner = await getAuth().getUser(conflict.vendorOwnerUid);
+      if (onlyPhone && !authUser.email && !owner.phoneNumber) {
+        await getAuth().deleteUser(uid);
+        await getAuth().updateUser(owner.uid, { phoneNumber: e164Phone });
+        await db().collection('users').doc(owner.uid).set({ phoneNumber: e164Phone, updatedAt: nowIso() }, { merge: true });
+        await audit(owner.uid, 'vendor_phone_login_linked', 'vendor', conflict.vendorDocId, {
+          phoneMasked: `******${phone10.slice(-4)}`,
+        }).catch(() => undefined);
+        return {
+          status: 'conflict',
+          conflictRole: 'vendor',
+          reason: 'phone_linked',
+          message: 'Your mobile number is now linked to your BioCart store. Please sign in with mobile OTP once more to open your store.',
+          identityVerified,
+          profile: null,
+          vendor: null,
+          lifecycleStatus: 'NONE',
+          canSell: false,
+        };
+      }
+    } catch (linkErr) {
+      console.warn('[resolveAuthenticatedIdentity] vendor phone link skipped', (linkErr as any)?.code || linkErr);
+    }
+  }
+
   if (conflict) {
     await audit(uid, 'auth_identity_conflict_blocked', 'user', uid, {
       email: email || null,

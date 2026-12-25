@@ -5,7 +5,6 @@ import { doc, getDoc, collection, query, where, getDocs, limit, onSnapshot } fro
 import {
   resolveVendorLifecycle,
   canVendorSell,
-  isIdentityVerified,
   VendorLifecycleStatus,
 } from '../utils/authz';
 
@@ -62,19 +61,7 @@ export function useVendor(): UseVendorResult {
     }
 
     const currentRole = userProfile?.role;
-    const verified = isIdentityVerified({
-      emailVerified: firebaseUser.emailVerified,
-      phoneNumber: firebaseUser.phoneNumber,
-    });
-
-    if (currentRole === 'vendor' && !verified) {
-      setVendorId(null);
-      setVendorData(null);
-      setError('permission_denied');
-      setErrorMessage('Please verify your email address before accessing your Vendor Console.');
-      setLoading(false);
-      return null;
-    }
+    // Email/OTP verification is no longer required for vendors (admin approval gates selling).
 
     if (!currentRole || !['vendor', 'admin', 'super_admin'].includes(currentRole)) {
       setVendorId(null);

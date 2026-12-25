@@ -112,6 +112,8 @@ const auth = {
   async getUser(uid) { if (!users.has(uid)) { const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; } return users.get(uid); },
   async getUserByEmail(email) { for (const u of users.values()) if (u.email === email) return u; const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; },
   async setCustomUserClaims() {}, async updateUser(uid, d) { Object.assign(users.get(uid), d); },
+  async deleteUser(uid) { users.delete(uid); },
+  async getUserByPhoneNumber(phone) { for (const u of users.values()) if (u.phoneNumber === phone) return u; const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; },
 };
 const files = new Map();
 const storage = { bucket: (name = 'bio-cart.firebasestorage.app') => ({ name, file: (p) => ({ createWriteStream: () => { const { PassThrough } = require('stream'); const s = new PassThrough(); const chunks = []; s.on('data', (c) => chunks.push(c)); s.on('end', () => { files.set(`${name}/${p}`, Buffer.concat(chunks)); setImmediate(() => s.emit('finish')); }); return s; }, save: async (b) => files.set(`${name}/${p}`, b) }) }) };

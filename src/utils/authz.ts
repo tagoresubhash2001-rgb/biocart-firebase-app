@@ -38,9 +38,8 @@ export function resolveUserRole(
   if (profile.role === 'admin' || profile.role === 'super_admin') {
     return emailVerified ? profile.role : 'guest';
   }
-  if (profile.role === 'vendor') {
-    return isIdentityVerified(auth) ? 'vendor' : 'guest';
-  }
+  // Vendors only need to be signed in; the store sells only after admin approval.
+  if (profile.role === 'vendor') return 'vendor';
   return profile.role;
 }
 

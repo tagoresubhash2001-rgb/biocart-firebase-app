@@ -152,9 +152,9 @@ export const saveVendorOnboardingDraft = onCall({ region: REGION }, async (reque
   if (caller.role === 'admin' || caller.role === 'super_admin') {
     throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a vendor store.');
   }
-  if (caller.role === 'customer') {
-    throw new HttpsError('permission-denied', 'Customer accounts cannot self-upgrade to vendor. Register a dedicated vendor account via Vendor Onboarding.');
-  }
+  // A shopper who already signed in on biocart.in (role 'customer') can apply
+  // as a seller from the vendor onboarding page; the store stays unpublished
+  // until an admin approves it, so no extra gate is needed here.
   if (caller.status === 'suspended' || caller.status === 'blocked') {
     throw new HttpsError('permission-denied', 'This account is suspended. Contact BioCart support.');
   }
@@ -238,9 +238,9 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
   if (caller.role === 'admin' || caller.role === 'super_admin') {
     throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a seller store. Use a separate email.');
   }
-  if (caller.role === 'customer') {
-    throw new HttpsError('permission-denied', 'Customer accounts cannot self-upgrade to vendor. Register a dedicated vendor account via Vendor Onboarding.');
-  }
+  // A shopper who already signed in on biocart.in (role 'customer') can apply
+  // as a seller from the vendor onboarding page; the store stays unpublished
+  // until an admin approves it, so no extra gate is needed here.
   if (caller.status === 'suspended' || caller.status === 'blocked') {
     throw new HttpsError('permission-denied', 'This account cannot register a seller store. Contact BioCart support.');
   }
@@ -294,9 +294,7 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
   }
 
   const docs = sanitizeDocuments(d.documents, uid, priorData.documents || []);
-  if (source === 'web' && docs.length === 0) {
-    throw new HttpsError('invalid-argument', 'Upload at least one verification document (MSME/Udyam certificate or business registration proof).');
-  }
+  // Documents are optional (owner decision, 20 Dec 2026); admin reviews GSTIN/Udyam + bank.
 
   const now = nowIso();
   const privRef = vendorRef.collection('private').doc('settlement');
