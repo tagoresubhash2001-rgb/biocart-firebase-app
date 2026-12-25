@@ -8,6 +8,9 @@ import { getStorage } from 'firebase-admin/storage';
 const db = getFirestore();
 const storage = getStorage();
 
+import { getCaller, requireAccess, staffCan } from './core';
+import { DEFAULT_COMMISSION_PERCENT } from './vendorOnboarding';
+import type { StaffModule } from './staffPermissions';
 import { maskedBank, cleanSettlementInput, maskedForAudit } from './bank';
 export { maskedBank, cleanSettlementInput } from './bank';
 
@@ -137,15 +140,15 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     throw new HttpsError('unauthenticated', 'Must be logged in.');
   }
 
-  // Authorize: caller must be admin/super_admin per their Firestore user doc.
-  const callerDoc = await db.collection('users').doc(request.auth.uid).get();
-  const callerRole = callerDoc.exists ? callerDoc.data()?.role : null;
-  if ((callerRole !== 'admin' && callerRole !== 'super_admin') ||
-      callerDoc.data()?.status !== 'active' || request.auth.token.email_verified !== true) {
-    throw new HttpsError('permission-denied', 'Only admins can create vendor accounts.');
-  }
+  // Authorize: a verified admin, or staff whose role can edit vendors.
+  const caller = await requireAccess(request.auth, 'vendors', 'edit');
 
   const data = request.data as CreateVendorAccountPayload;
+  if (caller.role === 'staff') {
+    // Commission and bank details stay with the owner: standard rate, bank details added later.
+    data.commissionRate = DEFAULT_COMMISSION_PERCENT;
+    data.settlement = {};
+  }
   const applicantUid = typeof data.applicantUid === 'string' ? data.applicantUid.trim() : '';
   const businessName = typeof data.businessName === 'string' ? data.businessName.trim() : '';
   const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
@@ -176,8 +179,8 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     }
     const existingProfile = await db.collection('users').doc(applicantUid).get();
     const existingRole = existingProfile.data()?.role;
-    if (existingRole === 'admin' || existingRole === 'super_admin') {
-      throw new HttpsError('permission-denied', 'Cannot convert an administrator account into a vendor.');
+    if (existingRole === 'admin' || existingRole === 'super_admin' || existingRole === 'staff') {
+      throw new HttpsError('permission-denied', 'Cannot convert an administrator or staff account into a vendor.');
     }
   } else {
     // Generate a temp password the admin can hand to the vendor (or the vendor
@@ -359,7 +362,7 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
   const userDoc = await db.collection('users').doc(callerUid).get();
   const isAdminUser = userDoc.exists && (userDoc.data()?.role === 'admin' || userDoc.data()?.role === 'super_admin') && userDoc.data()?.status === 'active';
   // Vendor id can differ from the login uid (e.g. the "biocart" store) — use the shared ownership check.
-  const { getCaller, callerOwnsApprovedVendor } = await import('./core');
+  const { callerOwnsApprovedVendor } = await import('./core');
   const isVendorOwnerUser = !isAdminUser && (await callerOwnsApprovedVendor(await getCaller(request.auth as any), String(prodData.vendorId || '')));
 
   if (!isAdminUser && !isVendorOwnerUser) {
@@ -751,6 +754,9 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
   const userDoc = await userRef.get();
   if (userDoc.exists) {
     const existingRole = userDoc.data()?.role;
+    if (existingRole === 'staff') {
+      throw new HttpsError('failed-precondition', 'This email belongs to a BioCart staff login. Use a different email for the vendor.');
+    }
     // Don't downgrade admin or super_admin, but set vendor if customer or guest
     const updatedRole = (existingRole === 'admin' || existingRole === 'super_admin') ? existingRole : 'vendor';
     batch.update(userRef, {
@@ -835,6 +841,17 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
 // uploadMediaAsset — authenticated backend upload for media assets
 // Writes directly to GCS bucket biocart-production-storage
 // ==========================================================
+/** Which staff features may upload pictures into which folder (same mapping as storage.rules). */
+const STAFF_UPLOAD_FOLDERS: Record<string, StaffModule[]> = {
+  products: ['products'],
+  categories: ['categories'],
+  banners: ['promotions'],
+  vendors: ['vendors'],
+  blogs: ['blogs'],
+  cms: ['content', 'blogs', 'promotions'],
+  media: ['content', 'blogs', 'promotions'],
+};
+
 export const uploadMediaAsset = onCall({ region: 'asia-southeast1' }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be signed in.');
@@ -845,11 +862,16 @@ export const uploadMediaAsset = onCall({ region: 'asia-southeast1' }, async (req
   const callerRole = callerDoc.exists ? callerDoc.data()?.role : null;
   const callerStatus = callerDoc.exists ? callerDoc.data()?.status : null;
 
-  if ((callerRole !== 'admin' && callerRole !== 'super_admin' && callerRole !== 'vendor') || callerStatus !== 'active') {
+  const { dataUrl, filename, folder = 'cms' } = request.data || {};
+  if (callerRole === 'staff') {
+    const caller = await getCaller(request.auth as any);
+    const modules = STAFF_UPLOAD_FOLDERS[String(folder).split('/')[0]] || [];
+    const allowed = await Promise.all(modules.map((m) => staffCan(caller, m, 'edit')));
+    if (!allowed.includes(true)) throw new HttpsError('permission-denied', 'Your staff role does not allow uploading here.');
+  } else if ((callerRole !== 'admin' && callerRole !== 'super_admin' && callerRole !== 'vendor') || callerStatus !== 'active') {
     throw new HttpsError('permission-denied', 'Only authorized administrators or vendors can upload media assets.');
   }
 
-  const { dataUrl, filename, folder = 'cms' } = request.data || {};
   if (!dataUrl || typeof dataUrl !== 'string' || !filename || typeof filename !== 'string') {
     throw new HttpsError('invalid-argument', 'Missing dataUrl or filename.');
   }
@@ -1085,3 +1107,4 @@ export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, ver
 export { resolveAuthenticatedIdentity } from './authIdentity';
 export { submitProductReview, onReviewWritten } from './reviews';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';
+export { manageStaff, staffAttendance } from './staff';

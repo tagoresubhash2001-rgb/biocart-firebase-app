@@ -6,6 +6,7 @@
 //   npm run test:e2e                 rules + flows                     (a few minutes)
 //   npm run test:e2e -- --pages      also crawl every page in all 6 viewports (about 40 minutes)
 //   npm run test:e2e -- --pages=iphone13   crawl one viewport only
+//   npm run test:e2e -- --only=staff-roles.cjs   run one flow file only
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');

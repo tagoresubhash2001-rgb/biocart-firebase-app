@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { VendorItem } from '../../types';
 import {
   Building2,
@@ -32,6 +33,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
   isSaving
 }) => {
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const { isStaff } = useStaffAccess();
   const [emailError, setEmailError] = useState<string | null>(null);
 
   // Form state initialized from vendor or defaults
@@ -317,6 +319,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                   <input
                     type="email"
                     required
+                    disabled={isStaff && Boolean(vendor?.id)}
                     value={formData.email || ''}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -571,7 +574,8 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
           {activeStep === 4 && (
             <div className="space-y-4">
               <h3 className="font-bold text-slate-900 border-b border-slate-100 pb-2">Commercial Terms & Payout Bank Details</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {isStaff && <p className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600">Commission and bank details are set by the BioCart owner. You can save without them.</p>}
+              <div data-need="owner" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Platform Commission Rate (%) *</label>
                   <input
@@ -774,7 +778,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                   <span className="text-slate-500">Registration Type:</span>
                   <span className="capitalize">{formData.legal?.businessType || 'Proprietorship'}</span>
                 </div>
-                <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                <div data-need="owner" className="flex justify-between border-b border-slate-200 pb-1.5">
                   <span className="text-slate-500">Platform Commission:</span>
                   <span className="font-bold text-emerald-700">{(formData.commission?.baseRateBps || 1000) / 100}%</span>
                 </div>

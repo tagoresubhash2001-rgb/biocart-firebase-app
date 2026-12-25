@@ -17,7 +17,8 @@ import { AdminProductPromotions } from './AdminProductPromotions';
 import { AdminContactMessages } from './AdminContactMessages';
 import { AdminUsers } from './AdminUsers';
 import { AdminShipments } from './AdminShipments';
-import { AdminAgents } from './AdminAgents';
+import { AdminStaff } from './AdminStaff';
+import { StaffDashboard } from './StaffDashboard';
 import { AdminPromotionalRibbons } from './AdminPromotionalRibbons';
 import { AdminBlogs } from './AdminBlogs';
 import { AdminPayouts } from './AdminPayouts';
@@ -26,12 +27,32 @@ import { VendorCatalogApprovals } from './VendorCatalogApprovals';
 import { AdminAppReleases } from './AdminAppReleases';
 import { AuthGuard } from '../../guards/AuthGuard';
 import { RoleGuard } from '../../guards/RoleGuard';
+import { StaffAccessProvider, useStaffAccess } from '../../contexts/StaffAccessContext';
+import { BioCartLoading } from '../ui/BioCartLoading';
 
 const VALID_SECTIONS: AdminSection[] = [
   'dashboard', 'financials', 'products', 'categories', 'pages', 'blogs', 'reviews',
   'vendors', 'app-releases', 'payouts', 'agents', 'customers', 'orders', 'shipments', 'settings', 'audit-logs',
   'faqs', 'inventory', 'coupons', 'promotions', 'promotional-ribbons', 'contact-messages', 'users', 'vendor-catalog-approvals'
 ];
+
+/** For staff: their own dashboard, only the sections their role has on, and a clear message for the rest. */
+const SectionAccess: React.FC<{ section: AdminSection; onNavigate: (s: AdminSection) => void; children: React.ReactNode }> = ({ section, onNavigate, children }) => {
+  const { isStaff, ready, role, canOpen, sectionLevel } = useStaffAccess();
+  if (!isStaff) return <>{children}</>;
+  if (!ready) return <BioCartLoading message="Opening your dashboard..." subMessage="Checking your role" />;
+  if (!role || !canOpen(section)) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center max-w-lg mx-auto" data-testid="staff-no-access">
+        <h1 className="font-bold text-slate-900">{role ? 'This page is not part of your role' : 'Your access is switched off'}</h1>
+        <p className="text-xs text-slate-500 mt-2">{role ? 'Ask the BioCart owner if you need it for your work.' : 'Contact the BioCart owner to switch it on again.'}</p>
+        {role && <button type="button" onClick={() => onNavigate('dashboard')} className="mt-4 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer">Go to my dashboard</button>}
+      </div>
+    );
+  }
+  if (section === 'dashboard') return <StaffDashboard onNavigate={onNavigate} />;
+  return <div data-staff="true" data-access={sectionLevel(section)}>{children}</div>;
+};
 
 export const AdminConsole: React.FC = () => {
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
@@ -81,7 +102,7 @@ export const AdminConsole: React.FC = () => {
 
   const content = (
     <AdminLayout activeSection={activeSection} onSelectSection={handleSelectSection}>
-      {(() => {
+      <SectionAccess section={activeSection} onNavigate={handleSelectSection}>{(() => {
         switch (activeSection) {
           case 'dashboard':
             return <AdminDashboard onNavigate={handleSelectSection} />;
@@ -106,7 +127,7 @@ export const AdminConsole: React.FC = () => {
           case 'payouts':
             return <AdminPayouts />;
           case 'agents':
-            return <AdminAgents />;
+            return <AdminStaff />;
           case 'customers':
             return <AdminCustomers />;
           case 'orders':
@@ -134,14 +155,14 @@ export const AdminConsole: React.FC = () => {
           default:
             return <AdminDashboard onNavigate={handleSelectSection} />;
         }
-      })()}
+      })()}</SectionAccess>
     </AdminLayout>
   );
 
   return (
     <AuthGuard>
-      <RoleGuard allowedRoles={['admin', 'super_admin']}>
-        {content}
+      <RoleGuard allowedRoles={['admin', 'super_admin', 'staff']}>
+        <StaffAccessProvider>{content}</StaffAccessProvider>
       </RoleGuard>
     </AuthGuard>
   );

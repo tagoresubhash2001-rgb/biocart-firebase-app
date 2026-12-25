@@ -3,7 +3,7 @@ import { z } from 'zod';
 // ==========================================
 // User Roles & Access Control
 // ==========================================
-export type UserRole = 'super_admin' | 'admin' | 'manager' | 'customer' | 'guest' | 'vendor' | 'agent';
+export type UserRole = 'super_admin' | 'admin' | 'manager' | 'customer' | 'guest' | 'vendor' | 'agent' | 'staff';
 
 export const USER_ROLES: Record<string, UserRole> = {
   SUPER_ADMIN: 'super_admin',
@@ -13,6 +13,7 @@ export const USER_ROLES: Record<string, UserRole> = {
   GUEST: 'guest',
   VENDOR: 'vendor',
   AGENT: 'agent',
+  STAFF: 'staff',
 };
 
 // ==========================================
@@ -58,18 +59,22 @@ export interface UserProfile extends Partial<BaseEntity> {
   lastLoginAt?: string;
   customerId?: string; // BioCart Customer ID format: MMMNNNNYY (e.g. OCT000126)
   vendorId?: string;
+  staffRoleId?: string; // role 'staff' only: staff_roles/{id} decides what they can open
+  mustChangePassword?: boolean;
 }
 
 export const UserProfileSchema = z.object({
   uid: z.string().min(1, 'UID is required'),
   email: z.string().email('Invalid email address').or(z.literal('')).optional(),
   name: z.string().min(2, 'Name must be at least 2 characters'),
-  role: z.enum(['super_admin', 'admin', 'manager', 'customer', 'guest', 'vendor', 'agent'] as const),
+  role: z.enum(['super_admin', 'admin', 'manager', 'customer', 'guest', 'vendor', 'agent', 'staff'] as const),
   phoneNumber: z.string().optional(),
   phone: z.string().optional(), // Compatibility alias
   location: z.string().optional(),
   customerId: z.string().optional(),
   vendorId: z.string().optional(),
+  staffRoleId: z.string().optional(),
+  mustChangePassword: z.boolean().optional(),
   status: z.enum(['active', 'suspended'] as const),
   createdAt: z.string(),
   updatedAt: z.string(),

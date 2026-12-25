@@ -326,7 +326,7 @@ export const AdminProducts: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={handleSyncCatalog}
+            data-need="owner" onClick={handleSyncCatalog}
             disabled={isSyncing}
             className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs rounded-xl border border-emerald-200 transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
             title="Synchronize master catalog with Firestore"
@@ -335,7 +335,7 @@ export const AdminProducts: React.FC = () => {
             {isSyncing ? 'Syncing...' : 'Sync Catalog'}
           </button>
           <button
-            onClick={handleOpenCreateModal}
+            data-need="edit" onClick={handleOpenCreateModal}
             className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-emerald-950/20 flex items-center gap-2 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -472,7 +472,7 @@ export const AdminProducts: React.FC = () => {
                     </p>
                     {!searchQuery && (
                       <button
-                        onClick={handleSyncCatalog}
+                        data-need="owner" onClick={handleSyncCatalog}
                         disabled={isSyncing}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg shadow-sm transition-all cursor-pointer disabled:opacity-50"
                       >
@@ -506,7 +506,7 @@ export const AdminProducts: React.FC = () => {
                       </span>
                       <span className="block text-[9px] text-[#777777] mt-0.5">{p.stockQuantity ?? 0} in stock</span>
                       <button
-                        onClick={() => toggleSoldOut(p)}
+                        data-lock="edit" onClick={() => toggleSoldOut(p)}
                         title="Sold out hides Add to cart for customers; the stock number is kept"
                         className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${p.soldOut ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-slate-800 text-[#999] border-slate-700'}`}
                         data-testid={`admin-soldout-${p.id}`}
@@ -517,7 +517,7 @@ export const AdminProducts: React.FC = () => {
                     <td className="p-3">
                       <div className="flex items-center justify-center gap-1">
                         <button
-                          onClick={() => handleToggleFlag(p, 'isFeatured')}
+                          data-lock="edit" onClick={() => handleToggleFlag(p, 'isFeatured')}
                           title="Toggle Featured"
                           className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
                             p.isFeatured ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40' : 'bg-slate-800 text-[#777777]'
@@ -526,7 +526,7 @@ export const AdminProducts: React.FC = () => {
                           Featured
                         </button>
                         <button
-                          onClick={() => handleToggleFlag(p, 'isBestSeller')}
+                          data-lock="edit" onClick={() => handleToggleFlag(p, 'isBestSeller')}
                           title="Toggle Best Seller"
                           className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
                             p.isBestSeller ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-slate-800 text-[#777777]'
@@ -538,7 +538,7 @@ export const AdminProducts: React.FC = () => {
                     </td>
                     <td className="p-3 text-center">
                       <button
-                        onClick={() => handleToggleFlag(p, 'active')}
+                        data-lock="edit" onClick={() => handleToggleFlag(p, 'active')}
                         className={`p-1.5 rounded-lg transition-colors ${
                           p.active !== false ? 'text-emerald-400 hover:bg-emerald-950/40' : 'text-slate-600 hover:bg-slate-800'
                         }`}
@@ -551,14 +551,14 @@ export const AdminProducts: React.FC = () => {
                         {(p as any).pendingChangesStatus === 'pending' && (
                           <>
                             <button
-                              onClick={() => reviewChange(p, 'approve')}
+                              data-need="edit" onClick={() => reviewChange(p, 'approve')}
                               title={`Vendor edits waiting for approval:\n${describeChange(p)}`}
                               className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
                             >
                               Approve edits
                             </button>
                             <button
-                              onClick={() => reviewChange(p, 'reject')}
+                              data-need="edit" onClick={() => reviewChange(p, 'reject')}
                               title={`Vendor edits waiting for approval:\n${describeChange(p)}`}
                               className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
                             >
@@ -569,14 +569,14 @@ export const AdminProducts: React.FC = () => {
                         {(p.approvalStatus || '').toLowerCase() === 'pending' && (
                           <>
                             <button
-                              onClick={() => handleApproveProduct(p)}
+                              data-need="edit" onClick={() => handleApproveProduct(p)}
                               title="Approve Product"
                               className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
                             >
                               Approve
                             </button>
                             <button
-                              onClick={() => handleRejectProduct(p)}
+                              data-need="edit" onClick={() => handleRejectProduct(p)}
                               title="Reject Product"
                               className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-all cursor-pointer"
                             >
@@ -585,13 +585,13 @@ export const AdminProducts: React.FC = () => {
                           </>
                         )}
                         <button
-                          onClick={() => handleOpenEditModal(p)}
+                          data-need="edit" onClick={() => handleOpenEditModal(p)}
                           className="p-1.5 text-slate-600 hover:text-emerald-400 hover:bg-slate-800 rounded-lg"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => setDeleteConfirmId(p.id)}
+                          data-need="full" onClick={() => setDeleteConfirmId(p.id)}
                           className="p-1.5 text-[#777777] hover:text-rose-400 hover:bg-slate-800 rounded-lg"
                         >
                           <Trash2 className="w-4 h-4" />

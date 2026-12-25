@@ -99,7 +99,7 @@ export const AdminPromotionalRibbons: React.FC = () => {
     <div className="p-6 max-w-5xl mx-auto h-full overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold text-slate-800">Promotional Ribbons</h2>
-        <button onClick={() => handleOpenModal()} className="flex items-center gap-2 bg-nature-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">
+        <button data-need="edit" onClick={() => handleOpenModal()} className="flex items-center gap-2 bg-nature-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">
           <Plus className="w-4 h-4" /> Add Ribbon
         </button>
       </div>
@@ -127,8 +127,8 @@ export const AdminPromotionalRibbons: React.FC = () => {
                   </span>
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <button onClick={() => handleOpenModal(r)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => handleDelete(r.id)} className="p-2 text-rose-600 hover:bg-rose-50 rounded ml-2"><Trash2 className="w-4 h-4" /></button>
+                  <button data-need="edit" onClick={() => handleOpenModal(r)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><Edit2 className="w-4 h-4" /></button>
+                  <button data-need="full" onClick={() => handleDelete(r.id)} className="p-2 text-rose-600 hover:bg-rose-50 rounded ml-2"><Trash2 className="w-4 h-4" /></button>
                 </td>
               </tr>
             ))}
