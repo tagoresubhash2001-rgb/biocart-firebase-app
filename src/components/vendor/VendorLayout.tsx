@@ -23,12 +23,14 @@ import {
   Store,
   ClipboardCheck,
   Lock,
+  IndianRupee,
 } from 'lucide-react';
 import { canVendorSell, resolveVendorLifecycle, VENDOR_LIFECYCLE_LABELS } from '../../utils/authz';
 
 export type VendorSection =
   | 'dashboard'
   | 'onboarding'
+  | 'onboarding-fee'
   | 'products'
   | 'catalog'
   | 'orders'
@@ -89,6 +91,9 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     ...(!sellingUnlocked
       ? [{ id: 'onboarding' as VendorSection, label: 'Onboarding & Docs', icon: ClipboardCheck }]
+      : []),
+    ...(['due', 'paid'].includes(vendorData?.onboardingFee?.status)
+      ? [{ id: 'onboarding-fee' as VendorSection, label: 'Onboarding Fee', icon: IndianRupee, badge: vendorData.onboardingFee.status === 'due' ? 1 : 0 }]
       : []),
     { id: 'products', label: 'My Products', icon: Package, requiresApproval: true },
     { id: 'catalog', label: 'Bulk Upload', icon: Upload, nestedUnderProducts: true, requiresApproval: true },

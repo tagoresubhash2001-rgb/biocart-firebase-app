@@ -157,19 +157,12 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
     return '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
   };
 
-  const handleManualSettlementSubmit = async (vendorId: string, amountPaise: number, reason: string) => {
-    try {
-      const res = await AdminService.triggerManualPayout(vendorId, amountPaise, reason);
-      if (res.success) {
-        addToast(`Manual payout initiated successfully! Reference: ${res.providerReferenceId || 'Approved'}`, 'success');
-        setShowSettlementModal(false);
-      } else {
-        addToast(`Manual payout failed: ${res.failureReason || 'Provider error'}`, 'error');
-      }
-    } catch (err: any) {
-      addToast(`Error submitting payout: ${err.message}`, 'error');
-      throw err;
-    }
+  const handleManualSettlementSubmit = async () => {
+    const res = await AdminService.runSettlementCycle();
+    addToast(
+      res.skipped ? 'This week is already calculated. See Payouts & Settlements.' : `${res.created ?? 0} seller settlement(s) calculated. Pay them from Payouts & Settlements.`,
+      'success'
+    );
   };
 
   return (
@@ -373,7 +366,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                           <span className="font-mono text-slate-800">{summary.bankName} ({summary.accountNumberMasked})</span>
                         </div>
                         <div className="flex justify-between pt-1">
-                          <span className="text-slate-500">Next Automatic Scheduled Payout:</span>
+                          <span className="text-slate-500">Next Tuesday Settlement:</span>
                           <span className="font-bold text-slate-800">{summary.nextScheduledPayoutDate}</span>
                         </div>
                       </div>

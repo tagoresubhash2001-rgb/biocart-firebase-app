@@ -1807,11 +1807,11 @@ export class AdminService {
   /**
    * Super Admin Manual Payout Trigger via Cloud Function
    */
-  static async triggerManualPayout(vendorId: string, amountPaise?: number, reason?: string): Promise<any> {
+  static async runSettlementCycle(): Promise<any> {
     const { httpsCallable } = await import('firebase/functions');
     const { functions } = await import('../config/firebase');
     const trigger = httpsCallable(functions, 'triggerManualSettlement');
-    const res = await trigger({ vendorId, amountPaise, reason });
+    const res = await trigger({});
     return res.data;
   }
 

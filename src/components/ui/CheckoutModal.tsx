@@ -1,4 +1,3 @@
-declare const Cashfree: any;
 // BioCart is not GST-registered yet, so B2B GST tax invoices cannot be issued.
 const GST_INVOICE_REQUESTS_ENABLED = false;
 import React, { useState, useEffect } from 'react';
@@ -14,6 +13,7 @@ import { ShippingService, PincodeCheckResult } from '../../services/ShippingServ
 import { CouponService, CouponValidationResult } from '../../services/CouponService';
 import { CouponEntity } from '../../types/backend';
 import { Tag } from 'lucide-react';
+import { openCashfreeCheckout, isCashfreeReady, paymentReturnId, clearPaymentReturn } from '../../services/cashfreeCheckout';
 
 export const CheckoutModal: React.FC = () => {
   const { settings } = useStoreSettings();
@@ -195,11 +195,46 @@ export const CheckoutModal: React.FC = () => {
   }, [isCartOpen, cart, appliedCoupon?.code]);
 
   useEffect(() => {
+    // Waiting for (or done with) a payment: the order on screen stays the one being paid.
+    if (step === 'pending' || step === 'success') return;
     // Cart or coupon changed → any unpaid order from before is stale (its stock hold simply expires).
     setCreatedOrderId('');
     setCheckoutId(newCheckoutId());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(cart.map((c) => [c.id, c.quantityInCart])), appliedCoupon?.code]);
+
+  // Back from Cashfree's page (phones pay on a full page so that PhonePe, Google Pay and Paytm can open).
+  useEffect(() => {
+    const orderId = paymentReturnId();
+    if (!orderId || orderId.startsWith('VOF_') || !user?.uid) return;
+    clearPaymentReturn();
+    setCreatedOrderId(orderId);
+    setPendingMessage('Checking your payment with the bank…');
+    setStep('pending');
+    setCartOpen(true);
+    setCheckingPayment(true);
+    (async () => {
+      const verifyFn = httpsCallable<any, any>(functions, 'verifyCashfreePayment');
+      let message = 'We have not received a confirmation of your payment yet. If money was debited, your order will update automatically within a few minutes.';
+      // UPI confirmations can arrive a few seconds after the customer is back.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 3000));
+        try {
+          const res = await verifyFn({ orderId });
+          if (res?.data?.success) {
+            setStep('success');
+            addToast('Payment received! Your order is confirmed.', 'success');
+            return;
+          }
+          if (res?.data?.message) message = res.data.message;
+        } catch (err: any) {
+          message = err?.message || message;
+        }
+      }
+      setPendingMessage(message);
+    })().finally(() => setCheckingPayment(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid]);
 
   if (!isCartOpen) return null;
 
@@ -288,13 +323,13 @@ export const CheckoutModal: React.FC = () => {
     }
     const paymentSessionId = cfRes?.data?.paymentSessionId;
     if (!paymentSessionId) throw new Error('Could not start the secure payment. Please try again.');
-    if (typeof Cashfree === 'undefined') {
+    if (!isCashfreeReady()) {
       setPendingMessage('The payment window could not load (check your internet or ad-blocker) — tap "Retry payment".');
       setStep('pending');
       return;
     }
-    const cashfree = Cashfree({ mode: cfRes?.data?.environment === 'PRODUCTION' ? 'production' : 'sandbox' });
-    const result: any = await cashfree.checkout({ paymentSessionId, redirectTarget: '_modal' });
+    const result = await openCashfreeCheckout(paymentSessionId, cfRes?.data?.environment);
+    if (result?.redirect) return; // this page is being replaced; the result is checked on return
     if (result?.error) {
       // closed / failed / dropped — the order stays reserved for a few minutes so the customer can retry
       setPendingMessage(result.error.message || 'Payment was not completed.');
@@ -961,6 +996,14 @@ export const CheckoutModal: React.FC = () => {
                     id="pending-check-btn"
                   >
                     {checkingPayment ? 'Checking…' : 'I have paid — check status'}
+                  </button>
+                  <button
+                    onClick={() => { setCreatedOrderId(''); setCheckoutId(newCheckoutId()); setStep('cart'); }}
+                    disabled={checkingPayment || isProcessingPayment}
+                    className="w-full py-2 text-sm font-semibold text-slate-600 underline disabled:opacity-60 cursor-pointer"
+                    id="pending-back-btn"
+                  >
+                    Back to cart
                   </button>
                 </div>
               </div>

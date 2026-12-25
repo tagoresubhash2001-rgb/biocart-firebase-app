@@ -247,63 +247,13 @@ export const AdminSettings: React.FC = () => {
             </div>
           </div>
 
-          {/* Tuesday Settlement Schedule Parameters */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-            <h3 className="font-bold text-sm text-slate-900 border-b border-slate-200 pb-3 flex items-center gap-2">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2 text-xs text-slate-600">
+            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
               <Truck className="w-4 h-4 text-emerald-600" />
-              Automated Tuesday Settlement & Clearing Policy
+              Tuesday settlement
             </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Settlement Cycle Day</label>
-                <input
-                  type="text"
-                  disabled
-                  value="Every Tuesday (Weekly)"
-                  className="w-full p-2.5 bg-slate-100 border border-slate-300 rounded-xl text-slate-700 font-semibold cursor-not-allowed"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">Automated batch bank payout sweep triggers every Tuesday at 17:00 IST (5:00 PM–6:00 PM IST window).</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Clearing Hold Period (Days)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="30"
-                  value={settings.financialPolicy?.payoutHoldPeriodDays ?? 3}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      payoutHoldPeriodDays: Number(e.target.value)
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">Days after verified shipment delivery before funds transition from Pending to Available.</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Minimum Payout Threshold (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="50"
-                  value={((settings.financialPolicy?.minimumPayoutPaise ?? 50000) / 100)}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      minimumPayoutPaise: Math.round(Number(e.target.value) * 100)
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">Minimum accrued available balance required for automated Tuesday bank transfer.</p>
-              </div>
-            </div>
+            <p>Every Tuesday at 5 PM the system calculates each seller&rsquo;s amount for orders delivered up to Monday night. There is no minimum amount.</p>
+            <p>You then pay from your bank and enter the UTR in Payouts &amp; Settlements. The hold after delivery (days) is set in Marketplace Money Rules.</p>
           </div>
 
           <div className="flex items-center justify-between pt-2">

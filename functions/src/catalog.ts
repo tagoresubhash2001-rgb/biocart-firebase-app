@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { db, REGION, getCaller, requireAdmin, callerOwnsApprovedVendor, audit } from './core';
 import { applyStockOnHand } from './policyAdmin';
+import { owesOnboardingFee } from './onboardingFee';
 import { normalizeUnit, formatQuantity, quantityToGrams, buildSeoTitle, buildSeoDescription, buildDefaultDescription } from './productText';
 
 type CatalogProduct = {
@@ -355,6 +356,13 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
         })
       );
     if (!admins.empty) await batch.commit();
+    if (owesOnboardingFee(vendorDoc.data())) {
+      await db().collection('notifications').doc(`onboarding_fee_open_${vendorId}`).set({
+        userId: caller.uid, vendorId, type: 'onboarding_fee_open', title: 'Products received: one step left',
+        message: 'Pay the one-time onboarding fee on biocart.in (Vendor → Onboarding Fee) so your approved products can go live.',
+        createdAt: now, read: false,
+      });
+    }
     await audit(caller.uid, 'vendor_catalog_submitted', 'catalog_batch', batchId, {
       vendorId,
       count: normalized.length,
@@ -388,9 +396,13 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
       throw new HttpsError('failed-precondition', 'Approve this submission before publishing.');
     }
     // A new seller can prepare products before approval, but nothing goes live until the store is approved.
-    const sellerStatus = String((await db().collection('vendors').doc(current.vendorId).get()).data()?.status || '').toLowerCase();
+    const seller = (await db().collection('vendors').doc(current.vendorId).get()).data();
+    const sellerStatus = String(seller?.status || '').toLowerCase();
     if (!['active', 'approved'].includes(sellerStatus)) {
       throw new HttpsError('failed-precondition', 'This seller is not approved yet. Approve the seller in Admin → Vendors first, then publish.');
+    }
+    if (owesOnboardingFee(seller)) {
+      throw new HttpsError('failed-precondition', 'This seller has not paid the onboarding fee yet. Products can go live after they pay, or after you waive it in Admin → Payouts.');
     }
     const p = current.editedProduct || current;
     const productId = `vendor_${id}`;

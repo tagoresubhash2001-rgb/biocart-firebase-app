@@ -211,6 +211,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
 
   const now = new Date().toISOString();
 
+  const priorFee = (await db.collection('vendors').doc(uid).get()).data()?.onboardingFee;
   const batch = db.batch();
 
   batch.set(db.collection('vendors').doc(uid), {
@@ -230,6 +231,8 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
     approvalStatus: 'approved',
     commissionRate,
     commission: { baseRateBps: Math.round(commissionRate * 100) },
+    // Self-signups pay the onboarding fee; stores an administrator adds directly do not, unless asked later.
+    ...(applicantUid && !priorFee ? { onboardingFee: { status: 'due', since: now } } : {}),
     createdAt: now,
     updatedAt: now
   }, { merge: true });
@@ -1127,6 +1130,7 @@ export { updateFinancialPolicy, setProductStock, setProductSoldOut } from './pol
 export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';
 export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
 export { reviewProductChange } from './productChanges';
+export { vendorOnboardingFee } from './onboardingFee';
 export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, verifyVendorDocument } from './vendorOnboarding';
 export { resolveAuthenticatedIdentity } from './authIdentity';
 export { submitProductReview, onReviewWritten } from './reviews';

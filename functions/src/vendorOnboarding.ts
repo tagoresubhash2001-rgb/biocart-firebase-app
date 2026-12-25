@@ -336,6 +336,8 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
     settlement: maskedBank(fullBank),
     documents: docs,
     ...(consentsRecord ? { consents: consentsRecord } : {}),
+    // First submission of a new store: the onboarding fee applies. Stores that applied before keep what they have.
+    ...(!priorData.onboardingSubmittedAt && !priorData.onboardingFee ? { onboardingFee: { status: 'due', since: now } } : {}),
     status: 'pending',
     onboardingStatus: 'PENDING_REVIEW',
     approvalStatus: 'PENDING_REVIEW',

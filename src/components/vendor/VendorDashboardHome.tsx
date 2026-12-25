@@ -252,6 +252,17 @@ export const VendorDashboardHome: React.FC<{ onNavigateSection?: (sec: VendorSec
         </p>
       </div>
 
+      {vendorData?.onboardingFee?.status === 'due' && onNavigateSection && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex flex-wrap items-center justify-between gap-3" data-testid="onboarding-fee-banner">
+          <p className="text-sm text-amber-950">
+            <strong>One step left to go live:</strong> add your logo and products, then pay the one-time onboarding fee.
+          </p>
+          <button type="button" onClick={() => onNavigateSection('onboarding-fee')} className="px-4 py-2 rounded-xl bg-[#004643] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+            See what is left <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {dashboardError && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-800 rounded-2xl flex items-start gap-3">
           <div className="text-xs space-y-1">

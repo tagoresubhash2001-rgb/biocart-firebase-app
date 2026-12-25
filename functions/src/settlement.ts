@@ -1,6 +1,6 @@
 /**
  * Weekly vendor settlement (R5–R7).
- *  - Every Tuesday 18:00 IST a cycle (previous Tuesday 00:00 → Monday 23:59:59 IST) is created once and locked.
+ *  - Every Tuesday 17:00 IST (vendors are promised their money between 5 and 6 PM) a cycle (previous Tuesday 00:00 → Monday 23:59:59 IST) is created once and locked.
  *  - Only delivered sub-orders (earnings.state == 'eligible', eligibleAt ≤ cycle end) are included.
  *  - Refunds after settlement (wallet.adjustmentDue) are deducted.
  *  - Manual payout mode: settlement becomes `ready_for_payment`; admin pays from the bank and
@@ -122,7 +122,7 @@ export async function runSettlementCycle(now: Date, triggeredBy: string) {
   return { cycleId, created: created.length, results };
 }
 
-export const tuesdayVendorSettlement = onSchedule({ schedule: '0 18 * * 2', timeZone: 'Asia/Kolkata', region: REGION, timeoutSeconds: 540 }, async () => {
+export const tuesdayVendorSettlement = onSchedule({ schedule: '0 17 * * 2', timeZone: 'Asia/Kolkata', region: REGION, timeoutSeconds: 540 }, async () => {
   const r = await runSettlementCycle(new Date(), 'scheduler');
   console.log('[settlement] done', JSON.stringify({ cycleId: r.cycleId, created: (r as any).created }));
 });

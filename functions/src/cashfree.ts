@@ -14,6 +14,7 @@ import { db, REGION, CASHFREE_SECRETS, getCaller, nowIso, rupees, ORDER_STATUS }
 import { cashfreeConfig, cashfreeRequest, CashfreeApiError, verifyCashfreeSignature } from './cashfreeApi';
 import { allocateOrderFinancials, mapRefundStatus } from './orders';
 import { bookGatewayFee } from './ledger';
+import { isFeeOrderId, reconcileFeePayment, syncFeePayment } from './onboardingFee';
 
 const SITE_URL = process.env.PUBLIC_SITE_URL || 'https://biocart.in';
 const WEBHOOK_URL = process.env.CASHFREE_WEBHOOK_URL || 'https://asia-southeast1-bio-cart.cloudfunctions.net/cashfreePaymentWebhook';
@@ -73,7 +74,7 @@ export const createCashfreeOrder = onCall({ region: REGION, secrets: CASHFREE_SE
       ...(email ? { customer_email: email } : {}),
     },
     order_meta: {
-      return_url: `${SITE_URL}/dashboard?subView=orders&orderId={order_id}`,
+      return_url: `${SITE_URL}/dashboard?tab=orders&payment={order_id}`,
       notify_url: WEBHOOK_URL,
     },
     order_expiry_time: expiry.toISOString(),
@@ -154,7 +155,10 @@ export const cashfreePaymentWebhook = onRequest({ region: REGION, secrets: CASHF
   }
   try {
     if (!orderId) throw new Error('missing order id');
-    if (type.startsWith('PAYMENT_SUCCESS')) {
+    if (isFeeOrderId(orderId)) {
+      // Vendor onboarding fee, not a customer order: only a confirmed payment changes anything.
+      if (type.startsWith('PAYMENT_SUCCESS')) await syncFeePayment(orderId, 'webhook');
+    } else if (type.startsWith('PAYMENT_SUCCESS')) {
       // Never trust the webhook body for money: re-read the order from Cashfree.
       await syncOrderPaymentFromCashfree(orderId, 'webhook');
     } else if (type.startsWith('PAYMENT_FAILED') || type.startsWith('PAYMENT_USER_DROPPED')) {
@@ -220,11 +224,16 @@ export const reconcileGatewayFees = onSchedule({ schedule: '30 6 * * *', timeZon
       if (!orderId || (type && type !== 'PAYMENT')) continue;
       const fee = Math.round(Number(row.service_charge || 0) * 100);
       const tax = Math.round(Number(row.service_tax || 0) * 100);
+      const source = { settlementId: row.cf_settlement_id || null, utr: row.settlement_utr || null };
+      if (isFeeOrderId(orderId)) {
+        await reconcileFeePayment(orderId, fee, tax, source).catch((e) => console.warn(`[fee recon] ${orderId}`, e?.message));
+        continue;
+      }
       const orderRef = db().collection('orders').doc(orderId);
       await db().runTransaction(async (t) => {
         const os = await t.get(orderRef);
         if (!os.exists || os.data()!.financialSummary?.gatewayFeeStatus === 'reconciled') return;
-        bookGatewayFee(t, orderId, fee, tax, { settlementId: row.cf_settlement_id || null, utr: row.settlement_utr || null });
+        bookGatewayFee(t, orderId, fee, tax, source);
         t.update(orderRef, {
           'financialSummary.gatewayFeePaise': fee + tax, 'financialSummary.gatewayFeeStatus': 'reconciled',
           'financialSummary.biocartNetPaise': (os.data()!.financialSummary?.totalPlatformCommissionPaise || 0) + (os.data()!.shippingAmountPaise || 0) - (os.data()!.financialSummary?.platformCouponSubsidyPaise || 0) - fee - tax,
