@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getBlob, ref } from 'firebase/storage';
-import { Check, Download, Eye, LoaderCircle, Upload, UserPlus, X } from 'lucide-react';
+import { Check, Download, Eye, LoaderCircle, UserPlus, X } from 'lucide-react';
 import { db, functions, storage } from '../../config/firebase';
 import { SecureStorageImage } from '../ui/SecureStorageImage';
+import { ProductPhotoTheme, ProductPhotoThemeHandle } from '../ui/ProductPhotoTheme';
+import { isThemedImage } from '../../utils/imageTheme';
 import { AdminService } from '../../services/AdminService';
 import { MASTER_CATEGORIES } from '../../data/categoryCatalog';
 import { CategoryItem } from '../../types';
@@ -36,6 +38,8 @@ export const VendorCatalogApprovals: React.FC = () => {
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(MASTER_CATEGORIES);
   const [selected, setSelected] = useState<any>(null);
   const [edit, setEdit] = useState<any>(null);
+  const [useTheme, setUseTheme] = useState(true);
+  const photoThemeRef = useRef<ProductPhotoThemeHandle>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [section, setSection] = useState<'products' | 'applications'>('products');
   const [status, setStatus] = useState('ALL');
@@ -201,9 +205,12 @@ export const VendorCatalogApprovals: React.FC = () => {
     setBusy(true);
     setNotice('');
     try {
+      // The theme goes on when the product is approved, so other decisions upload nothing.
+      const themed = action === 'APPROVED' && useTheme ? await photoThemeRef.current!.finalize() : null;
       const payloadEdit = edit
         ? {
             ...edit,
+            ...(themed ? { editedImage: themed[0], images: themed.slice(1) } : {}),
             variants:
               typeof edit.variantsText === 'string'
                 ? edit.variantsText
@@ -234,32 +241,20 @@ export const VendorCatalogApprovals: React.FC = () => {
     }
   };
 
-  const replaceImage = async (file?: File) => {
-    if (!file || !selected) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024) {
-      setNotice('Choose a JPEG, PNG or WebP image no larger than 6 MB.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const dataUrl = await readImage(file);
-      const result: any = await httpsCallable(functions, 'uploadVendorCatalogAsset')({
-        vendorId: selected.vendorId,
-        batchId: selected.batchId,
-        submissionId: selected.id,
-        filename: `admin-edited-${file.name}`,
-        dataUrl,
-      });
-      setEdit((v: any) => ({ ...v, editedImage: result.data.path }));
-      setNotice('Professionally edited replacement image uploaded separately.');
-    } catch (e: any) {
-      setNotice(e?.message || 'Image upload failed.');
-    } finally {
-      setBusy(false);
-    }
+  /** Themed pictures are stored next to the seller's originals, which stay untouched for audit. */
+  const uploadThemed = async (file: File): Promise<string> => {
+    const result: any = await httpsCallable(functions, 'uploadVendorCatalogAsset')({
+      vendorId: selected.vendorId,
+      batchId: selected.batchId,
+      submissionId: selected.id,
+      filename: file.name,
+      dataUrl: await readImage(file),
+    });
+    return result.data.path;
   };
 
   const open = (row: any) => {
+    setUseTheme(true);
     const edited = row.editedProduct || {};
     const variantsList = Array.isArray(edited.variants)
       ? edited.variants
@@ -287,18 +282,20 @@ export const VendorCatalogApprovals: React.FC = () => {
     setFeedback(row.adminFeedback || '');
   };
 
+  const readAsset = async (storagePath: string): Promise<Blob> => {
+    try {
+      return await getBlob(ref(storage, storagePath));
+    } catch {
+      const res: any = await httpsCallable(functions, 'getVendorCatalogAsset')({ path: storagePath });
+      if (!res.data?.dataUrl) throw new Error('Image unavailable');
+      return (await fetch(res.data.dataUrl)).blob();
+    }
+  };
+
   const downloadAsset = async (storagePath: string, filenamePrefix: string) => {
     if (!storagePath) return;
     try {
-      let blob: Blob;
-      try {
-        blob = await getBlob(ref(storage, storagePath));
-      } catch {
-        const res: any = await httpsCallable(functions, 'getVendorCatalogAsset')({ path: storagePath });
-        if (!res.data?.dataUrl) throw new Error('Image unavailable');
-        const fetched = await fetch(res.data.dataUrl);
-        blob = await fetched.blob();
-      }
+      const blob = await readAsset(storagePath);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -769,22 +766,50 @@ export const VendorCatalogApprovals: React.FC = () => {
                   </div>
                 )}
 
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
-                  <p className="font-semibold text-sm text-emerald-950">Edited replacement image (stored as separate asset)</p>
-                  {edit?.editedImage && (
-                    <SecureStorageImage
-                      storagePath={edit.editedImage}
-                      alt="Edited replacement"
-                      className="w-full max-h-52 object-contain rounded-xl bg-white border border-emerald-200 cursor-pointer"
-                      onClick={() => setPreviewPath(edit.editedImage)}
-                    />
-                  )}
-                  <label className="inline-flex gap-2 items-center px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer">
-                    <Upload className="w-4 h-4" />
-                    {edit?.editedImage ? 'Replace edited image' : 'Upload edited image'}
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void replaceImage(e.target.files?.[0])} />
-                  </label>
-                </div>
+                {['APPROVED', 'PUBLISHED'].includes(selected.status) ? (
+                  <div>
+                    <p className="font-semibold text-sm text-slate-800 mb-2">Pictures customers will see</p>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[selected.editedProduct?.editedImage || selected.image, ...(selected.editedProduct?.images || selected.images || [])]
+                        .filter(Boolean)
+                        .map((path: string, idx: number) => (
+                          <SecureStorageImage
+                            key={path + idx}
+                            storagePath={path}
+                            alt={`Picture ${idx + 1}`}
+                            className="w-full aspect-square object-contain rounded-lg border border-slate-200 cursor-pointer"
+                            onClick={() => setPreviewPath(path)}
+                          />
+                        ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <input type="checkbox" checked={useTheme} onChange={(e) => setUseTheme(e.target.checked)} />
+                      Use the BioCart 4-picture theme
+                    </label>
+                    {useTheme ? (
+                      <ProductPhotoTheme
+                        ref={photoThemeRef}
+                        autoApply
+                        resetKey={selected.id}
+                        images={
+                          isThemedImage(edit?.editedImage)
+                            ? [edit.editedImage, ...(edit.images || [])]
+                            : [selected.image, ...(selected.images || [])]
+                        }
+                        facts={{ name: edit?.name || '', category: edit?.category, vendorName: selected.vendorName, description: edit?.description }}
+                        upload={uploadThemed}
+                        load={readAsset}
+                        renderExisting={(path) => <SecureStorageImage storagePath={path} alt="" className="w-full h-full object-contain" />}
+                        disabled={busy}
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-600">The seller’s own photos will be shown as they are.</p>
+                    )}
+                  </div>
+                )}
 
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1">
                   <p>

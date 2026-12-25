@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AdminService } from '../../services/AdminService';
 import { StorageService } from '../../services/StorageService';
 import { Product, CategoryItem, VendorItem } from '../../types';
@@ -13,7 +13,6 @@ import {
   Search, 
   Edit3, 
   Trash2, 
-  Upload, 
   Check, 
   X, 
   Star, 
@@ -23,7 +22,7 @@ import {
   RefreshCw,
   Image as ImageIcon
 } from 'lucide-react';
-import { MultiImageGalleryManager } from '../ui/MultiImageGalleryManager';
+import { ProductPhotoTheme, ProductPhotoThemeHandle } from '../ui/ProductPhotoTheme';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 
@@ -41,7 +40,7 @@ export const AdminProducts: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const photoThemeRef = useRef<ProductPhotoThemeHandle>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -88,8 +87,8 @@ export const AdminProducts: React.FC = () => {
       sku: `BC-PROD-${Date.now().toString().slice(-6)}`,
       rating: 0,
       reviewsCount: 0, // real reviews only
-      image: '/assets/products/prod_vermicompost.png',
-      images: ['/assets/products/prod_vermicompost.png'],
+      image: '',
+      images: [],
       shortDescription: '',
       description: '',
       features: ['100% Pure Organic', 'Bio-Enriched'],
@@ -136,8 +135,10 @@ export const AdminProducts: React.FC = () => {
 
     try {
       setIsSaving(true);
+      const images = await photoThemeRef.current!.finalize();
       await AdminService.saveProduct({
         ...editingProduct,
+        ...(images ? { image: images[0], images } : {}),
         name: editingProduct.name.trim()
       }, actor);
       addToast(`Product "${editingProduct.name}" saved successfully`, 'success');
@@ -168,25 +169,6 @@ export const AdminProducts: React.FC = () => {
       addToast(`Updated ${product.name}`, 'success');
     } catch (err) {
       addToast('Failed to update product flag', 'warning');
-    }
-  };
-
-  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      setUploadingImage(true);
-      const url = await StorageService.uploadImage(file, 'products');
-      setEditingProduct((prev) => ({
-        ...prev,
-        image: url,
-        images: [url, ...(prev?.images || [])]
-      }));
-      addToast('Image uploaded to Firebase Storage', 'success');
-    } catch (err) {
-      addToast('Image upload failed', 'warning');
-    } finally {
-      setUploadingImage(false);
     }
   };
 
@@ -735,17 +717,19 @@ export const AdminProducts: React.FC = () => {
                 required={!editingProduct.id}
               />
 
-              {/* Multi-Image Gallery Manager */}
-              <MultiImageGalleryManager
-                images={editingProduct.images || (editingProduct.image ? [editingProduct.image] : [])}
-                coverImage={editingProduct.image || ''}
-                onChange={(updatedImages, updatedCover) => {
-                  setEditingProduct({
-                    ...editingProduct,
-                    images: updatedImages,
-                    image: updatedCover
-                  });
+              {/* 4 pictures in the common BioCart theme */}
+              <ProductPhotoTheme
+                ref={photoThemeRef}
+                resetKey={editingProduct.id || 'new'}
+                images={Array.from(new Set([editingProduct.image || '', ...(editingProduct.images || [])].filter(Boolean)))}
+                facts={{
+                  name: editingProduct.name || '',
+                  category: editingProduct.category,
+                  vendorName: editingProduct.vendorName,
+                  description: editingProduct.shortDescription || editingProduct.description,
                 }}
+                upload={(file) => StorageService.uploadImage(file, 'products')}
+                disabled={isSaving}
               />
 
               <div>

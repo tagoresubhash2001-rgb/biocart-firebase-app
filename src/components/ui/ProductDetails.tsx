@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { STAR_MEANING } from '../../constants/reviewReasons';
+import { isThemedImage } from '../../utils/imageTheme';
 import { optimizedImage, retryOriginal } from '../../utils/optimizedImage';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
@@ -103,7 +104,7 @@ export const ProductDetails: React.FC = () => {
   const galleryImages: string[] = React.useMemo(() => {
     if (!product) return [];
     if (Array.isArray(product.images) && product.images.length > 0) {
-      return product.images.filter(Boolean);
+      return product.images.filter(Boolean).slice(0, 4); // owner rule: 4 pictures per product
     }
     return product.image ? [product.image] : ['/assets/products/prod_vermicompost.png'];
   }, [product]);
@@ -305,7 +306,7 @@ export const ProductDetails: React.FC = () => {
                 onError={(e) => { retryOriginal(e.currentTarget, currentMainImage); }}
                 alt={`${product.name} - View ${activeImageIdx + 1}`}
                 referrerPolicy="no-referrer"
-                className={`w-full h-full object-contain p-4 sm:p-6 transition-transform duration-100 ${
+                className={`w-full h-full object-contain ${isThemedImage(currentMainImage) ? '' : 'p-4 sm:p-6'} transition-transform duration-100 ${
                   isHoverZoomed ? 'scale-[2.0]' : 'scale-100'
                 }`}
                 style={

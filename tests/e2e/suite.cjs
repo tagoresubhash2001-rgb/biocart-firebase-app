@@ -25,6 +25,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Round-2 role checks', await node('round2.cjs', [base])]);
     console.log('\n===== RBAC, Portal Routing & New Vendor Onboarding E2E =====');
     summary.push(['RBAC & Vendor Onboarding', await node('rbac-onboarding.cjs', [base])]);
+    console.log('\n===== 4-picture product theme =====');
+    summary.push(['Product photo theme', await node('photo-theme.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

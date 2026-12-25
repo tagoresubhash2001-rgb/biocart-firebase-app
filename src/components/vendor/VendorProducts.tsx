@@ -1,5 +1,5 @@
 import { useAuth } from '../../contexts/AuthContext';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AdminService } from '../../services/AdminService';
 import { doc as fsDoc, onSnapshot } from 'firebase/firestore';
 import { db as fsDb } from '../../config/firebase';
@@ -16,7 +16,6 @@ import {
   Search, 
   Edit3, 
   Trash2, 
-  Upload, 
   Check, 
   X, 
   Star, 
@@ -26,11 +25,11 @@ import {
   RefreshCw,
   Image as ImageIcon
 } from 'lucide-react';
-import { MultiImageGalleryManager } from '../ui/MultiImageGalleryManager';
+import { ProductPhotoTheme, ProductPhotoThemeHandle } from '../ui/ProductPhotoTheme';
 
 export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ onOpenBulkUpload }) => {
   const { userProfile, firebaseUser } = useAuth();
-  const { vendorId, loading: vendorLoading } = useVendor();
+  const { vendorId, vendorData, loading: vendorLoading } = useVendor();
   const [codEnabledByAdmin, setCodEnabledByAdmin] = useState(false);
   useEffect(() => onSnapshot(fsDoc(fsDb, 'settings', 'financialPolicy'), (snap) => setCodEnabledByAdmin((snap.data() as any)?.codEnabled === true), () => undefined), []);
   const { addToast } = useApp();
@@ -44,7 +43,7 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const photoThemeRef = useRef<ProductPhotoThemeHandle>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,8 +95,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
       sku: `BC-PROD-${Date.now().toString().slice(-6)}`,
       rating: 0,
       reviewsCount: 0, // real reviews only
-      image: '/assets/products/prod_vermicompost.png',
-      images: ['/assets/products/prod_vermicompost.png'],
+      image: '',
+      images: [],
       shortDescription: '',
       description: '',
       features: ['100% Pure Organic', 'Bio-Enriched'],
@@ -149,10 +148,12 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
 
     try {
       setIsSaving(true);
+      const images = await photoThemeRef.current!.finalize();
       const resolvedVendorId = vendorId || userProfile?.uid || firebaseUser?.uid || editingProduct.vendorId || 'biocart';
       const isNew = !editingProduct.id;
       const productPayload = {
         ...editingProduct,
+        ...(images ? { image: images[0], images } : {}),
         vendorId: resolvedVendorId,
         name: editingProduct.name.trim(),
         source: editingProduct.source || 'vendor_created',
@@ -195,26 +196,6 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
       setDeleteConfirmId(null);
     } catch (err: any) {
       addToast(err?.message || 'Could not remove the product. Please try again.', 'warning');
-    }
-  };
-
-  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      setUploadingImage(true);
-      if (!vendorId) throw new Error('Vendor account is not ready. Please sign in again.');
-      const url = await StorageService.uploadImage(file, `vendor_products/${vendorId}`);
-      setEditingProduct((prev) => ({
-        ...prev,
-        image: url,
-        images: [url, ...(prev?.images || [])]
-      }));
-      addToast('Image uploaded to Firebase Storage', 'success');
-    } catch (err) {
-      addToast('Image upload failed', 'warning');
-    } finally {
-      setUploadingImage(false);
     }
   };
 
@@ -538,18 +519,19 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                 {!codEnabledByAdmin && <span className="italic">(COD is switched off by BioCart admin)</span>}
               </label>
 
-              {/* Multi-Image Gallery Manager */}
-              <MultiImageGalleryManager
-                images={editingProduct.images || (editingProduct.image ? [editingProduct.image] : [])}
-                coverImage={editingProduct.image || ''}
-                folder={`vendor_products/${vendorId}`}
-                onChange={(updatedImages, updatedCover) => {
-                  setEditingProduct({
-                    ...editingProduct,
-                    images: updatedImages,
-                    image: updatedCover
-                  });
+              {/* 4 pictures in the common BioCart theme */}
+              <ProductPhotoTheme
+                ref={photoThemeRef}
+                resetKey={editingProduct.id || 'new'}
+                images={Array.from(new Set([editingProduct.image || '', ...(editingProduct.images || [])].filter(Boolean)))}
+                facts={{
+                  name: editingProduct.name || '',
+                  category: editingProduct.category,
+                  vendorName: editingProduct.vendorName || vendorData?.storeName,
+                  description: editingProduct.shortDescription || editingProduct.description,
                 }}
+                upload={(file) => StorageService.uploadImage(file, `vendor_products/${vendorId}`)}
+                disabled={isSaving}
               />
 
               <div>
