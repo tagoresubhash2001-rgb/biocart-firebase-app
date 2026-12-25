@@ -5,6 +5,14 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { ShoppingBag, Search, ExternalLink, Package, Filter, X, Eye, Truck, CheckCircle, Clock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
+
+/** The seller's next step, for when BioCart moves an order along for them. Shipping is a separate step (EKART booking). */
+const NEXT_STEP: Record<string, { status: string; label: string }> = {
+  new: { status: 'accepted', label: 'Accept for seller' },
+  accepted: { status: 'processing', label: 'Start processing' },
+  processing: { status: 'packed', label: 'Mark packed' },
+};
 
 export const AdminOrders: React.FC = () => {
   const [orders, setOrders] = useState<any[]>([]);
@@ -13,6 +21,7 @@ export const AdminOrders: React.FC = () => {
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const { addToast } = useApp();
+  const { can } = useStaffAccess();
   const [subOrders, setSubOrders] = useState<any[]>([]);
 
   useEffect(() => {
@@ -48,6 +57,14 @@ export const AdminOrders: React.FC = () => {
     } finally {
       setUpdatingStatus(false);
     }
+  };
+
+  const bookCourier = (so: any) => {
+    const answer = window.prompt('Packed parcel: weight in grams, then length x width x height in cm. Example: 1200, 20x15x10', so.totalWeightGrams ? `${so.totalWeightGrams}, ` : '');
+    if (answer === null) return;
+    const [weightGrams, lengthCm, widthCm, heightCm] = (answer.match(/\d+(\.\d+)?/g) || []).map((n) => Math.round(Number(n)));
+    if (![weightGrams, lengthCm, widthCm, heightCm].every((n) => n > 0)) { addToast('Enter weight and all three sizes, for example 1200, 20x15x10.', 'warning'); return; }
+    callAction('createEkartShipment', { orderId: selectedOrder.id, vendorId: so.id, weightGrams, lengthCm, widthCm, heightCm }, 'EKART shipment booked.');
   };
 
   const askReason = (label: string, min = 3) => {
@@ -236,12 +253,12 @@ export const AdminOrders: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
                   {!['cancelled', 'payment_expired', 'delivered'].includes(String(selectedOrder.status)) && (
                     <button
-                      onClick={() => { const r = askReason('Reason for cancelling this whole order (the customer is refunded automatically):'); if (r) callAction('updateOrderStatus', { orderId: selectedOrder.id, newStatus: 'cancelled', reason: r }, 'Order cancelled.'); }}
+                      data-need="full" onClick={() => { const r = askReason('Reason for cancelling this whole order (the customer is refunded automatically):'); if (r) callAction('updateOrderStatus', { orderId: selectedOrder.id, newStatus: 'cancelled', reason: r }, 'Order cancelled.'); }}
                       disabled={updatingStatus}
                       className="px-2.5 py-1 text-xs font-bold rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-40 cursor-pointer"
                     >Cancel & refund order</button>
                   )}
-                  {selectedOrder.paymentMethod === 'cod' && !selectedOrder.codRemitted && ['delivered', 'partially_delivered'].includes(String(selectedOrder.status)) && (
+                  {can('finance', 'edit') && selectedOrder.paymentMethod === 'cod' && !selectedOrder.codRemitted && ['delivered', 'partially_delivered'].includes(String(selectedOrder.status)) && (
                     <button
                       onClick={() => { const r = askReason('EKART COD remittance reference:'); if (r) callAction('markCodRemitted', { orderId: selectedOrder.id, reference: r }, 'COD marked as remitted.'); }}
                       disabled={updatingStatus}
@@ -281,16 +298,30 @@ export const AdminOrders: React.FC = () => {
                       <div className="flex justify-between text-slate-500"><span>Earnings: {so.earnings?.state || '—'}</span><span>{so.awbNumber ? `AWB ${so.awbNumber}` : so.shipmentStatus}</span></div>
                       {so.needsAdminAction && <div className="text-amber-700 font-semibold">{so.needsAdminAction}</div>}
                       <div className="flex flex-wrap gap-2 pt-1">
+                        {NEXT_STEP[so.status] && !so.awbNumber && ['paid', 'cod_pending'].includes(String(so.paymentStatus)) && (
+                          <button
+                            data-need="edit" onClick={() => callAction('updateVendorOrderStatus', { orderId: selectedOrder.id, vendorId: so.id, newStatus: NEXT_STEP[so.status].status }, `Order moved to ${NEXT_STEP[so.status].status}.`)}
+                            disabled={updatingStatus}
+                            className="px-2 py-1 rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold disabled:opacity-40 cursor-pointer"
+                          >{NEXT_STEP[so.status].label}</button>
+                        )}
+                        {so.status === 'packed' && !so.awbNumber && can('shipments', 'edit') && (
+                          <button
+                            onClick={() => bookCourier(so)}
+                            disabled={updatingStatus}
+                            className="px-2 py-1 rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold disabled:opacity-40 cursor-pointer"
+                          >Book EKART</button>
+                        )}
                         {!['cancelled', 'rejected'].includes(String(so.status)) && so.earnings?.state !== 'reversed' && selectedOrder.financialsAllocated && (
                           <button
-                            onClick={() => { const r = askReason(`Refund reason for ${so.vendorStoreName || so.vendorId}'s items (₹${(so.customerPaidPaise || 0) / 100}):`); if (r) callAction('processOrderRefund', { orderId: selectedOrder.id, vendorId: so.id, reason: r }, 'Refund started.'); }}
+                            data-need="full" onClick={() => { const r = askReason(`Refund reason for ${so.vendorStoreName || so.vendorId}'s items (₹${(so.customerPaidPaise || 0) / 100}):`); if (r) callAction('processOrderRefund', { orderId: selectedOrder.id, vendorId: so.id, reason: r }, 'Refund started.'); }}
                             disabled={updatingStatus}
                             className="px-2 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-40 cursor-pointer"
                           >Refund this seller's items</button>
                         )}
                         {so.status === 'shipped' && (
                           <button
-                            onClick={() => { const r = askReason('Courier did not confirm delivery automatically. Enter the reason and proof (e.g. EKART POD reference):', 10); if (r) callAction('adminMarkDelivered', { orderId: selectedOrder.id, vendorId: so.id, reason: r }, 'Marked delivered.'); }}
+                            data-need="full" onClick={() => { const r = askReason('Courier did not confirm delivery automatically. Enter the reason and proof (e.g. EKART POD reference):', 10); if (r) callAction('adminMarkDelivered', { orderId: selectedOrder.id, vendorId: so.id, reason: r }, 'Marked delivered.'); }}
                             disabled={updatingStatus}
                             className="px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold disabled:opacity-40 cursor-pointer"
                           >Confirm delivery manually</button>

@@ -5,6 +5,7 @@ import { AdminService } from '../../services/AdminService';
 import { VendorItem } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import {
   Store,
   Plus,
@@ -40,6 +41,7 @@ const registerEkartPickupCF = httpsCallable(functions, 'registerEkartPickupAddre
 export const AdminVendors: React.FC = () => {
   const { userProfile } = useAuth();
   const { addToast } = useApp();
+  const { isStaff, can } = useStaffAccess();
 
   const [vendors, setVendors] = useState<VendorItem[]>([]);
   const [editingVendor, setEditingVendor] = useState<Partial<VendorItem> | null>(null);
@@ -134,7 +136,8 @@ export const AdminVendors: React.FC = () => {
         if (String(newS.accountNumber || '').trim()) bankChanges.accountNumber = String(newS.accountNumber).trim();
         const verifyBank = Boolean((vendorData as any).verifyBank);
         const bpsChanged = newBps !== undefined && newBps !== oldBps;
-        if (bpsChanged || Object.keys(bankChanges).length > 0 || verifyBank) {
+        // Only the owner may change commission and bank details; the server refuses staff.
+        if (!isStaff && (bpsChanged || Object.keys(bankChanges).length > 0 || verifyBank)) {
           await updateVendorCommercialsCF({
             vendorId: editingVendor.id,
             ...(bpsChanged ? { baseRateBps: newBps } : {}),
@@ -144,7 +147,7 @@ export const AdminVendors: React.FC = () => {
         }
 
         const { settlement: _ignoredSettlement, verifyBank: _ignoredVerify, ...vendorFields } = { ...editingVendor, ...vendorData } as any;
-        await AdminService.saveVendor({ ...vendorFields, email: newEmail }, actor);
+        await AdminService.saveVendor({ ...vendorFields, email: newEmail }, actor, isStaff);
         addToast(`Vendor "${vendorData.storeName}" updated successfully`, 'success');
       }
       setIsModalOpen(false);
@@ -182,7 +185,10 @@ export const AdminVendors: React.FC = () => {
   // Owner rule (20 Dec 2026): approving a self-registered seller sets the commission (prefilled 20%)
   // and activates the store at once. Their products still need product approval one by one.
   const handleApproveStore = async (v: any) => {
-    const input = window.prompt(`Approve "${v.storeName}". Commission % for this seller:`, '20');
+    // Staff can approve, but the server keeps the owner's commission for the store.
+    const input = isStaff
+      ? (window.confirm(`Approve "${v.storeName}"?`) ? '20' : null)
+      : window.prompt(`Approve "${v.storeName}". Commission % for this seller:`, '20');
     if (input === null) return;
     const pct = Number(input);
     if (!Number.isFinite(pct) || pct < 0 || pct > 60) { addToast('Enter a commission between 0 and 60.', 'warning'); return; }
@@ -190,7 +196,7 @@ export const AdminVendors: React.FC = () => {
       const { httpsCallable } = await import('firebase/functions');
       const { functions } = await import('../../config/firebase');
       await httpsCallable(functions, 'approveVendorStore')({ vendorId: v.id, action: 'approve', commissionRate: pct });
-      addToast(`"${v.storeName}" is approved at ${pct}% commission. Review their products under Products / Catalog.`, 'success');
+      addToast(`"${v.storeName}" is approved${isStaff ? '' : ` at ${pct}% commission`}. Review their products under Products / Catalog.`, 'success');
     } catch (err: any) {
       addToast(err?.message || 'Could not approve the store.', 'error');
     }
@@ -299,7 +305,7 @@ export const AdminVendors: React.FC = () => {
         </div>
 
         <button
-          onClick={handleOpenCreateModal}
+          data-need="edit" onClick={handleOpenCreateModal}
           className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -412,7 +418,7 @@ export const AdminVendors: React.FC = () => {
               <div className="flex items-center gap-1.5 flex-wrap">
                 {(!v.ownerUid || v.ownerUid === 'system' || v.ownerUid === 'biocart') && (
                   <button
-                    onClick={() => handleReconcileVendor(v)}
+                    data-need="owner" onClick={() => handleReconcileVendor(v)}
                     disabled={reconcilingId === v.id}
                     className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
                     title="Provision/link Firebase Auth login account for this vendor"
@@ -425,6 +431,7 @@ export const AdminVendors: React.FC = () => {
                     onClick={() => handleReconcileVendor(v, true)}
                     disabled={reconcilingId === v.id}
                     className="px-2.5 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    data-need="owner"
                     title="Vendor can't log in? Set a new temporary password and link their mobile for OTP login"
                   >
                     <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Working...' : 'Reset Login'}
@@ -434,7 +441,7 @@ export const AdminVendors: React.FC = () => {
                 {['pending', 'rejected'].includes(String(v.status)) && (
                   <>
                     <button
-                      onClick={() => handleApproveStore(v)}
+                      data-need="edit" onClick={() => handleApproveStore(v)}
                       className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
                       data-testid={`approve-store-${v.id}`}
                     >
@@ -442,7 +449,7 @@ export const AdminVendors: React.FC = () => {
                     </button>
                     {v.status === 'pending' && (
                       <button
-                        onClick={() => handleRejectStore(v)}
+                        data-need="edit" onClick={() => handleRejectStore(v)}
                         className="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-semibold cursor-pointer"
                       >
                         Not yet
@@ -452,14 +459,14 @@ export const AdminVendors: React.FC = () => {
                 )}
                 {['pending', 'rejected'].includes(String(v.status)) ? null : v.status === 'active' ? (
                   <button
-                    onClick={() => handleStatusChange(v.id, 'suspended')}
+                    data-need="edit" onClick={() => handleStatusChange(v.id, 'suspended')}
                     className="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <AlertOctagon className="w-3.5 h-3.5 text-rose-600" /> Suspend
                   </button>
                 ) : (
                   <button
-                    onClick={() => handleStatusChange(v.id, 'active')}
+                    data-need="edit" onClick={() => handleStatusChange(v.id, 'active')}
                     className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Reactivate
@@ -467,23 +474,23 @@ export const AdminVendors: React.FC = () => {
                 )}
 
                 <button
-                  onClick={() => setAssignmentVendor(v)}
+                  data-need="edit" onClick={() => setAssignmentVendor(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   title="Assign official catalogue products to this vendor"
                 >
                   <PackagePlus className="w-3.5 h-3.5 text-emerald-600" /> Products
                 </button>
 
-                <button
+                {can('finance', 'view') && <button
                   onClick={() => setDashboardVendor(v)}
                   className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
                   title="View individual revenue, order analytics & wallet drill-down"
                 >
                   <LayoutDashboard className="w-3.5 h-3.5 text-emerald-700" /> Dashboard
-                </button>
+                </button>}
 
                 <button
-                  onClick={() => handleSetCommission(v)}
+                  data-need="owner" onClick={() => handleSetCommission(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                   title="Set the commission % agreed with this vendor"
                 >
@@ -491,7 +498,7 @@ export const AdminVendors: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => handleRegisterEkart(v)}
+                  data-need="edit" onClick={() => handleRegisterEkart(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                   title="Register this vendor's pickup address with EKART (needed before they can ship)"
                 >
@@ -516,7 +523,7 @@ export const AdminVendors: React.FC = () => {
                   <Eye className="w-4 h-4" />
                 </button>
                 <button
-                  onClick={() => handleOpenEditModal(v)}
+                  data-need="edit" onClick={() => handleOpenEditModal(v)}
                   className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
                   title="Edit vendor profile"
                 >
@@ -560,7 +567,7 @@ export const AdminVendors: React.FC = () => {
             setDetailVendor(null);
             handleOpenEditModal(v);
           }}
-          onViewDashboard={() => {
+          onViewDashboard={!can('finance', 'view') ? undefined : () => {
             const v = detailVendor;
             setDetailVendor(null);
             setDashboardVendor(v);

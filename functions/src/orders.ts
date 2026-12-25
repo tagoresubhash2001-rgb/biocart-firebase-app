@@ -15,8 +15,8 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { Transaction } from 'firebase-admin/firestore';
 import * as crypto from 'node:crypto';
 import {
-  db, FieldValue, REGION, CASHFREE_SECRETS, EKART_SECRETS, loadPolicy, MarketplacePolicy, getCaller, isAdminCaller,
-  requireAdmin, callerOwnsApprovedVendor, rateLimit, rupees, nowIso, cleanPhone, cleanPincode, audit, ORDER_STATUS,
+  db, FieldValue, REGION, CASHFREE_SECRETS, EKART_SECRETS, loadPolicy, MarketplacePolicy, getCaller, isAdminOrStaff,
+  requireAccess, callerOwnsApprovedVendor, rateLimit, rupees, nowIso, cleanPhone, cleanPincode, audit, ORDER_STATUS,
   loadCourierRates,
 } from './core';
 import { priceOrder, PricingCoupon, PricingLineInput, PricingResult } from './pricing';
@@ -732,7 +732,7 @@ export const cancelOrder = onCall({ region: REGION, secrets: [...CASHFREE_SECRET
   const os = await db().collection('orders').doc(orderId).get();
   if (!os.exists) throw new HttpsError('not-found', 'Order not found.');
   const order = os.data()!;
-  const admin = isAdminCaller(caller);
+  const admin = await isAdminOrStaff(caller, 'orders', 'full');
   if (order.userId !== caller.uid && !admin) throw new HttpsError('permission-denied', 'You cannot cancel this order.');
   if (order.status === ORDER_STATUS.AWAITING_PAYMENT) {
     await releaseReservation(orderId, ORDER_STATUS.CANCELLED, reason, caller.uid);
@@ -748,7 +748,7 @@ export const cancelOrder = onCall({ region: REGION, secrets: [...CASHFREE_SECRET
 });
 
 export const processOrderRefund = onCall({ region: REGION, secrets: [...CASHFREE_SECRETS] }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'orders', 'full');
   const orderId = String(request.data?.orderId || '');
   const vendorId = request.data?.vendorId ? String(request.data.vendorId) : null;
   const reason = String(request.data?.reason || '').trim().slice(0, 200);
@@ -759,7 +759,7 @@ export const processOrderRefund = onCall({ region: REGION, secrets: [...CASHFREE
 });
 
 export const retryRefund = onCall({ region: REGION, secrets: [...CASHFREE_SECRETS] }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'orders', 'full');
   const refundId = String(request.data?.refundId || '');
   await callCashfreeRefund(refundId);
   const r = (await db().collection('refunds').doc(refundId).get()).data();
@@ -769,7 +769,7 @@ export const retryRefund = onCall({ region: REGION, secrets: [...CASHFREE_SECRET
 
 /** Admin: the only manual parent-status action is cancel (+refund). Everything else is derived. */
 export const updateOrderStatus = onCall({ region: REGION, secrets: [...CASHFREE_SECRETS] }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'orders', 'full');
   const { orderId, newStatus } = request.data || {};
   const reason = String(request.data?.reason || 'Cancelled by BioCart admin').slice(0, 200);
   if (String(newStatus).toLowerCase() !== 'cancelled') {
@@ -800,7 +800,8 @@ export const updateVendorOrderStatus = onCall({ region: REGION, secrets: [...CAS
   const orderId = String(request.data?.orderId || '');
   const vendorId = String(request.data?.vendorId || '');
   const next = String(request.data?.newStatus || '').toLowerCase();
-  const admin = isAdminCaller(caller);
+  // Rejecting refunds the customer, so staff need the cancel/refund level for it.
+  const admin = await isAdminOrStaff(caller, 'orders', next === 'rejected' ? 'full' : 'edit');
   if (!admin && !(await callerOwnsApprovedVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'An approved vendor account is required to process orders.');
   const ref = db().collection('orders').doc(orderId).collection('vendor_orders').doc(vendorId);
   const snap = await ref.get();
@@ -874,7 +875,7 @@ export async function markSubOrderDelivered(orderId: string, vendorId: string, d
 }
 
 export const adminMarkDelivered = onCall({ region: REGION }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'orders', 'full');
   const { orderId, vendorId } = request.data || {};
   const reason = String(request.data?.reason || '').trim();
   if (reason.length < 10) throw new HttpsError('invalid-argument', 'Write the reason and evidence (e.g. courier POD reference) — at least 10 characters.');
@@ -886,7 +887,7 @@ export const adminMarkDelivered = onCall({ region: REGION }, async (request) => 
 });
 
 export const markCodRemitted = onCall({ region: REGION }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'finance', 'edit');
   const orderId = String(request.data?.orderId || '');
   const reference = String(request.data?.reference || '').trim();
   if (!reference) throw new HttpsError('invalid-argument', 'Enter the EKART COD remittance reference.');

@@ -135,6 +135,7 @@ export const PayoutMoneyOverview: React.FC = () => {
                   {r.fee?.status !== 'paid' && (
                     <button
                       type="button"
+                      data-need="owner"
                       disabled={busyVendor === r.id}
                       onClick={() => changeFee(r.id, r.fee?.status === 'due' ? 'waive' : 'require', r.name)}
                       className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold disabled:opacity-50 cursor-pointer"

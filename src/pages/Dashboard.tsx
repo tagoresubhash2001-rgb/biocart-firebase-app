@@ -43,6 +43,7 @@ import { AddressService } from '../services/AddressService';
 import { AuthService } from '../services/AuthService';
 import { auth, googleProvider } from '../config/firebase';
 import { normalizeError } from '../utils/errors';
+import { opensAdminConsole } from '../utils/authz';
 import { Product, ShipmentItem } from '../types';
 import { AddressEntity } from '../types/backend';
 import { ProductCard } from '../components/ui/ProductCard';
@@ -646,15 +647,15 @@ export const Dashboard: React.FC = () => {
     );
   }
 
-  if (userRole === 'admin' || userRole === 'super_admin') {
+  if (opensAdminConsole(userRole)) {
     return (
       <div className="max-w-md mx-auto pt-32 pb-16 px-8 text-center bg-white rounded-3xl border border-emerald-200 shadow-xl my-8" id="admin-account-portal-redirect">
         <div className="w-16 h-16 bg-emerald-50 text-emerald-700 rounded-full mx-auto flex items-center justify-center mb-4">
           <ShieldCheck className="w-8 h-8" />
         </div>
-        <h3 className="font-display font-bold text-xl text-slate-900">BioCart Administrator Account</h3>
+        <h3 className="font-display font-bold text-xl text-slate-900">{userRole === 'staff' ? 'BioCart Staff Account' : 'BioCart Administrator Account'}</h3>
         <p className="text-sm text-slate-600 my-4 leading-relaxed">
-          You are signed in as a BioCart Administrator. Open the Admin Console directly.
+          {userRole === 'staff' ? 'You are signed in as BioCart staff.' : 'You are signed in as a BioCart Administrator.'} Open the Admin Console directly.
         </p>
         <button
           onClick={() => setSubView('admin')}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { httpsCallable } from 'firebase/functions';
 import { getBlob, ref } from 'firebase/storage';
 import { Check, Download, Eye, LoaderCircle, UserPlus, X } from 'lucide-react';
@@ -33,6 +34,7 @@ const badge: Record<string, string> = {
 };
 
 export const VendorCatalogApprovals: React.FC = () => {
+  const { can } = useStaffAccess();
   const [rows, setRows] = useState<any[]>([]);
   const [applications, setApplications] = useState<any[]>([]);
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(MASTER_CATEGORIES);
@@ -494,17 +496,17 @@ export const VendorCatalogApprovals: React.FC = () => {
                   className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 />
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy} onClick={() => void bulkAct('APPROVE_AND_PUBLISH')} className={primary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void bulkAct('APPROVE_AND_PUBLISH')} className={primary}>
                     <Check className="w-4 h-4" />
                     Approve &amp; publish
                   </button>
-                  <button type="button" disabled={busy} onClick={() => void bulkAct('APPROVED')} className={secondary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void bulkAct('APPROVED')} className={secondary}>
                     Approve only
                   </button>
-                  <button type="button" disabled={busy} onClick={() => void bulkAct('REVISION_REQUIRED')} className={secondary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void bulkAct('REVISION_REQUIRED')} className={secondary}>
                     Ask for changes
                   </button>
-                  <button type="button" disabled={busy} onClick={() => void bulkAct('REJECTED')} className={secondary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void bulkAct('REJECTED')} className={secondary}>
                     Reject
                   </button>
                 </div>
@@ -593,7 +595,7 @@ export const VendorCatalogApprovals: React.FC = () => {
                   {String(app.status).replaceAll('_', ' ')}
                 </span>
               </div>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div data-need="edit" className="mt-4 flex flex-wrap gap-2">
                 {app.status !== 'ONBOARDED' && (
                   <>
                     <button
@@ -649,7 +651,7 @@ export const VendorCatalogApprovals: React.FC = () => {
                         Approve for onboarding
                       </button>
                     )}
-                    {app.status === 'APPROVED_FOR_ONBOARDING' && (
+                    {app.status === 'APPROVED_FOR_ONBOARDING' && can('vendors', 'edit') && (
                       <button
                         type="button"
                         disabled={busy}
@@ -784,8 +786,8 @@ export const VendorCatalogApprovals: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  <div className="space-y-2" data-need="edit">
+                    <label data-need="edit" className="flex items-center gap-2 text-sm font-semibold text-slate-800">
                       <input type="checkbox" checked={useTheme} onChange={(e) => setUseTheme(e.target.checked)} />
                       Use the BioCart 4-picture theme
                     </label>
@@ -963,26 +965,26 @@ export const VendorCatalogApprovals: React.FC = () => {
 
             <footer className="px-6 py-4 border-t bg-slate-50 flex flex-wrap justify-end gap-2">
               {selected.status === 'PENDING_REVIEW' && (
-                <button type="button" disabled={busy} onClick={() => void act('UNDER_REVIEW')} className={secondary}>
+                <button type="button" disabled={busy} data-need="edit" onClick={() => void act('UNDER_REVIEW')} className={secondary}>
                   Mark under review
                 </button>
               )}
               {['PENDING_REVIEW', 'UNDER_REVIEW', 'REVISION_REQUIRED'].includes(selected.status) && (
                 <>
-                  <button type="button" disabled={busy} onClick={() => void act('REVISION_REQUIRED')} className={secondary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void act('REVISION_REQUIRED')} className={secondary}>
                     Request Vendor Changes
                   </button>
-                  <button type="button" disabled={busy} onClick={() => void act('REJECTED')} className={danger}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void act('REJECTED')} className={danger}>
                     Reject
                   </button>
-                  <button type="button" disabled={busy} onClick={() => void act('APPROVED')} className={primary}>
+                  <button type="button" disabled={busy} data-need="edit" onClick={() => void act('APPROVED')} className={primary}>
                     <Check className="w-4 h-4" />
                     Approve Product
                   </button>
                 </>
               )}
               {selected.status === 'APPROVED' && (
-                <button type="button" disabled={busy} onClick={() => void act('publish')} className={primary}>
+                <button type="button" disabled={busy} data-need="edit" onClick={() => void act('publish')} className={primary}>
                   {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                   Publish to Catalog
                 </button>

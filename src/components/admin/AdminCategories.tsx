@@ -234,7 +234,7 @@ export const AdminCategories: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => {
+            data-need="owner" onClick={() => {
               setReconciliationResult(null);
               setIsReconcileModalOpen(true);
             }}
@@ -244,7 +244,7 @@ export const AdminCategories: React.FC = () => {
             Reconcile Catalog
           </button>
           <button
-            onClick={handleOpenCreateModal}
+            data-need="edit" onClick={handleOpenCreateModal}
             className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs rounded-xl transition-all shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -408,14 +408,14 @@ export const AdminCategories: React.FC = () => {
                     {/* Actions */}
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <button
-                        onClick={() => handleOpenEditModal(cat)}
+                        data-need="edit" onClick={() => handleOpenEditModal(cat)}
                         title="Edit category"
                         className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => handleDeleteClick(cat)}
+                        data-need="full" onClick={() => handleDeleteClick(cat)}
                         title="Delete category"
                         className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
                       >

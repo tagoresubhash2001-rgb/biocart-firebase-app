@@ -26,7 +26,7 @@ export const AdminFAQs: React.FC = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold text-slate-900">FAQ Management</h2>
-        <button onClick={() => { setIsEditing('new'); setFormData({ question: '', answer: '', active: true, order: faqs.length }); }} className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl">
+        <button data-need="edit" onClick={() => { setIsEditing('new'); setFormData({ question: '', answer: '', active: true, order: faqs.length }); }} className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl">
           <Plus className="w-4 h-4" /> Add FAQ
         </button>
       </div>
@@ -50,11 +50,11 @@ export const AdminFAQs: React.FC = () => {
               <p className="text-sm text-slate-600 line-clamp-1">{faq.answer}</p>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => AdminService.updateFAQ?.(faq.id, { active: !faq.active })} className="p-2 text-slate-400 hover:text-emerald-600">
+              <button data-need="edit" onClick={() => AdminService.updateFAQ?.(faq.id, { active: !faq.active })} className="p-2 text-slate-400 hover:text-emerald-600">
                 {faq.active ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
               </button>
-              <button onClick={() => { setIsEditing(faq.id); setFormData(faq); }} className="p-2 text-slate-400 hover:text-blue-600"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => AdminService.deleteFAQ?.(faq.id)} className="p-2 text-slate-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+              <button data-need="edit" onClick={() => { setIsEditing(faq.id); setFormData(faq); }} className="p-2 text-slate-400 hover:text-blue-600"><Edit2 className="w-4 h-4" /></button>
+              <button data-need="full" onClick={() => AdminService.deleteFAQ?.(faq.id)} className="p-2 text-slate-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
         ))}

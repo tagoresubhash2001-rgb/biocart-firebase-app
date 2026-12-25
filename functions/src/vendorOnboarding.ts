@@ -11,7 +11,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import {
-  db, REGION, getCaller, requireAdmin, rateLimit, audit, isIdentityVerifiedFromToken, nowIso,
+  db, REGION, getCaller, requireAccess, rateLimit, audit, isIdentityVerifiedFromToken, nowIso,
 } from './core';
 import { maskedBank, cleanSettlementInput } from './bank';
 
@@ -149,7 +149,7 @@ export const saveVendorOnboardingDraft = onCall({ region: REGION }, async (reque
   }
   const caller = await getCaller(request.auth);
   const uid = caller.uid;
-  if (caller.role === 'admin' || caller.role === 'super_admin') {
+  if (caller.role === 'admin' || caller.role === 'super_admin' || caller.role === 'staff') {
     throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a vendor store.');
   }
   // A shopper who already signed in on biocart.in (role 'customer') can apply
@@ -235,7 +235,7 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
   }
   const caller = await getCaller(request.auth);
   const uid = caller.uid;
-  if (caller.role === 'admin' || caller.role === 'super_admin') {
+  if (caller.role === 'admin' || caller.role === 'super_admin' || caller.role === 'staff') {
     throw new HttpsError('failed-precondition', 'Administrator accounts cannot register a seller store. Use a separate email.');
   }
   // A shopper who already signed in on biocart.in (role 'customer') can apply
@@ -390,7 +390,7 @@ export const registerVendorStore = onCall({ region: REGION }, async (request) =>
  * Admin: approve, reject, request additional docs/revision, suspend, or reactivate a vendor store.
  */
 export const approveVendorStore = onCall({ region: REGION }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'vendors', 'edit');
   const vendorId = str(request.data?.vendorId, 128);
   const action = str(request.data?.action, 32) || 'approve';
   if (!vendorId || vendorId.includes('/')) throw new HttpsError('invalid-argument', 'vendorId is required.');
@@ -477,7 +477,8 @@ export const approveVendorStore = onCall({ region: REGION }, async (request) => 
 
   // 'approve' or 'reactivate'
   const existingPct = v.commission?.baseRateBps !== undefined ? v.commission.baseRateBps / 100 : (typeof v.commissionRate === 'number' ? v.commissionRate : DEFAULT_COMMISSION_PERCENT);
-  const pct = request.data?.commissionRate === undefined || request.data?.commissionRate === '' ? existingPct : Number(request.data.commissionRate);
+  // Commission is the owner's decision: staff approvals keep the saved rate (or the standard one).
+  const pct = admin.role === 'staff' || request.data?.commissionRate === undefined || request.data?.commissionRate === '' ? existingPct : Number(request.data.commissionRate);
   if (!Number.isFinite(pct) || pct < 0 || pct > 60) throw new HttpsError('invalid-argument', 'Commission must be between 0% and 60%.');
   const bps = Math.round(pct * 100);
 
@@ -519,7 +520,7 @@ export const approveVendorStore = onCall({ region: REGION }, async (request) => 
 
 /** Admin: mark a specific vendor document verified or rejected. */
 export const verifyVendorDocument = onCall({ region: REGION }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'vendors', 'edit');
   const vendorId = str(request.data?.vendorId, 128);
   const storagePath = str(request.data?.storagePath, 400);
   const decision = str(request.data?.status, 24).toUpperCase();

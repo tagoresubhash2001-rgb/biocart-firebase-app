@@ -109,14 +109,14 @@ export const AdminContactMessages: React.FC = () => {
                 
                 <div className="flex flex-col gap-2">
                   <button 
-                    onClick={() => toggleStatus(msg.id, msg.status)}
+                    data-need="edit" onClick={() => toggleStatus(msg.id, msg.status)}
                     className="p-2 bg-slate-100 hover:bg-slate-200  :bg-charcoal-700 text-slate-600  rounded-lg transition-colors"
                     title={msg.status === 'unread' ? 'Mark as Read' : 'Mark as Unread'}
                   >
                     {msg.status === 'unread' ? <Circle className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
                   </button>
                   <button 
-                    onClick={() => deleteMessage(msg.id)}
+                    data-need="full" onClick={() => deleteMessage(msg.id)}
                     className="p-2 bg-rose-50 hover:bg-rose-100  :bg-rose-900/50 text-rose-500 rounded-lg transition-colors"
                     title="Delete Message"
                   >

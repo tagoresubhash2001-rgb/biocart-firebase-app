@@ -146,7 +146,7 @@ export const AdminCoupons: React.FC = () => {
             <p className="text-sm text-slate-600  mt-1">Manage promotional discount codes.</p>
           </div>
           <button 
-            onClick={() => handleOpenModal()}
+            data-need="edit" onClick={() => handleOpenModal()}
             className="flex items-center gap-2 px-4 py-2 bg-nature-700 hover:bg-nature-800 text-white rounded-lg font-bold transition-colors"
           >
             <Plus className="w-5 h-5" />
@@ -206,8 +206,8 @@ export const AdminCoupons: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex gap-1">
-                      <button onClick={() => handleOpenModal(coupon)} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors" title="Edit Duration & Scope"><Edit3 className="w-4 h-4" /></button>
-                      <button onClick={() => handleDelete(coupon.id)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Delete Coupon"><Trash2 className="w-4 h-4" /></button>
+                      <button data-need="edit" onClick={() => handleOpenModal(coupon)} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors" title="Edit Duration & Scope"><Edit3 className="w-4 h-4" /></button>
+                      <button data-need="full" onClick={() => handleDelete(coupon.id)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Delete Coupon"><Trash2 className="w-4 h-4" /></button>
                     </div>
                   </div>
                   
@@ -244,7 +244,7 @@ export const AdminCoupons: React.FC = () => {
                   </span>
 
                   <button
-                    onClick={() => handleToggleStatus(coupon)}
+                    data-need="edit" onClick={() => handleToggleStatus(coupon)}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       coupon.status === 'active'
                         ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'

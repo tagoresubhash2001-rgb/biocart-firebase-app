@@ -321,14 +321,14 @@ export const AdminPages: React.FC = () => {
 
         <div className="flex items-center gap-3 flex-wrap">
           <button
-            onClick={() => setIsAppearanceModalOpen(true)}
+            data-need="owner" onClick={() => setIsAppearanceModalOpen(true)}
             className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl border border-slate-200 transition-all flex items-center gap-2"
           >
             <Palette className="w-4 h-4 text-emerald-600" />
             Global Appearance
           </button>
           <button
-            onClick={() => setIsCreateModalOpen(true)}
+            data-need="edit" onClick={() => setIsCreateModalOpen(true)}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl shadow-md shadow-emerald-900/20 transition-all flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
@@ -483,7 +483,7 @@ export const AdminPages: React.FC = () => {
                       {/* Status */}
                       <td className="py-4 px-4">
                         <button
-                          onClick={(e) => handleTogglePublish(page, e)}
+                          data-lock="edit" onClick={(e) => handleTogglePublish(page, e)}
                           title="Click to toggle publish status"
                           className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 border transition-all ${
                             isPublished
@@ -513,7 +513,7 @@ export const AdminPages: React.FC = () => {
                           </button>
 
                           <button
-                            onClick={(e) => handleDuplicatePage(page, e)}
+                            data-need="edit" onClick={(e) => handleDuplicatePage(page, e)}
                             className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                             title="Duplicate Page"
                           >
@@ -532,7 +532,7 @@ export const AdminPages: React.FC = () => {
 
                           {page.id !== 'home' && page.id !== 'shop-catalog' && (
                             <button
-                              onClick={(e) => handleDeletePage(page, e)}
+                              data-need="full" onClick={(e) => handleDeletePage(page, e)}
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                               title="Delete Page"
                             >

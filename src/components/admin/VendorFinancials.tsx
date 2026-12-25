@@ -197,7 +197,7 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
                           </button>
 
                           <button
-                            onClick={() => setSelectedSettlementVendor(vendor)}
+                            data-need="edit" onClick={() => setSelectedSettlementVendor(vendor)}
                             disabled={!vendor.isBankVerified || availRupees <= 0}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >

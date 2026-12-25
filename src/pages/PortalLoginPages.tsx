@@ -16,7 +16,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useApp } from '../context/AppContext';
 import { AuthService, ConfirmationResult } from '../services/AuthService';
 import { BioCartLogo } from '../components/ui/BioCartLogo';
-import { PortalIntent } from '../utils/authz';
+import { opensAdminConsole, PortalIntent } from '../utils/authz';
 
 interface PortalLoginPageProps {
   portal: PortalIntent;
@@ -62,7 +62,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
   // Direct authoritative redirect once authenticated without conflicts
   useEffect(() => {
     if (isAuthenticating || !isAuthenticated || authConflict) return;
-    if (portal === 'admin' && (userRole === 'admin' || userRole === 'super_admin')) {
+    if (portal === 'admin' && opensAdminConsole(userRole)) {
       setSubView('admin');
       return;
     }
@@ -71,7 +71,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
       return;
     }
     if (portal === 'customer') {
-      if (userRole === 'admin' || userRole === 'super_admin') setSubView('admin');
+      if (opensAdminConsole(userRole)) setSubView('admin');
       else if (userRole === 'vendor') setSubView('vendor');
       else if (userRole === 'customer') setSubView('dashboard');
     }
@@ -147,7 +147,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
       : 'Customer Account Sign-In';
   const subtitle =
     portal === 'admin'
-      ? 'Authorized administrators enter the Admin Console directly after signing in.'
+      ? 'Owner, administrators and staff sign in here with their own email and password.'
       : portal === 'vendor'
       ? 'Sign in or create a dedicated Vendor account to complete onboarding and manage your store.'
       : 'Access your orders, saved addresses, and wishlist.';
@@ -156,7 +156,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
     isAuthenticated &&
     !isAuthenticating &&
     !authConflict &&
-    ((portal === 'admin' && userRole !== 'admin' && userRole !== 'super_admin') ||
+    ((portal === 'admin' && !opensAdminConsole(userRole)) ||
       (portal === 'vendor' && userRole !== 'vendor' && userRole !== 'admin' && userRole !== 'super_admin'));
 
   return (

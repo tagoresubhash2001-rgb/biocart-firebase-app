@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { UserRole } from '../types/backend';
 import { ShieldAlert, AlertTriangle, LogOut, Store, ShieldCheck } from 'lucide-react';
 import { BioCartLoader } from '../components/ui/BioCartLoader';
-import { getPortalPathForRole } from '../utils/authz';
+import { getPortalPathForRole, opensAdminConsole } from '../utils/authz';
 import { AuthService } from '../services/AuthService';
 
 interface RoleGuardProps {
@@ -167,7 +167,7 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
               <Store className="w-4 h-4" /> Open Vendor Portal
             </button>
           )}
-          {(userRole === 'admin' || userRole === 'super_admin') && (
+          {opensAdminConsole(userRole) && (
             <button
               onClick={() => setSubView('admin')}
               className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"

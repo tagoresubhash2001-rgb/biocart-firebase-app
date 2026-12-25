@@ -8,7 +8,7 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, FieldValue, REGION, requireAdmin, nowIso, rupees, audit } from './core';
+import { db, FieldValue, REGION, requireAccess, nowIso, rupees, audit } from './core';
 import { netPayablePaise } from './ledger';
 
 const IST_OFFSET_MS = 330 * 60_000;
@@ -129,14 +129,14 @@ export const tuesdayVendorSettlement = onSchedule({ schedule: '0 17 * * 2', time
 
 /** Admin: run the current cycle now (same rules, same lock) — e.g. if the scheduler was down. */
 export const triggerManualSettlement = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'finance', 'edit');
   const r = await runSettlementCycle(new Date(), caller.uid);
   await audit(caller.uid, 'settlement_cycle_run', 'settlement_cycle', r.cycleId, { created: (r as any).created ?? 0 });
   return { success: true, ...r };
 });
 
 export const markSettlementPaid = onCall({ region: REGION }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'finance', 'edit');
   const settlementId = String(request.data?.settlementId || '');
   const utr = String(request.data?.utr || '').trim().toUpperCase();
   const paidOn = String(request.data?.paidOn || '').trim();
@@ -181,6 +181,6 @@ export const markSettlementPaid = onCall({ region: REGION }, async (request) => 
 
 /** Automatic payouts are disabled until Cashfree Payouts credentials are provided. */
 export const retryVendorPayout = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request.auth);
+  await requireAccess(request.auth, 'finance', 'edit');
   throw new HttpsError('failed-precondition', 'Automatic bank payouts are not enabled yet. Pay the vendor from your bank and use "Mark as paid" with the UTR.');
 });

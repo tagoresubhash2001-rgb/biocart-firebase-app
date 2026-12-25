@@ -99,6 +99,21 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'super_admin';
     }
 
+    // BioCart staff: a login (users.role 'staff') pointing at a role the owner made (staff_roles).
+    // levels: which settings of that feature are enough, e.g. canEdit() for a change.
+    // Keep features in step with functions/src/staffPermissions.ts.
+    function staffCan(module, levels) {
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return user.role == 'staff' && user.status == 'active' && staffRoleAllows(user.staffRoleId, module, levels);
+    }
+    function staffRoleAllows(roleId, module, levels) {
+      let role = get(/databases/$(database)/documents/staff_roles/$(roleId)).data;
+      return role.active == true && role.permissions.get(module, 'off') in levels;
+    }
+    function canView() { return ['view', 'edit', 'full']; }
+    function canEdit() { return ['edit', 'full']; }
+    function canDelete() { return ['full']; }
+
     function isValidId(id) {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -118,7 +133,7 @@ service cloud.firestore {
       return data.uid is string &&
              data.email is string &&
              data.name is string &&
-             data.role in ['customer', 'guest', 'admin', 'super_admin', 'vendor'] &&
+             data.role in ['customer', 'guest', 'admin', 'super_admin', 'vendor', 'staff'] &&
              data.status in ['active', 'suspended'];
     }
 
@@ -188,15 +203,17 @@ service cloud.firestore {
     // 1. Users Profile Collection
     match /users/{userId} {
       allow get: if isSignedIn() && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      // Staff with the customers feature see customers only, never admin, vendor or staff profiles.
+      allow list: if isAdmin() || (resource.data.role == 'customer' && staffCan('customers', canView()));
       allow create: if isSignedIn() && isOwner(userId) && isValidUser(incoming()) &&
                     incoming().role in ['customer', 'guest'];
       allow update: if isSignedIn() && isValidUser(incoming()) && (
         (isOwner(userId) && incoming().role == existing().role &&
-         !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'vendorId']) &&
+         !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'vendorId', 'staffRoleId']) &&
          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneNumber', 'location', 'photoURL', 'lastLoginAt', 'updatedAt', 'customerId'])) ||
-        isSuperAdmin() ||
-        (isAdmin() && (incoming().role == existing().role || (!(incoming().role in ['admin', 'super_admin']) && !(existing().role in ['admin', 'super_admin']))))
+        // Staff logins are created and changed only through the manageStaff function.
+        (existing().role != 'staff' && incoming().role != 'staff' && (isSuperAdmin() ||
+        (isAdmin() && (incoming().role == existing().role || (!(incoming().role in ['admin', 'super_admin']) && !(existing().role in ['admin', 'super_admin']))))))
       );
       allow delete: if isAdmin();
     }
@@ -211,8 +228,9 @@ service cloud.firestore {
         (!('shopVisible' in incoming()) || incoming().shopVisible == false) &&
         (!('homepageVisible' in incoming()) || incoming().homepageVisible == false) &&
         !('commissionRateBps' in incoming())
-      );
-      allow update: if isAdmin() || (
+      ) || (!('commissionRateBps' in incoming()) && staffCan('products', canEdit()));
+      allow update: if isAdmin() ||
+        (!incoming().diff(existing()).affectedKeys().hasAny(['commissionRateBps']) && staffCan('products', canEdit())) || (
         isVendorOwner(existing().vendorId) &&
         // A vendor may edit a product directly ONLY while it is not live (inactive and not approved).
         // Changes to a live product go through the submitProductChange callable and wait for admin
@@ -233,26 +251,27 @@ service cloud.firestore {
           'weightGrams', 'lengthCm', 'widthCm', 'heightCm'
         ])
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || staffCan('products', canDelete());
     }
 
     // Catalog submissions are private, server-written records. Vendors can
     // read only their own; only callable functions may change review state.
     match /vendor_catalog_submissions/{submissionId} {
       allow get, list: if isAdmin() || (isVendorAccount(resource.data.vendorId) &&
-        resource.data.authenticatedUserId == request.auth.uid);
+        resource.data.authenticatedUserId == request.auth.uid) || staffCan('approvals', canView());
       allow create, update, delete: if false;
     }
     match /vendor_applications/{applicantUid} {
       allow get: if isAdmin() || (isSignedIn() && request.auth.uid == applicantUid && (resource == null || resource.data.applicantUid == request.auth.uid));
-      allow list: if isAdmin();
+      allow list: if isAdmin() || staffCan('approvals', canView());
       allow create, update, delete: if false;
     }
 
     // 3. Product Categories
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('categories', canEdit()));
+      allow delete: if isAdmin() || staffCan('categories', canDelete());
     }
 
     // 4. Stock Inventory Levels
@@ -261,7 +280,9 @@ service cloud.firestore {
       allow create: if isAdmin() || (isVendorOwner(incoming().vendorId) &&
         incoming().get('reservedQuantity', 0) == 0 &&
         (!exists(/databases/$(database)/documents/products/$(inventoryId)) ||
-          get(/databases/$(database)/documents/products/$(inventoryId)).data.vendorId == incoming().vendorId));
+          get(/databases/$(database)/documents/products/$(inventoryId)).data.vendorId == incoming().vendorId)) ||
+        // Saving a new product also creates its stock record. Later stock changes go through setProductStock.
+        (incoming().get('reservedQuantity', 0) == 0 && staffCan('products', canEdit()));
       // Vendors may only change their own stock numbers; reservations are managed by the backend.
       allow update: if isAdmin() || (isVendorOwner(existing().vendorId) &&
         incoming().vendorId == existing().vendorId &&
@@ -278,9 +299,13 @@ service cloud.firestore {
     }
 
     // 6. Purchase Orders
+    // Finance figures are worked out from the orders, so finance staff read them too.
+    function staffSeesOrders() {
+      return staffCan('orders', canView()) || staffCan('finance', canView());
+    }
     match /orders/{orderId} {
-      allow get: if isSignedIn() && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && (isOwner(existing().userId) || isAdmin() || staffSeesOrders());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() || staffSeesOrders());
       // Orders are calculated and written by createOrder with the Admin SDK.
       // All status transitions and lifecycle updates must go through Cloud Functions.
       allow create: if false;
@@ -289,14 +314,14 @@ service cloud.firestore {
 
       // 6b. Per-vendor order slices. Writes must go through Cloud Functions / Admin SDK.
       match /vendor_orders/{vendorId} {
-        allow read: if isAdmin() || isVendorOwner(vendorId) || (isSignedIn() && existing().userId == request.auth.uid);
+        allow read: if isAdmin() || isVendorOwner(vendorId) || (isSignedIn() && existing().userId == request.auth.uid) || staffSeesOrders();
         allow write: if false;
       }
     }
 
     // 6c. Collection Group Rule for vendor_orders
     match /{path=**}/vendor_orders/{vendorId} {
-      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId) || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId) || (isSignedIn() && resource.data.userId == request.auth.uid) || staffSeesOrders();
       allow write: if false;
     }
 
@@ -333,21 +358,24 @@ service cloud.firestore {
     // Vendors have no write access.
     match /reviews/{reviewId} {
       allow read: if resource.data.status == 'published' || isAdmin() ||
-        (isSignedIn() && resource.data.userId == request.auth.uid);
+        (isSignedIn() && resource.data.userId == request.auth.uid) || staffCan('reviews', canView());
       allow create: if false;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || staffCan('reviews', canEdit());
+      allow delete: if isAdmin() || staffCan('reviews', canDelete());
     }
 
     // 12. Corporate Blog Posts
     match /blogs/{blogId} {
       allow read: if true;
-      allow write: if isAdmin() && isValidBlog(incoming());
+      allow create, update: if (isAdmin() || staffCan('blogs', canEdit())) && isValidBlog(incoming());
+      allow delete: if isAdmin() || staffCan('blogs', canDelete());
     }
 
     // 13. Promo Billboard Banners
     match /banners/{bannerId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('promotions', canEdit()));
+      allow delete: if isAdmin() || staffCan('promotions', canDelete());
     }
 
     // 14. Promotional Discount Coupons
@@ -357,7 +385,8 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isAdmin() ||
         isVendorOwner(resource.data.creatorVendorId) ||
-        (isSignedIn() && resource.data.creatorRole == 'admin');
+        (isSignedIn() && resource.data.creatorRole == 'admin') ||
+        staffCan('coupons', canView());
 
       // Admins have full create, update, delete permissions
       allow create: if isAdmin() || (
@@ -366,7 +395,7 @@ service cloud.firestore {
         incoming().creatorVendorId is string &&
         incoming().usedCount == 0 &&
         isValidCoupon(incoming())
-      );
+      ) || (isValidCoupon(incoming()) && staffCan('coupons', canEdit()));
 
       allow update: if isAdmin() || (
         isVendorOwner(existing().creatorVendorId) &&
@@ -378,9 +407,9 @@ service cloud.firestore {
         incoming().creatorVendorId == existing().creatorVendorId &&
         incoming().creatorRole == existing().creatorRole &&
         isValidCoupon(incoming())
-      );
+      ) || (isValidCoupon(incoming()) && staffCan('coupons', canEdit()));
 
-      allow delete: if isAdmin() || isVendorOwner(existing().creatorVendorId);
+      allow delete: if isAdmin() || isVendorOwner(existing().creatorVendorId) || staffCan('coupons', canDelete());
     }
 
     // 15. Merchant Dealer Applications
@@ -459,43 +488,51 @@ service cloud.firestore {
     // 19. Homepage Layout Contents
     match /homepage_contents/{sectionId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('content', canEdit()));
+      allow delete: if isAdmin() || staffCan('content', canDelete());
     }
 
     // 19b. CMS Pages
     match /pages/{pageId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('content', canEdit()));
+      allow delete: if isAdmin() || staffCan('content', canDelete());
     }
 
     // 19c. Frequently Asked Questions (CMS)
     match /faqs/{faqId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('content', canEdit()));
+      allow delete: if isAdmin() || staffCan('content', canDelete());
     }
 
     // 19d. Customer Testimonials (CMS)
     match /testimonials/{testimonialId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('content', canEdit()));
+      allow delete: if isAdmin() || staffCan('content', canDelete());
     }
 
     // 19e. Product Promotions (CMS & Storefront)
     match /product_promotions/{promoId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('promotions', canEdit()));
+      allow delete: if isAdmin() || staffCan('promotions', canDelete());
     }
 
     // 19f. Promotional Ribbons (CMS & Storefront)
     match /promotion_ribbons/{ribbonId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if (isAdmin() || staffCan('promotions', canEdit()));
+      allow delete: if isAdmin() || staffCan('promotions', canDelete());
     }
 
     // 20. Customer Support Contact Messages
     match /contact_messages/{msgId} {
       allow create: if true; // Public contact form
-      allow read, update, delete: if isAdmin();
+      allow read: if isAdmin() || staffCan('messages', canView());
+      allow update: if isAdmin() || staffCan('messages', canEdit());
+      allow delete: if isAdmin() || staffCan('messages', canDelete());
     }
 
     // 21. System Counters (Customer ID Generation & Global Sequences)
@@ -515,10 +552,16 @@ service cloud.firestore {
     // isVendorAccount / isVendorOwner above). Vendors are onboarded via the
     // createVendorAccount Cloud Function (Admin SDK, bypasses rules) —
     // clients never create a vendor doc directly.
+    // Products, approvals, coupons and finance screens show store names, so those staff read vendors too.
+    // Full bank details are not here: they are in private/settlement, which staff can never read.
+    function staffSeesVendors() {
+      return staffCan('vendors', canView()) || staffCan('products', canView()) || staffCan('approvals', canView()) ||
+        staffCan('coupons', canView()) || staffCan('finance', canView());
+    }
     match /vendors/{vendorId} {
       // The owner can always read their own store record (also while pending/incomplete/rejected/suspended, to see status & feedback).
-      allow get: if isAdmin() || isVendorAccount(vendorId) || (isSignedIn() && request.auth.uid == vendorId);
-      allow list: if isAdmin();
+      allow get: if isAdmin() || isVendorAccount(vendorId) || (isSignedIn() && request.auth.uid == vendorId) || staffSeesVendors();
+      allow list: if isAdmin() || staffSeesVendors();
       allow create: if isAdmin();
       // Bank details, onboarding/approval state, and admin feedback cannot be written from client.
       allow update: if isAdmin() || (
@@ -535,6 +578,13 @@ service cloud.firestore {
           'website', 'businessCategory', 'addresses', 'legal', 'notificationPreferences',
           'shippingPreferences', 'orderThresholds', 'logo', 'updatedAt'
         ])
+      ) || (
+        // Staff: store details and active/suspended. Money, login and document fields stay with the owner.
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'settlement', 'bankDetails', 'commission', 'commissionRate', 'commissionRateBps', 'wallets',
+          'ownerUid', 'id', 'vendorId', 'email', 'documents', 'consents'
+        ]) &&
+        staffCan('vendors', canEdit())
       );
       allow delete: if isAdmin();
 
@@ -554,14 +604,18 @@ service cloud.firestore {
     // 22b. Vendor Wallets — never client-writable. Only the createOrder /
     // settlement Cloud Functions touch this, via the Admin SDK.
     match /vendor_wallets/{vendorId} {
-      allow get: if isAdmin() || isVendorAccount(vendorId);
-      allow list: if isAdmin() || isVendorOwner(resource.data.vendorId);
+      allow get: if isAdmin() || isVendorAccount(vendorId) || staffCan('finance', canView());
+      allow list: if isAdmin() || isVendorOwner(resource.data.vendorId) || staffCan('finance', canView());
       allow write: if false;
     }
 
     // 23. Audit Logs
     match /audit_logs/{logId} {
       allow read, write: if isAdmin();
+      // Staff changes are logged under their own login; they cannot read, edit or remove the log.
+      allow create: if isSignedIn() && incoming().actorId == request.auth.uid &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
     }
 
     // 24. Shipments (Delhivery Logistics & Multi-Vendor Tracking)
@@ -569,7 +623,8 @@ service cloud.firestore {
       // Restrict read to order owner (userId), vendor (vendorId), and isAdmin(). No wide allow read: if isSignedIn().
       allow read: if isAdmin() ||
         (isSignedIn() && resource.data.userId == request.auth.uid) ||
-        (isSignedIn() && isVendorOwner(resource.data.vendorId));
+        (isSignedIn() && isVendorOwner(resource.data.vendorId)) ||
+        staffCan('shipments', canView());
       // Client writes are strictly disabled - automated updates occur via Cloud Functions / Admin SDK
       allow write: if false;
     }
@@ -583,9 +638,9 @@ service cloud.firestore {
     // 26. Vendor Product Catalog Assignments
     match /vendor_product_assignments/{assignmentId} {
       // Only admins and the assigned vendor can view catalog assignments (contains assignedByEmail)
-      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId);
-      // Only admins can link/unlink catalogue products
-      allow write: if isAdmin();
+      allow read: if isAdmin() || isVendorOwner(resource.data.vendorId) || staffCan('vendors', canView());
+      // Only admins and vendor-editing staff can link/unlink catalogue products
+      allow write: if isAdmin() || staffCan('vendors', canEdit());
     }
 
     // 27. Marketplace Financial Double-Entry Ledger (Zero-Trust)
@@ -593,7 +648,7 @@ service cloud.firestore {
       // Only administrators can read the global ledger (or vendors can query where vendorId == request.auth.uid)
       // A vendor reads only its own entries. Vendor ids are not always the owner's login id (e.g. 'biocart'),
       // so ownership is checked through the vendor document, the same way as for wallets and orders.
-      allow read: if isAdmin() || (isSignedIn() && (resource.data.vendorId == request.auth.uid || isVendorOwner(resource.data.vendorId)));
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.vendorId == request.auth.uid || isVendorOwner(resource.data.vendorId))) || staffCan('finance', canView());
       // Ledger writes are strictly Admin SDK / Cloud Functions only
       allow write: if false;
     }
@@ -601,7 +656,7 @@ service cloud.firestore {
     // 28. Vendor Payouts & Settlement Batches
     match /vendor_settlements/{settlementId} {
       // Admins can read all settlement batches; vendors can read only their own settlement records
-      allow read: if isAdmin() || (isSignedIn() && (resource.data.vendorId == request.auth.uid || isVendorOwner(resource.data.vendorId)));
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.vendorId == request.auth.uid || isVendorOwner(resource.data.vendorId))) || staffCan('finance', canView());
       // Settlements are never client-writable (written by backend callables / Admin SDK only)
       allow write: if false;
     }
@@ -618,8 +673,8 @@ service cloud.firestore {
       allow get: if isAdmin() || (isSignedIn() && (
         ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
         isRefundVendor(resource.data)
-      ));
-      allow list: if isAdmin();
+      )) || staffSeesOrders();
+      allow list: if isAdmin() || staffSeesOrders();
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow list: if isSignedIn() && isVendorOwner(request.auth.uid) && request.auth.uid in resource.data.vendorIds;
       allow list: if isSignedIn() &&
@@ -634,8 +689,8 @@ service cloud.firestore {
 
     // 31. Backend-only financial & integration records (admin read-only)
     match /vendor_fee_payments/{docId} { allow read: if isAdmin(); allow write: if false; }
-    match /company_wallet/{docId} { allow read: if isAdmin(); allow write: if false; }
-    match /settlement_cycles/{docId} { allow read: if isAdmin(); allow write: if false; }
+    match /company_wallet/{docId} { allow read: if isAdmin() || staffCan('finance', canView()); allow write: if false; }
+    match /settlement_cycles/{docId} { allow read: if isAdmin() || staffCan('finance', canView()); allow write: if false; }
     match /notification_events/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /payment_webhook_events/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /courier_webhook_events/{docId} { allow read: if isAdmin(); allow write: if false; }
@@ -651,6 +706,19 @@ service cloud.firestore {
       allow get: if isAdmin() || resource == null || resource.data.active == true;
       allow list: if isAdmin() || resource.data.active == true;
       allow create, update, delete: if false;
+    }
+
+    // 33. Staff roles & attendance. Written only by manageStaff / staffAttendance (Admin SDK).
+    match /staff_roles/{roleId} {
+      allow get: if isAdmin() || (isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.staffRoleId == roleId);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    match /staff_attendance/{recordId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
     }
   }
 }

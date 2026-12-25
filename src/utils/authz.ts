@@ -43,8 +43,13 @@ export function resolveUserRole(
   return profile.role;
 }
 
+/** Owner, admins and staff all work in the Admin Console; staff see only what their role has on. */
+export function opensAdminConsole(role: UserRole | string | null | undefined): boolean {
+  return role === 'admin' || role === 'super_admin' || role === 'staff';
+}
+
 export function toCanonicalRole(role: UserRole | string | null | undefined): CanonicalRole | null {
-  if (role === 'admin' || role === 'super_admin') return 'ADMIN';
+  if (opensAdminConsole(role)) return 'ADMIN';
   if (role === 'vendor') return 'VENDOR';
   if (role === 'customer') return 'CUSTOMER';
   return null;
@@ -83,7 +88,7 @@ export function canVendorSell(
 }
 
 export function getPortalPathForRole(role: UserRole): string {
-  if (role === 'admin' || role === 'super_admin') return '/admin';
+  if (opensAdminConsole(role)) return '/admin';
   if (role === 'vendor') return '/vendor';
   if (role === 'customer') return '/dashboard';
   return '/';
