@@ -4,6 +4,7 @@ import { Star, Heart, ShoppingBag, Eye, ShieldCheck, Leaf } from 'lucide-react';
 import { productQuantityLabel } from '../../utils/productText';
 import { Product } from '../../types';
 import { SafeImage } from './SafeImage';
+import { isThemedImage } from '../../utils/imageTheme';
 
 interface ProductCardProps {
   product: Product;
@@ -44,7 +45,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           src={product.image}
           fallbackSrc="https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=1200&q=80"
           alt={product.name}
-          className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-500"
+          className={`w-full h-full object-contain ${isThemedImage(product.image) ? '' : 'p-2'} group-hover:scale-105 transition-transform duration-500`}
         />
         
         {/* Quality and Eco Badges */}
