@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsApprovedVendor, loadCourierRates, COD_FLOOR_PAISE } from './core';
+import { Caller, db, REGION, requireAdmin, loadPolicy, nowIso, audit, getCaller, isAdminCaller, callerOwnsApprovedVendor, staffCan, loadCourierRates, COD_FLOOR_PAISE } from './core';
 import { normaliseCourierRates } from './courierRates';
 
 /** Admin: edit the marketplace rules (shipping fee, free-shipping threshold, COD switch, payout hold). */
@@ -87,6 +87,11 @@ export async function applyStockOnHand(productId: string, stockOnHand: number) {
   });
 }
 
+/** Admin, or staff whose role can edit products or inventory. */
+async function canManageStock(caller: Caller): Promise<boolean> {
+  return isAdminCaller(caller) || (await staffCan(caller, 'inventory', 'edit')) || (await staffCan(caller, 'products', 'edit'));
+}
+
 /** Seller (own product) or admin: switch "Sold out" on or off. The stock count is not changed. */
 export const setProductSoldOut = onCall({ region: REGION }, async (request) => {
   const caller = await getCaller(request.auth);
@@ -97,7 +102,7 @@ export const setProductSoldOut = onCall({ region: REGION }, async (request) => {
   const invRef = db().collection('inventory').doc(productId);
   const prod = await prodRef.get();
   if (!prod.exists) throw new HttpsError('not-found', 'Product not found.');
-  const admin = isAdminCaller(caller);
+  const admin = await canManageStock(caller);
   if (!admin && !(await callerOwnsApprovedVendor(caller, prod.data()!.vendorId || 'biocart'))) throw new HttpsError('permission-denied', 'An approved vendor account is required to change product availability.');
   const result = await db().runTransaction(async (t) => {
     const inv = await t.get(invRef);
@@ -120,6 +125,6 @@ export const setProductStock = onCall({ region: REGION }, async (request) => {
   const prod = await db().collection('products').doc(productId).get();
   if (!prod.exists) throw new HttpsError('not-found', 'Product not found.');
   const ownerVendor = prod.data()!.vendorId || 'biocart';
-  if (!isAdminCaller(caller) && !(await callerOwnsApprovedVendor(caller, ownerVendor))) throw new HttpsError('permission-denied', 'An approved vendor account is required to manage inventory.');
+  if (!(await canManageStock(caller)) && !(await callerOwnsApprovedVendor(caller, ownerVendor))) throw new HttpsError('permission-denied', 'An approved vendor account is required to manage inventory.');
   return { success: true, ...(await applyStockOnHand(productId, stock)) };
 });

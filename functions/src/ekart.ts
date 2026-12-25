@@ -8,7 +8,7 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getStorage } from 'firebase-admin/storage';
 import * as crypto from 'node:crypto';
-import { db, FieldValue, REGION, EKART_SECRETS, getCaller, isAdminCaller, requireAdmin, callerOwnsVendor, callerOwnsApprovedVendor, nowIso, rupees, cleanPhone, cleanPincode, audit, loadCourierRates } from './core';
+import { db, FieldValue, REGION, EKART_SECRETS, getCaller, isAdminOrStaff, requireAdmin, requireAccess, callerOwnsVendor, callerOwnsApprovedVendor, nowIso, rupees, cleanPhone, cleanPincode, audit, loadCourierRates } from './core';
 import { computeEkartCourierCharge, computeEkartRtoCharge, normaliseCourierRates } from './courierRates';
 import {
   checkServiceability, createShipment, cancelShipment, downloadLabelPdf, trackShipment, addAddress, addWebhook, listWebhooks,
@@ -93,9 +93,9 @@ export const checkEkartPincode = onCall({ region: REGION, secrets: EKART_SECRETS
   }
 });
 
-async function loadSubOrderForCaller(auth: any, orderId: string, vendorId: string) {
+async function loadSubOrderForCaller(auth: any, orderId: string, vendorId: string, need: 'view' | 'edit' | 'full') {
   const caller = await getCaller(auth);
-  const admin = isAdminCaller(caller);
+  const admin = await isAdminOrStaff(caller, 'shipments', need);
   if (!admin && !(await callerOwnsApprovedVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'An approved vendor account is required for shipment actions.');
   const ref = db().collection('orders').doc(orderId).collection('vendor_orders').doc(vendorId);
   const snap = await ref.get();
@@ -106,7 +106,7 @@ async function loadSubOrderForCaller(auth: any, orderId: string, vendorId: strin
 export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRETS, timeoutSeconds: 60 }, async (request) => {
   const orderId = String(request.data?.orderNumber || request.data?.orderId || '');
   const vendorId = String(request.data?.vendorId || '');
-  const { caller, ref, so } = await loadSubOrderForCaller(request.auth, orderId, vendorId);
+  const { caller, ref, so } = await loadSubOrderForCaller(request.auth, orderId, vendorId, 'edit');
   const sRef = db().collection('shipments').doc(shipmentId(orderId, vendorId));
 
   const existing = await sRef.get();
@@ -341,7 +341,7 @@ export const trackEkartShipment = onCall({ region: REGION, secrets: EKART_SECRET
   const doc = await findShipmentByAwb(awb);
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
-  const allowed = isAdminCaller(caller) || s.userId === caller.uid || (await callerOwnsVendor(caller, s.vendorId));
+  const allowed = (await isAdminOrStaff(caller, 'shipments', 'view')) || s.userId === caller.uid || (await callerOwnsVendor(caller, s.vendorId));
   if (!allowed) throw new HttpsError('permission-denied', 'You cannot view this shipment.');
   let result: any = { status: s.status, events: s.events || [] };
   let trackingError: string | null = null;
@@ -358,7 +358,7 @@ export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS }, 
   const doc = await findShipmentByAwb(awb);
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
-  await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId);
+  await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'view');
   if (s.labelUrl) return { success: true, labelUrl: s.labelUrl };
   let pdf: Buffer;
   try { pdf = await downloadLabelPdf([awb]); } catch (e: any) {
@@ -381,7 +381,7 @@ export const cancelEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const doc = await findShipmentByAwb(awb);
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
-  const { caller, ref } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId);
+  const { caller, ref } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'full');
   if (!['pickup_pending', 'booking_failed'].includes(String(s.status))) throw new HttpsError('failed-precondition', 'The courier has already picked up this parcel; it cannot be cancelled here.');
   try { await cancelShipment(awb); } catch (e: any) {
     const msg = friendly(e);
@@ -484,7 +484,7 @@ async function findSavedEkartAlias(v: any): Promise<string | null> {
 }
 
 export const registerEkartPickupAddress = onCall({ region: REGION, secrets: EKART_SECRETS }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'vendors', 'edit');
   const vendorId = String(request.data?.vendorId || '');
   const vRef = db().collection('vendors').doc(vendorId);
   const v = (await vRef.get()).data();
@@ -537,7 +537,7 @@ export const registerEkartWebhook = onCall({ region: REGION, secrets: EKART_SECR
  * The difference against what was already charged is booked to the seller's wallet.
  */
 export const setCourierCharge = onCall({ region: REGION }, async (request) => {
-  const caller = await requireAdmin(request.auth);
+  const caller = await requireAccess(request.auth, 'finance', 'edit');
   const orderId = String(request.data?.orderId || '');
   const vendorId = String(request.data?.vendorId || '');
   const kind = request.data?.kind === 'rto' ? 'rto' : 'forward';

@@ -498,8 +498,9 @@ export class AdminService {
     }, (err) => { console.error('Audit logs subscription error:', err); callback([]); });
   }
 
-  static subscribeToUsers(callback: (users: any[]) => void): () => void {
-    const ref = collection(db, 'users');
+  /** Staff may list customers only; the rules refuse a query that could return anyone else. */
+  static subscribeToUsers(callback: (users: any[]) => void, customersOnly = false): () => void {
+    const ref = customersOnly ? query(collection(db, 'users'), where('role', '==', 'customer')) : collection(db, 'users');
     return onSnapshot(ref, (snapshot) => {
       const list: any[] = [];
       snapshot.forEach((docSnap) => {
@@ -884,7 +885,8 @@ export class AdminService {
   // VENDOR CRUD OPERATIONS
   // ==========================================
 
-  static async saveVendor(vendor: Partial<VendorItem>, actor?: { id: string; email: string }): Promise<string> {
+  /** `byStaff` leaves out the fields only the owner may change (commission, login email). */
+  static async saveVendor(vendor: Partial<VendorItem>, actor?: { id: string; email: string }, byStaff = false): Promise<string> {
     const activeActor = this.resolveActor(actor);
     const vendorsSnap = await getDocs(collection(db, 'vendors'));
     const isNew = !vendor.id;
@@ -924,7 +926,7 @@ export class AdminService {
       id: docId,
       storeName: cleanStoreName || 'New Vendor Store',
       ownerName: cleanOwnerName || 'Store Owner',
-      email: cleanEmail,
+      ...(byStaff ? {} : { email: cleanEmail }),
       phone: cleanPhone,
       logo: vendor.logo || '',
       description: vendor.description || '',
@@ -934,7 +936,7 @@ export class AdminService {
       // Bank details are written only by the updateVendorCommercials / createVendorAccount callables
       // (full details private, masked copy here) — never from the browser.
       status: vendor.status || 'active',
-      commission: vendor.commission || { baseRateBps: 1000 },
+      ...(byStaff ? {} : { commission: vendor.commission || { baseRateBps: 1000 } }),
       updatedAt: new Date().toISOString(),
       ...(isNew ? { createdAt: new Date().toISOString() } : {})
     };
@@ -1514,7 +1516,7 @@ export class AdminService {
   }
 
   // ==========================================
-  // AGENT MANAGEMENT OPERATIONS
+  // OLD AGENTS (read only: replaced by staff logins, see AdminStaff.tsx)
   // ==========================================
 
   static subscribeToAgents(callback: (agents: AgentEntity[]) => void): () => void {
@@ -1530,49 +1532,6 @@ export class AdminService {
       console.warn('Error fetching agents:', err);
       callback([]);
     });
-  }
-
-  static async saveAgent(agent: Partial<AgentEntity>, actor?: { id: string; email: string }): Promise<string> {
-    const activeActor = this.resolveActor(actor);
-    const agentId = agent.id || `agent-${Date.now()}`;
-    const docRef = doc(db, 'agents', agentId);
-    const payload: Partial<AgentEntity> = {
-      id: agentId,
-      name: agent.name || 'BioCart Agent',
-      email: agent.email || '',
-      phone: agent.phone || '',
-      status: agent.status || 'active',
-      permissions: agent.permissions || ['view_vendors', 'onboard_vendor'],
-      internalNotes: agent.internalNotes || '',
-      createdBy: activeActor.id,
-      updatedAt: new Date().toISOString(),
-      ...(agent.createdAt ? {} : { createdAt: new Date().toISOString() })
-    };
-
-    await setDoc(docRef, payload, { merge: true });
-    await this.logAuditAction(
-      activeActor.id,
-      activeActor.email,
-      `Saved Agent profile "${payload.name}" (${payload.email})`,
-      'user',
-      agentId,
-      { permissions: payload.permissions, status: payload.status }
-    );
-    return agentId;
-  }
-
-  static async updateAgentStatus(agentId: string, status: 'active' | 'suspended', actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'agents', agentId);
-    await updateDoc(docRef, { status, updatedAt: new Date().toISOString() });
-    await this.logAuditAction(
-      activeActor.id,
-      activeActor.email,
-      `Updated Agent ${agentId} status to ${status}`,
-      'user',
-      agentId,
-      { status }
-    );
   }
 
   // ==========================================

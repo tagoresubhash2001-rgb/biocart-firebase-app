@@ -16,7 +16,9 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
   // async on purpose: this process also serves the site, so it must stay responsive while a test runs
   const node = (file, extra = []) => new Promise((resolve) => spawn(process.execPath, [path.join(__dirname, file), ...extra], { cwd: ROOT, stdio: 'inherit', env: process.env }).on('exit', (code) => resolve(code ?? 1)));
   const summary = [];
-  if (!args.includes('--pages-only')) {
+  const only = args.find((a) => a.startsWith('--only='))?.split('=')[1]; // e.g. --only=staff-roles.cjs while working on one area
+  if (only) summary.push([only, await node(only, [base])]);
+  else if (!args.includes('--pages-only')) {
     console.log('\n===== Security rules =====');
     summary.push(['Security rules', await node('rules.cjs')]);
     console.log('\n===== Browser flows (customer → vendor → admin) =====');
@@ -25,6 +27,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Round-2 role checks', await node('round2.cjs', [base])]);
     console.log('\n===== RBAC, Portal Routing & New Vendor Onboarding E2E =====');
     summary.push(['RBAC & Vendor Onboarding', await node('rbac-onboarding.cjs', [base])]);
+    console.log('\n===== Staff roles, logins and attendance =====');
+    summary.push(['Staff roles', await node('staff-roles.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

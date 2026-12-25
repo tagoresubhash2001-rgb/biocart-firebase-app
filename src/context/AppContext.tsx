@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { WishlistService } from '../services/WishlistService';
 import { AdminService } from '../services/AdminService';
 import { isPubliclyVisible } from '../utils/productVisibility';
+import { opensAdminConsole } from '../utils/authz';
 
 export interface ToastMessage {
   id: string;
@@ -93,7 +94,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       role: userProfile.role || 'customer',
       customerId: userProfile.customerId || '',
       createdAt: userProfile.createdAt || '',
-      status: userProfile.role === 'super_admin' ? 'Super Admin' : (userProfile.role === 'admin' ? 'Admin' : (userProfile.role === 'vendor' ? 'Vendor' : 'Premium Green Member'))
+      status: userProfile.role === 'super_admin' ? 'Super Admin' : (userProfile.role === 'admin' ? 'Admin' : (userProfile.role === 'vendor' ? 'Vendor' : userProfile.role === 'staff' ? 'Staff' : 'Premium Green Member'))
     };
   }, [userProfile, isAuthenticated]);
 
@@ -469,7 +470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (subView === 'admin' || subView === 'vendor') return;
     if (currentTabRef.current === 'vendor-onboarding') return;
 
-    if (userRole === 'admin' || userRole === 'super_admin') {
+    if (opensAdminConsole(userRole)) {
       setSubView('admin');
     } else if (userRole === 'vendor') {
       setSubView('vendor');

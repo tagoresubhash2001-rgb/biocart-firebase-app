@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import {
   LayoutDashboard,
@@ -73,9 +74,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 }) => {
   const { userProfile, logout } = useAuth();
   const { setTab, setSubView, addToast } = useApp();
+  const { isStaff, role, canOpen } = useStaffAccess();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  const navItems: { id: AdminSection; label: string; icon: React.FC<{ className?: string }>; badge?: string }[] = [
+  const allNavItems: { id: AdminSection; label: string; icon: React.FC<{ className?: string }>; badge?: string }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'financials', label: 'Financial Control Center', icon: DollarSign },
     { id: 'products', label: 'Products Catalog', icon: Package },
@@ -92,7 +94,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'vendors', label: 'Vendors Marketplace', icon: Store },
     { id: 'app-releases', label: 'Vendor App Releases', icon: Smartphone },
     { id: 'payouts', label: 'Payouts & Settlements', icon: Banknote },
-    { id: 'agents', label: 'Agent Management', icon: UserCheck },
+    { id: 'agents', label: 'Staff & Roles', icon: UserCheck },
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'users', label: 'Admin Users', icon: UserCog },
     { id: 'orders', label: 'Orders Foundation', icon: ShoppingBag },
@@ -101,6 +103,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'settings', label: 'Store Settings', icon: SettingsIcon },
     { id: 'audit-logs', label: 'Audit Logs', icon: ShieldCheck },
   ];
+  const navItems = allNavItems.filter((item) => canOpen(item.id) && (!isStaff || role || item.id === 'dashboard'));
 
   const handleGoToFrontend = () => {
     setSubView(null);
@@ -128,7 +131,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               <div className="flex items-center gap-2">
                 <span className="font-bold text-lg text-slate-900 tracking-tight">BioCart</span>
                 <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
-                  Admin Console
+                  {isStaff ? 'Staff Console' : 'Admin Console'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 hidden sm:block">Real-Time Marketplace Control Center</p>
@@ -150,7 +153,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <div className="flex items-center gap-3 pl-2">
             <div className="text-right hidden md:block">
               <p className="text-xs font-semibold text-slate-700">{userProfile?.name || 'Administrator'}</p>
-              <p className="text-[11px] font-mono text-emerald-600 capitalize">{userProfile?.role || 'admin'}</p>
+              <p className="text-[11px] font-mono text-emerald-600 capitalize">{isStaff ? role?.name || 'Staff' : userProfile?.role || 'admin'}</p>
             </div>
             <button
               onClick={async () => {

@@ -145,13 +145,13 @@ export const AdminReviews: React.FC = () => {
                 {(r.status || 'published') === 'published' ? 'Shown' : r.status}
               </span>
               <div className="flex items-center gap-2">
-                <button onClick={() => { setEditing(r.id); setDraft({ rating: r.rating, comment: r.comment || '', reasons: r.reasons || [] }); }} className="px-3 py-1 rounded-lg text-xs border border-slate-200 inline-flex items-center gap-1"><Pencil className="w-3.5 h-3.5" />Edit</button>
+                <button data-need="edit" onClick={() => { setEditing(r.id); setDraft({ rating: r.rating, comment: r.comment || '', reasons: r.reasons || [] }); }} className="px-3 py-1 rounded-lg text-xs border border-slate-200 inline-flex items-center gap-1"><Pencil className="w-3.5 h-3.5" />Edit</button>
                 {(r.status || 'published') === 'published'
-                  ? <button onClick={() => setStatus(r, 'hidden')} className="px-3 py-1 rounded-lg text-xs bg-slate-100 inline-flex items-center gap-1"><EyeOff className="w-3.5 h-3.5" />Hide</button>
-                  : <button onClick={() => setStatus(r, 'published')} className="px-3 py-1 rounded-lg text-xs bg-emerald-600 text-white inline-flex items-center gap-1"><Eye className="w-3.5 h-3.5" />Show</button>}
+                  ? <button data-need="edit" onClick={() => setStatus(r, 'hidden')} className="px-3 py-1 rounded-lg text-xs bg-slate-100 inline-flex items-center gap-1"><EyeOff className="w-3.5 h-3.5" />Hide</button>
+                  : <button data-need="edit" onClick={() => setStatus(r, 'published')} className="px-3 py-1 rounded-lg text-xs bg-emerald-600 text-white inline-flex items-center gap-1"><Eye className="w-3.5 h-3.5" />Show</button>}
                 {confirmDelete === r.id
                   ? <button onClick={() => remove(r.id)} className="px-3 py-1 rounded-lg text-xs bg-rose-600 text-white">Confirm delete</button>
-                  : <button onClick={() => setConfirmDelete(r.id)} className="p-1.5 text-[#777777] hover:text-rose-500 rounded-lg" aria-label="Delete review"><Trash2 className="w-4 h-4" /></button>}
+                  : <button data-need="full" onClick={() => setConfirmDelete(r.id)} className="p-1.5 text-[#777777] hover:text-rose-500 rounded-lg" aria-label="Delete review"><Trash2 className="w-4 h-4" /></button>}
               </div>
             </div>
           </div>

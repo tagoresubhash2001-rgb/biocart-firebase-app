@@ -125,7 +125,7 @@ export const AdminInventory: React.FC = () => {
                         {item.reservedQuantity}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <button onClick={() => openEditModal(item)} className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 :bg-blue-900/30 rounded-lg transition-colors" title="Adjust Stock">
+                        <button data-need="edit" onClick={() => openEditModal(item)} className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 :bg-blue-900/30 rounded-lg transition-colors" title="Adjust Stock">
                           <Settings2 className="w-4 h-4" />
                         </button>
                       </td>

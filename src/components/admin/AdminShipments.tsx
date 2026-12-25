@@ -7,9 +7,11 @@ import {
 import { ShippingService, ShippingConfig, TrackingResult } from '../../services/ShippingService';
 import { ShipmentItem } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 
 export const AdminShipments: React.FC = () => {
   const { addToast } = useApp();
+  const { isStaff } = useStaffAccess();
   const [activeTab, setActiveTab] = useState<'shipments' | 'settings'>('shipments');
   const [shipments, setShipments] = useState<ShipmentItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -40,7 +42,8 @@ export const AdminShipments: React.FC = () => {
       setLoading(false);
     });
 
-    ShippingService.getShippingConfig().then((cfg) => {
+    // Carrier settings hold credentials: owner only.
+    if (!isStaff) ShippingService.getShippingConfig().then((cfg) => {
       if (cfg) {
         setConfig(cfg);
         if (cfg.ekartToken) {
@@ -50,7 +53,7 @@ export const AdminShipments: React.FC = () => {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [isStaff]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,7 +179,7 @@ export const AdminShipments: React.FC = () => {
             All Shipments ({totalCount})
           </button>
           <button
-            onClick={() => setActiveTab('settings')}
+            data-need="owner" onClick={() => setActiveTab('settings')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
               activeTab === 'settings'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -361,7 +364,7 @@ export const AdminShipments: React.FC = () => {
                                   </button>
                                   {s.status !== 'cancelled' && s.status !== 'delivered' && (
                                     <button
-                                      onClick={() => handleCancelShipment(s)}
+                                      data-need="full" onClick={() => handleCancelShipment(s)}
                                       disabled={isLoadingAction}
                                       className="p-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg transition-colors flex items-center gap-1 font-medium disabled:opacity-50"
                                       title="Cancel Shipment"

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { Leaf, Heart, ShoppingBag, User, Menu, X, Search } from 'lucide-react';
 import { BioCartLogo } from '../ui/BioCartLogo';
+import { opensAdminConsole } from '../../utils/authz';
 
 export const DynamicIslandNav: React.FC = () => {
   const {
@@ -69,7 +70,7 @@ export const DynamicIslandNav: React.FC = () => {
   // Use stable useCallback for all event handlers to optimize performance and prevent re-renders
   const handleProfileClick = useCallback(() => {
     if (user) {
-      if (user.role === 'admin' || user.role === 'super_admin') {
+      if (opensAdminConsole(user.role)) {
         setSubView('admin');
       } else if (user.role === 'vendor') {
         setSubView('vendor');

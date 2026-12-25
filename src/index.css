@@ -706,3 +706,13 @@ html:not(.dark) .bg-white {
   body.printing-slip #printable-packing-slip th,
   body.printing-slip #printable-packing-slip td { padding: 4px 6px !important; }
 }
+
+/* ── Staff roles in the Admin Console ───────────────────────────────────────────────
+   AdminConsole sets data-access to the staff member's level for the open section. Buttons
+   carry data-need (hidden when the role is lower) or data-lock (shown as status, not clickable).
+   This is only for a tidy screen: the server and the database rules refuse the action anyway. */
+[data-access="view"] [data-need="edit"],
+[data-access="view"] [data-need="full"],
+[data-access="edit"] [data-need="full"],
+[data-staff="true"] [data-need="owner"] { display: none !important; }
+[data-access="view"] [data-lock="edit"] { pointer-events: none; cursor: default; }

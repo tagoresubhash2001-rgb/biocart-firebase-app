@@ -226,7 +226,7 @@ export const VendorDetailsDrawer: React.FC<VendorDetailsDrawerProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
+              data-need="edit" onClick={() => {
                 onClose();
                 onEdit();
               }}

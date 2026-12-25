@@ -2,18 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { AdminService } from '../../services/AdminService';
 import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
+import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { Users, Shield, AlertOctagon, CheckCircle2, Search } from 'lucide-react';
 
 export const AdminCustomers: React.FC = () => {
   const { userProfile } = useAuth();
   const { addToast } = useApp();
+  const { isStaff } = useStaffAccess();
 
   const [users, setUsers] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    return AdminService.subscribeToUsers((list) => setUsers(list));
-  }, []);
+    return AdminService.subscribeToUsers((list) => setUsers(list), isStaff);
+  }, [isStaff]);
 
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.toLowerCase();

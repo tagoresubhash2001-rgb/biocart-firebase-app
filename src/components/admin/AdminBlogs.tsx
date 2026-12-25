@@ -327,7 +327,7 @@ export const AdminBlogs: React.FC = () => {
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={async () => {
+            data-need="owner" onClick={async () => {
               if (window.confirm('Import seed agronomy articles into your Firestore blog collection?')) {
                 try {
                   for (const seed of INITIAL_BLOG_POSTS) {
@@ -356,7 +356,7 @@ export const AdminBlogs: React.FC = () => {
             <span>View Public Blog</span>
           </button>
           <button
-            onClick={handleOpenCreateModal}
+            data-need="edit" onClick={handleOpenCreateModal}
             className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-2xl flex items-center gap-2 shadow-lg shadow-emerald-950/10 hover:scale-105 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -473,14 +473,14 @@ export const AdminBlogs: React.FC = () => {
                           </button>
                         )}
                         <button
-                          onClick={() => handleOpenEditModal(b)}
+                          data-need="edit" onClick={() => handleOpenEditModal(b)}
                           className="p-1.5 hover:bg-emerald-100 text-emerald-700 rounded-lg"
                           title="Edit Blog"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => setDeleteConfirmId(b.id)}
+                          data-need="full" onClick={() => setDeleteConfirmId(b.id)}
                           className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg"
                           title="Delete Blog"
                         >

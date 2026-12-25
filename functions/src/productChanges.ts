@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, REGION, requireAdmin, audit, nowIso } from './core';
+import { db, REGION, requireAccess, audit, nowIso } from './core';
 
 /** Content fields a vendor may propose for a live product (mirrors submitProductChange). */
 const CONTENT_KEYS = [
@@ -16,7 +16,7 @@ const CONTENT_KEYS = [
  * Idempotent: a second call after the decision is a no-op.
  */
 export const reviewProductChange = onCall({ region: REGION }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'products', 'edit');
   const productId = String(request.data?.productId || '').slice(0, 200);
   const action = String(request.data?.action || '');
   const feedback = String(request.data?.feedback || '').trim().slice(0, 2000);

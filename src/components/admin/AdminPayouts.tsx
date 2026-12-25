@@ -250,7 +250,7 @@ export const AdminPayouts: React.FC = () => {
 
         <div className="flex items-center gap-2 w-full md:w-auto justify-end overflow-x-auto pb-1 md:pb-0">
           <button
-            onClick={handleRunCycle}
+            data-need="edit" onClick={handleRunCycle}
             disabled={runningCycle}
             className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
           >
@@ -384,7 +384,7 @@ export const AdminPayouts: React.FC = () => {
                       <td className="py-3.5 px-4 text-right">
                         {item.status === 'ready_for_payment' ? (
                           <button
-                            onClick={() => handleMarkPaid(item)}
+                            data-need="edit" onClick={() => handleMarkPaid(item)}
                             disabled={retryingId === item.id || (item as any).needsBankDetails}
                             title={(item as any).needsBankDetails ? 'Add the vendor bank details first (Vendors → Commercials)' : ''}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors disabled:opacity-50"
@@ -394,7 +394,7 @@ export const AdminPayouts: React.FC = () => {
                           </button>
                         ) : (item.status === 'failed' || item.status === 'needs_review') ? (
                           <button
-                            onClick={() => handleRetryPayout(item.id)}
+                            data-need="edit" onClick={() => handleRetryPayout(item.id)}
                             disabled={retryingId === item.id}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50"
                           >

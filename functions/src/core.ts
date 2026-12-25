@@ -5,6 +5,7 @@
  */
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { CourierRates, normaliseCourierRates } from './courierRates';
+import { StaffLevel, StaffModule, levelAllows } from './staffPermissions';
 import { getFirestore, FieldValue, Firestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
@@ -168,6 +169,41 @@ export async function requireSuperAdmin(auth: any): Promise<Caller> {
   const c = await getCaller(auth);
   if (c.role !== 'super_admin' || c.status !== 'active' || c.emailVerified !== true) {
     throw new HttpsError('permission-denied', 'Only the BioCart super admin can do this.');
+  }
+  return c;
+}
+
+/**
+ * True when the caller is active staff whose role has this feature switched on at the needed level.
+ * The role document is read on every call, so switching a feature off works at once.
+ */
+export async function staffCan(c: Caller, module: StaffModule, need: Exclude<StaffLevel, 'off'>): Promise<boolean> {
+  if (c.role !== 'staff' || c.status !== 'active') return false;
+  const roleId = c.data?.staffRoleId;
+  if (typeof roleId !== 'string' || !roleId || roleId.includes('/')) return false;
+  const role = (await db().collection('staff_roles').doc(roleId).get()).data();
+  return role?.active === true && levelAllows(role.permissions?.[module], need);
+}
+
+/** Admin, or staff with the feature switched on. */
+export async function isAdminOrStaff(c: Caller, module: StaffModule, need: Exclude<StaffLevel, 'off'>): Promise<boolean> {
+  return isAdminCaller(c) || staffCan(c, module, need);
+}
+
+export async function requireAccess(auth: any, module: StaffModule, need: Exclude<StaffLevel, 'off'>): Promise<Caller> {
+  const c = await getCaller(auth);
+  if (c.role === 'staff') {
+    if (await staffCan(c, module, need)) return c;
+    throw new HttpsError('permission-denied', 'Your staff role does not allow this. Ask the BioCart owner to switch it on.');
+  }
+  return requireAdmin(auth);
+}
+
+/** The owner: a super admin, or one of the two verified owner emails holding an admin account. */
+export async function requireOwner(auth: any): Promise<Caller> {
+  const c = await requireAdmin(auth);
+  if (c.role !== 'super_admin' && !ALLOWED_ADMIN_EMAILS.includes(String(c.email || '').toLowerCase())) {
+    throw new HttpsError('permission-denied', 'Only the BioCart owner can manage staff and roles.');
   }
   return c;
 }

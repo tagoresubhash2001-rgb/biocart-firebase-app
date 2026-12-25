@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { createHash, randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
-import { db, REGION, getCaller, requireAdmin, callerOwnsApprovedVendor, audit } from './core';
+import { db, REGION, getCaller, requireAccess, staffCan, callerOwnsApprovedVendor, audit } from './core';
 import { applyStockOnHand } from './policyAdmin';
 import { normalizeUnit, formatQuantity, quantityToGrams, buildSeoTitle, buildSeoDescription, buildDefaultDescription } from './productText';
 
@@ -68,9 +68,10 @@ export const uploadVendorCatalogAsset = onCall({ region: REGION, timeoutSeconds:
   const vendorId = clean(request.data?.vendorId, 128);
   const caller = await getCaller(request.auth);
   const isAdmin =
-    ['admin', 'super_admin'].includes(String(caller.role)) &&
-    caller.status === 'active' &&
-    request.auth?.token?.email_verified === true;
+    (['admin', 'super_admin'].includes(String(caller.role)) &&
+      caller.status === 'active' &&
+      request.auth?.token?.email_verified === true) ||
+    (await staffCan(caller, 'approvals', 'edit'));
   if (!isAdmin) await vendorContext(request.auth, vendorId);
   if (
     !/^[a-zA-Z0-9_-]{12,80}$/.test(clean(request.data?.batchId, 80)) ||
@@ -117,9 +118,10 @@ export const getVendorCatalogAsset = onCall({ region: REGION, timeoutSeconds: 60
   if (!vendorId) throw new HttpsError('invalid-argument', 'Missing vendor scope in path.');
   const caller = await getCaller(request.auth);
   const isAdmin =
-    ['admin', 'super_admin'].includes(String(caller.role)) &&
-    caller.status === 'active' &&
-    request.auth?.token?.email_verified === true;
+    (['admin', 'super_admin'].includes(String(caller.role)) &&
+      caller.status === 'active' &&
+      request.auth?.token?.email_verified === true) ||
+    (await staffCan(caller, 'approvals', 'view'));
   if (!isAdmin) await vendorContext(request.auth, vendorId);
 
   const file = getStorage().bucket().file(path);
@@ -351,7 +353,7 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
 
 /** Admin actions apply to one product record at a time. Approval never publishes. */
 export const reviewVendorCatalogProduct = onCall({ region: REGION }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'approvals', 'edit');
   return reviewOneSubmission(admin, request.data || {});
 });
 
@@ -567,7 +569,7 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
  * the rest, and a repeated click is harmless (already-published items report alreadyPublished).
  */
 export const reviewVendorCatalogBatch = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'approvals', 'edit');
   const ids: string[] = Array.isArray(request.data?.submissionIds)
     ? Array.from(new Set(request.data.submissionIds.map((x: unknown) => clean(x, 80)).filter(Boolean)))
     : [];
@@ -616,6 +618,9 @@ export const submitVendorApplication = onCall({ region: REGION }, async (request
   if (caller.role === 'vendor' && caller.status === 'active') {
     throw new HttpsError('failed-precondition', 'This account is already an active vendor.');
   }
+  if (caller.role === 'staff') {
+    throw new HttpsError('failed-precondition', 'BioCart staff accounts cannot apply as a vendor. Use a separate email.');
+  }
   if (request.auth?.token?.email_verified !== true) {
     throw new HttpsError('permission-denied', 'Verify your email before applying to become a vendor.');
   }
@@ -655,7 +660,7 @@ export const submitVendorApplication = onCall({ region: REGION }, async (request
 });
 
 export const reviewVendorApplication = onCall({ region: REGION }, async (request) => {
-  const admin = await requireAdmin(request.auth);
+  const admin = await requireAccess(request.auth, 'approvals', 'edit');
   const applicantUid = clean(request.data?.applicantUid, 128);
   const action = clean(request.data?.action, 40);
   const feedback = clean(request.data?.feedback, 2000);

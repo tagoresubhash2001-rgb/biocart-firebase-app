@@ -12,6 +12,7 @@ import { normalizeError } from '../utils/errors';
 import {
   resolveUserRole,
   resolveVendorLifecycle,
+  opensAdminConsole,
   canVendorSell,
   PortalIntent,
   VendorLifecycleStatus,
@@ -150,14 +151,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const role = String(fastExisting.role || 'customer');
           if (isAuthorizedAdmin && role !== 'super_admin' && role !== 'admin') {
             // Needs backend elevation via resolveAuthenticatedIdentity below
-          } else if (activeIntent === 'admin' && role !== 'admin' && role !== 'super_admin') {
+          } else if (activeIntent === 'admin' && !opensAdminConsole(role)) {
             setAuthConflict({
               status: 'unauthorized_admin',
               message: 'This account does not have BioCart Administrator privileges.',
             });
             updateAndCacheProfile(null, null, null);
             return null;
-          } else if (role === 'admin' || role === 'super_admin') {
+          } else if (opensAdminConsole(role)) {
             setAuthConflict(null);
             updateAndCacheProfile(fastExisting, null, 'NONE');
             return fastExisting;

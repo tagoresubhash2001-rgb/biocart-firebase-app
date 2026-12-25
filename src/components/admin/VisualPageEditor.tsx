@@ -275,7 +275,7 @@ export const VisualPageEditor: React.FC<VisualPageEditorProps> = ({
           </button>
 
           <button
-            onClick={handleSaveDraft}
+            data-need="edit" onClick={handleSaveDraft}
             disabled={isSaving}
             className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-charcoal-700 dark:hover:bg-charcoal-600 text-slate-800 dark:text-white transition-all disabled:opacity-50"
           >
@@ -283,7 +283,7 @@ export const VisualPageEditor: React.FC<VisualPageEditorProps> = ({
           </button>
 
           <button
-            onClick={handlePublish}
+            data-need="edit" onClick={handlePublish}
             disabled={isPublishing}
             className="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
           >
