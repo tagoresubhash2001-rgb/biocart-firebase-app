@@ -8,18 +8,14 @@ import {
   AlertTriangle,
   RotateCcw,
   Building2,
-  Calendar,
-  Filter,
-  ArrowUpRight,
-  ShieldCheck,
   Zap,
   Info,
-  DollarSign
 } from 'lucide-react';
 import { AdminService } from '../../services/AdminService';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../config/firebase';
 import { useApp } from '../../context/AppContext';
+import { PayoutMoneyOverview } from './PayoutMoneyOverview';
 
 export interface SettlementBatchItem {
   id: string;
@@ -84,7 +80,7 @@ export const AdminPayouts: React.FC = () => {
   };
 
   const handleRunCycle = async () => {
-    if (!window.confirm('Calculate settlements now for all delivered orders up to last Monday? (This normally runs automatically every Tuesday 6 PM.)')) return;
+    if (!window.confirm('Calculate settlements now for all delivered orders up to last Monday? (This normally runs automatically every Tuesday 5 PM.)')) return;
     setRunningCycle(true);
     try {
       const fn = httpsCallable<any, any>(functions, 'triggerManualSettlement');
@@ -113,18 +109,9 @@ export const AdminPayouts: React.FC = () => {
     }
   };
 
-  // Metric aggregates
-  const totalSettledPaise = settlements
-    .filter(s => s.status === 'paid')
-    .reduce((acc, curr) => acc + (curr.amountPaise || 0), 0);
-
-  const processingPaise = settlements
-    .filter(s => s.status === 'processing' || s.status === 'ready_for_payment')
-    .reduce((acc, curr) => acc + (curr.amountPaise || 0), 0);
-
-  const failedPaise = settlements
-    .filter(s => s.status === 'failed' || s.status === 'needs_review')
-    .reduce((acc, curr) => acc + (curr.amountPaise || 0), 0);
+  const toPayPaise = settlements
+    .filter((s) => s.status === 'ready_for_payment')
+    .reduce((acc, s) => acc + (s.amountPaise || 0), 0);
 
   const filteredSettlements = settlements.filter(s => {
     const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
@@ -150,90 +137,25 @@ export const AdminPayouts: React.FC = () => {
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
               <Zap className="w-3 h-3 text-emerald-600" />
-              Every Tuesday 5:00 PM IST
+              Every Tuesday 5 to 6 PM
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Automated direct bank payouts to verified vendor accounts via server-side gateway integration.
+            What each seller is owed, what to pay this Tuesday, and what is already paid.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 flex items-center gap-1.5 font-medium">
-            <Clock className="w-3.5 h-3.5 text-slate-500" />
-            Payout Window: 5:00 PM–6:00 PM IST
-          </div>
-        </div>
       </div>
 
-      {/* Overview Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Disbursed</span>
-            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">₹{(totalSettledPaise / 100).toLocaleString('en-IN')}</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">Directly credited to verified bank accounts</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Currently In Flight</span>
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">₹{(processingPaise / 100).toLocaleString('en-IN')}</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">Processing via clearing cycle</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Requires Review / Failed</span>
-            <div className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-100">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-700">₹{(failedPaise / 100).toLocaleString('en-IN')}</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">Missing bank info or gateway rejection</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Automated Safeguards</span>
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-100">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1">
-            <span className="text-lg font-bold text-slate-900">Strict Idempotency</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">2-Phase commit & zero double transfers</p>
-        </div>
+      <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 flex items-start gap-3 text-sky-950 text-sm">
+        <Info className="w-5 h-5 shrink-0 mt-0.5" />
+        <p>
+          <strong>Money is not sent automatically yet.</strong> At 5 PM every Tuesday this page calculates each seller&rsquo;s amount. Pay it from your bank before 6 PM, then press &ldquo;Mark as paid&rdquo; and enter the UTR.
+          {toPayPaise > 0 && <> To pay now: <strong>₹{(toPayPaise / 100).toLocaleString('en-IN')}</strong>.</>}
+        </p>
       </div>
 
-      {/* Information Banner */}
-      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3 text-emerald-900">
-        <Info className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1">
-          <p className="font-semibold text-emerald-950">
-            Automated Production Workflow Execution Policy
-          </p>
-          <p className="text-emerald-800">
-            Every Tuesday at 5:00 PM IST, eligible vendors with verified bank accounts and available balances exceeding ₹500
-            are processed. Funds transition safely through a two-phase reservation model. Incomplete bank accounts trigger an actionable review alert without locking funds in limbo.
-          </p>
-        </div>
-      </div>
+      <PayoutMoneyOverview />
 
       {/* Search and Filters */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
@@ -286,7 +208,7 @@ export const AdminPayouts: React.FC = () => {
             <p className="text-xs text-slate-400">
               {searchQuery || statusFilter !== 'all'
                 ? 'Try adjusting your search query or filter criteria.'
-                : 'Automated transfers will trigger next Tuesday at 5:00 PM IST.'}
+                : 'The next calculation runs on Tuesday at 5 PM.'}
             </p>
           </div>
         ) : (

@@ -254,7 +254,7 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const again = await settlement.runSettlementCycle(nextTue, 'test');
   check('LOGIC-06/07/08', 'Delivered order settles in the next Tue–Mon cycle, once, for share − courier charge (₹765 − ₹106.20 = ₹658.80)', st?.status === 'ready_for_payment' && st.amountPaise === 65880 && again.skipped === 'already_completed' && wallet(vamsi).settling === 65880 && wallet(vamsi).available === 0,
     `current cycle created=${thisWeek.created}; next ${r.cycleId}: ${st?.status} ₹${st?.amount}; rerun=${again.skipped}`);
-  check('LOGIC-06', 'Scheduler is Tuesday 18:00 Asia/Kolkata', fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.schedule === '0 18 * * 2' && fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.timeZone === 'Asia/Kolkata', JSON.stringify(fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger));
+  check('LOGIC-06', 'Scheduler is Tuesday 17:00 Asia/Kolkata', fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.schedule === '0 17 * * 2' && fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger?.timeZone === 'Asia/Kolkata', JSON.stringify(fn.tuesdayVendorSettlement.__endpoint?.scheduleTrigger));
   const wrongAmt = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 70000 });
   const vendorPays = await call('markSettlementPaid', VAMSI, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 65880 });
   const payOk = await call('markSettlementPaid', ADMIN, { settlementId: sid, utr: 'AXIS1234567', paidOn: '2026-11-17', amountPaise: 65880 });
@@ -483,6 +483,58 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const adminOnly = await call('updateOrderStatus', CUST, { orderId: oid, newStatus: 'delivered' });
   const derived = await call('updateOrderStatus', ADMIN, { orderId: oid, newStatus: 'delivered' });
   check('BC-ROLE-008', 'Order status cannot be forced by customer or admin (derived from shipments)', !adminOnly.ok && !derived.ok, `${adminOnly.err?.slice(0, 40)} | ${derived.err?.slice(0, 60)}`);
+
+  // ---------- vendor onboarding fee (₹5,000, coupon RTIH = 50% off) ----------
+  const feePosts = () => cf.calls.filter((c) => c === 'POST /pg/orders').length;
+  const feeCall = (auth, d) => call('vendorOnboardingFee', auth, d);
+  const feeHook = async (id) => { const e = { type: 'PAYMENT_SUCCESS_WEBHOOK', event_time: `t_${id}`, data: { order: { order_id: id }, payment: { cf_payment_id: `P_${id}`, payment_status: 'SUCCESS' } } }; return http('cashfreePaymentWebhook', e, signCf(e)); };
+  const BANK = { beneficiaryName: 'Nina', bankName: 'SBI', accountNumber: '123456789012', ifscCode: 'SBIN0001234' };
+  const NEW = tok('newseller');
+  store.set('users/newseller', { uid: 'newseller', role: 'vendor', status: 'active', vendorId: 'newseller' });
+  const signup = await call('registerVendorStore', NEW, { source: 'android', firmName: 'Nina Farms', ownerName: 'Nina', phone: '9123456780', addressLine1: 'Plot 4 Main Road', city: 'Tenali', state: 'AP', pinCode: '522201', udyam: 'UDYAM-AP-23-0001234', bank: BANK });
+  check('FEE-01', 'New signup owes the fee; stores that existed before do not', signup.ok && get('vendors/newseller').onboardingFee?.status === 'due' && !get(`vendors/${vamsi}`).onboardingFee && !get(`vendors/${ravi}`).onboardingFee, `new=${get('vendors/newseller')?.onboardingFee?.status} err=${signup.err || ''}`);
+  await call('approveVendorStore', ADMIN, { vendorId: 'newseller', action: 'approve' });
+  const tooEarly = await feeCall(NEW, { action: 'pay', vendorId: 'newseller' });
+  store.set('vendors/newseller', { ...get('vendors/newseller'), logo: 'https://x/logo.png' });
+  const SUB = 'submission_fee_0001';
+  store.set(`vendor_catalog_submissions/${SUB}`, { id: SUB, vendorId: 'newseller', authenticatedUserId: 'newseller', batchId: 'batch_fee_0001', status: 'APPROVED', name: 'Millet Mix', category: 'Food', price: 100, mrp: 120, originalPrice: 90, weight: 500, unit: 'g', stockQuantity: 5, image: `vendor_catalog_submissions/newseller/batch_fee_0001/${SUB}/a.jpg` });
+  const opened = await feeCall(NEW, { action: 'status', vendorId: 'newseller' });
+  check('FEE-02', 'Payment opens only after details + logo + products', !tooEarly.ok && opened.data?.steps.open === true && opened.data.amount === 5000, `early: ${tooEarly.err} | open=${JSON.stringify(opened.data?.steps)}`);
+  const blockedPublish = await call('reviewVendorCatalogProduct', ADMIN, { submissionId: SUB, action: 'publish' });
+  check('FEE-03', 'Products cannot be published while the fee is unpaid', !blockedPublish.ok && /onboarding fee/.test(blockedPublish.err), blockedPublish.err);
+  const qGood = await feeCall(NEW, { action: 'quote', vendorId: 'newseller', couponCode: 'RTIH' });
+  const qBad = await feeCall(NEW, { action: 'quote', vendorId: 'newseller', couponCode: 'RTIH50' });
+  const asOther = await feeCall(RAVI, { action: 'pay', vendorId: 'newseller' });
+  const selfWaive = await feeCall(NEW, { action: 'waive', vendorId: 'newseller' });
+  check('FEE-04', 'RTIH → ₹2,500; wrong code refused; other sellers cannot pay it; a seller cannot waive it', qGood.data?.amount === 2500 && !qBad.ok && !asOther.ok && !selfWaive.ok, `${qGood.data?.amount} | ${qBad.err} | ${asOther.err} | ${selfWaive.err}`);
+  const pFull = await feeCall(NEW, { action: 'pay', vendorId: 'newseller' });
+  const n0 = feePosts();
+  const pFull2 = await feeCall(NEW, { action: 'pay', vendorId: 'newseller' });
+  const sameReused = pFull2.data?.paymentId === pFull.data?.paymentId && feePosts() === n0;
+  const pHalf = await feeCall(NEW, { action: 'pay', vendorId: 'newseller', couponCode: 'RTIH' });
+  const hid = pHalf.data?.paymentId;
+  check('FEE-05', 'Retry reuses the same payment; adding the coupon closes the ₹5,000 one and opens ₹2,500', sameReused && cf.orders[pFull.data.paymentId].order_status === 'TERMINATED' && cf.orders[hid]?.order_amount === 2500, `full=${cf.orders[pFull.data?.paymentId]?.order_status} half=${cf.orders[hid]?.order_amount} err=${pFull.err || pHalf.err || ''}`);
+  const notYet = await feeCall(NEW, { action: 'verify', vendorId: 'newseller', paymentId: hid });
+  const forgedFee = await feeHook(hid); // signed, but Cashfree itself says ACTIVE
+  const stillDue = get('vendors/newseller').onboardingFee.status;
+  const commissionBefore = get('company_wallet/main').commissionEarnedPaise;
+  cf.orders[hid].order_status = 'PAID';
+  const feeH1 = await feeHook(hid); const feeV = await feeCall(NEW, { action: 'verify', vendorId: 'newseller', paymentId: hid });
+  const feeRows = ledger().filter((e) => e.entryType === 'vendor_onboarding_fee');
+  const cw = get('company_wallet/main');
+  check('FEE-06', 'Booked once and only when Cashfree says PAID; kept apart from commission; no fake customer order', notYet.data?.success === false && forgedFee.code === 200 && stillDue === 'due' && feeH1.code === 200 && feeV.data?.success && get('vendors/newseller').onboardingFee.status === 'paid' && feeRows.length === 1 && feeRows[0].amountPaise === 250000 && cw.onboardingFeesPaise === 250000 && cw.commissionEarnedPaise === commissionBefore && !get(`orders/${hid}`),
+    `before=${stillDue} after=${get('vendors/newseller').onboardingFee.status} rows=${feeRows.length} fees=${cw.onboardingFeesPaise}`);
+  const dropped = { type: 'PAYMENT_FAILED_WEBHOOK', event_time: 'tf', data: { order: { order_id: pFull.data.paymentId }, payment: { cf_payment_id: 'PF' } } };
+  await http('cashfreePaymentWebhook', dropped, signCf(dropped));
+  check('FEE-07', 'A failed fee payment does not create an order record', !get(`orders/${pFull.data.paymentId}`), 'no orders/VOF_… document');
+  const payAgain = await feeCall(NEW, { action: 'pay', vendorId: 'newseller' });
+  const waivePaid = await feeCall(ADMIN, { action: 'waive', vendorId: 'newseller' });
+  const ask = await feeCall(ADMIN, { action: 'require', vendorId: ravi });
+  const asked = get(`vendors/${ravi}`).onboardingFee?.status;
+  const waive = await feeCall(ADMIN, { action: 'waive', vendorId: ravi });
+  check('FEE-08', 'Paid fee cannot be charged again; admin can ask an existing store for the fee or waive it', !payAgain.ok && !waivePaid.ok && ask.ok && asked === 'due' && waive.ok && get(`vendors/${ravi}`).onboardingFee.status === 'waived', `${payAgain.err} | asked=${asked} → ${get(`vendors/${ravi}`).onboardingFee?.status}`);
+  const pubNow = await call('reviewVendorCatalogProduct', ADMIN, { submissionId: SUB, action: 'publish' });
+  check('FEE-09', 'After payment the fee no longer blocks publishing', pubNow.ok || !/onboarding fee/.test(pubNow.err), pubNow.ok ? 'published' : pubNow.err);
 
   const fails = results.filter((x) => !x.pass).length;
   console.log(`\nSUMMARY: ${results.length - fails} pass / ${fails} fail of ${results.length} checks`);

@@ -628,6 +628,7 @@ service cloud.firestore {
     }
 
     // 31. Backend-only financial & integration records (admin read-only)
+    match /vendor_fee_payments/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /company_wallet/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /settlement_cycles/{docId} { allow read: if isAdmin(); allow write: if false; }
     match /notification_events/{docId} { allow read: if isAdmin(); allow write: if false; }

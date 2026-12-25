@@ -203,10 +203,10 @@ export const VendorWallet: React.FC = () => {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="font-bold text-lg text-charcoal-900">Wallet & Settlement Ledger</h3>
-            <p className="text-xs text-slate-500">Immutable double-entry audit history of order credits and automated Tuesday payouts.</p>
+            <p className="text-xs text-slate-500">Immutable double-entry audit history of order credits and Tuesday settlements.</p>
           </div>
           <span className="text-[11px] font-mono font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg border border-slate-200">
-            Auto-Settlement: Every Tuesday
+            Settlement: every Tuesday
           </span>
         </div>
 

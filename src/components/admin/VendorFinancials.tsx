@@ -36,18 +36,12 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
   const [selectedSettlementVendor, setSelectedSettlementVendor] = useState<VendorFinancialSummary | null>(null);
   const [selectedLedgerVendor, setSelectedLedgerVendor] = useState<{ id: string; name: string } | null>(null);
 
-  const handleManualSettlementSubmit = async (vendorId: string, amountPaise: number, reason: string) => {
-    try {
-      const res = await AdminService.triggerManualPayout(vendorId, amountPaise, reason);
-      if (res.success) {
-        addToast(`Manual payout initiated successfully! Ref: ${res.providerReferenceId || 'Approved'}`, 'success');
-      } else {
-        addToast(`Manual payout failed: ${res.failureReason || 'Provider rejected request'}`, 'error');
-      }
-    } catch (err: any) {
-      addToast(`Error submitting manual payout: ${err.message || 'Network exception'}`, 'error');
-      throw err;
-    }
+  const handleManualSettlementSubmit = async () => {
+    const res = await AdminService.runSettlementCycle();
+    addToast(
+      res.skipped ? 'This week is already calculated. See Payouts & Settlements.' : `${res.created ?? 0} seller settlement(s) calculated. Pay them from Payouts & Settlements.`,
+      'success'
+    );
   };
 
   const filtered = vendorSummaries.filter((v) => {
@@ -208,7 +202,7 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <DollarSign className="w-3.5 h-3.5" />
-                            Settle Funds
+                            Calculate
                           </button>
                         </div>
                       </td>

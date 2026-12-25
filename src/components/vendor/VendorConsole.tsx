@@ -13,6 +13,7 @@ import { VendorAppDownload } from './VendorAppDownload';
 import { VendorInventory } from './VendorInventory';
 import { VendorStoreComingSoon } from './VendorStoreComingSoon';
 import { VendorOnboardingFlow } from './VendorOnboardingFlow';
+import { VendorOnboardingFee } from './VendorOnboardingFee';
 import { RoleGuard } from '../../guards/RoleGuard';
 import { useVendor } from '../../hooks/useVendor';
 import { BioCartLoader } from '../ui/BioCartLoader';
@@ -22,6 +23,7 @@ import { VENDOR_LIFECYCLE_LABELS } from '../../utils/authz';
 const VALID_VENDOR_SECTIONS: VendorSection[] = [
   'dashboard',
   'onboarding',
+  'onboarding-fee',
   'products',
   'catalog',
   'orders',
@@ -215,6 +217,7 @@ const VendorConsoleContent: React.FC = () => {
             />
           </div>
         );
+      case 'onboarding-fee': return <VendorOnboardingFee vendorId={vendorId} onNavigateSection={handleSectionChange} />;
       case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} />;
       case 'catalog': return <UploadCatalog />;
       case 'orders': return <VendorOrders />;

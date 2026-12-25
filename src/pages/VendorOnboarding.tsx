@@ -29,7 +29,7 @@ const benefits = [
   },
   {
     title: 'Transparent Weekly Settlements',
-    text: 'Automated Tuesday settlement cycles with clear order-level commission, courier, and adjustment visibility in your Vendor Wallet.',
+    text: 'Tuesday settlement cycles with clear order-level commission, courier, and adjustment visibility in your Vendor Wallet.',
   },
   {
     title: 'Admin-Curated Quality Trust',
@@ -143,6 +143,10 @@ const faqs = [
   [
     'How do pricing, commission, and Tuesday settlements work?',
     'You provide Original Price, MRP, and BioCart Selling Price during catalog submission. Your agreed commission percentage is set in your vendor profile, and eligible delivered earnings are batched every Tuesday with UTR tracking.',
+  ],
+  [
+    'Is there a fee to join?',
+    'Yes, a one-time onboarding fee of ₹5,000. You pay it online after your details, logo and products are uploaded. If you have a coupon code, enter it on the payment page.',
   ],
   [
     'What if I have an existing customer account with BioCart?',
