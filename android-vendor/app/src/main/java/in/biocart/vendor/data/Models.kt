@@ -21,6 +21,8 @@ data class VendorProfile(
     val bankMasked: String = "",
     val bankStatus: String = "",
     val rejectionReason: String = "",
+    /** "due" when the one-time ₹5,000 onboarding fee is still unpaid. */
+    val onboardingFeeStatus: String = "",
     val ekartPickupAlias: String = "",
     val notifyOrders: Boolean = true,
     val notifyLowStock: Boolean = true,

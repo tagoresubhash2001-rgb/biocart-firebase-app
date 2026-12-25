@@ -147,6 +147,7 @@ class VendorRepository(
             }.orEmpty(),
             bankStatus = (data["settlement"] as? Map<*, *>)?.get("verificationStatus")?.toString().orEmpty(),
             rejectionReason = data["rejectionReason"]?.toString().orEmpty(),
+            onboardingFeeStatus = ((data["onboardingFee"] as? Map<*, *>)?.get("status"))?.toString().orEmpty(),
             ekartPickupAlias = data["ekartPickupAlias"]?.toString().orEmpty(),
             notifyOrders = notif?.get("orders") as? Boolean ?: true,
             notifyLowStock = notif?.get("lowStock") as? Boolean ?: true,

@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ fun DashboardScreen(
     onTriggerUpdate: () -> Unit = {}
 ) {
     val vendor = state.vendor
+    val context = LocalContext.current
     val pendingOrders = state.orders.count { it.status in listOf("new", "accepted", "processing", "packed") }
     val pendingCatalog = state.submissions.count { it.status in listOf("PENDING_REVIEW", "UNDER_REVIEW", "REVISION_REQUIRED") }
     val lowStock = state.mergedProducts.count { it.isLowStock }
@@ -49,6 +51,32 @@ fun DashboardScreen(
                 title = "Namaste${vendor?.ownerName?.substringBefore(" ")?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()} 👋",
                 subtitle = vendor?.storeName?.ifBlank { null } ?: "Your BioCart store"
             )
+        }
+
+        if (vendor?.onboardingFeeStatus == "due") {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        // Open in the phone's browser (not a WebView) so UPI apps can open for payment.
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://biocart.in/vendor/onboarding-fee")
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    colors = CardDefaults.cardColors(containerColor = `in`.biocart.vendor.ui.theme.SaffronSoft),
+                    border = BorderStroke(1.dp, `in`.biocart.vendor.ui.theme.Saffron),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("Pay onboarding fee to go live", fontWeight = FontWeight.Bold, color = `in`.biocart.vendor.ui.theme.Plum, fontSize = 13.sp)
+                        Text("One-time ₹5,000 (coupon RTIH gives 50% off). Tap to pay securely on biocart.in.", fontSize = 12.sp, color = BioCartMuted)
+                    }
+                }
+            }
         }
 
         if (AppUpdateEvaluator.isUpdateAvailable(state.appUpdate.installedVersionCode, state.appUpdate.latestRelease)) {
