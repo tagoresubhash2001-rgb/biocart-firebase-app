@@ -95,3 +95,36 @@ test('cancelled after shipping: the courier charge stays the seller\'s cost', ()
   assert.equal(w.pending, 0);
   assert.equal(w.adjustmentDue, 10620);
 });
+
+// ₹100 product, 15% commission → ₹85 share; the EKART parcel costs ₹106.20.
+const SMALL = (courier) => ({ vendorPayablePaise: 8500, commissionBasePaise: 10000, commissionPaise: 1500, commissionRateBps: 1500, subtotalPaise: 10000, courierChargePaise: courier });
+const delivered = (courier) => {
+  const t = fakeTx();
+  ledger.bookOrderAllocation(t, ORDER, [{ vendorId: 'v1', data: SMALL(0) }]);
+  ledger.bookCourierCharge(t, ORDER.id, 'v1', 'hold', courier, 'pending');
+  ledger.bookEarningsEligible(t, ORDER.id, 'v1', ledger.shareAfterCourierPaise(SMALL(courier)));
+  return t;
+};
+const buckets = (t) => { const w = t.wallet('v1'); return [w.pending || 0, w.available || 0, w.adjustmentDue || 0]; };
+
+test('courier costs more than the share: nothing payable, the shortfall comes off the next payout, pending is not left negative', () => {
+  assert.deepEqual(buckets(delivered(10620)), [0, 0, 2120]);
+});
+
+test('refund after delivery with a shortfall: the seller owes the courier charge once', () => {
+  const t = delivered(10620);
+  ledger.bookSubOrderReversal(t, 'RF3', ORDER.id, 'v1', SMALL(10620), 'eligible');
+  assert.deepEqual(buckets(t), [0, 0, 10620]);
+  const paid = delivered(10620);
+  ledger.bookSubOrderReversal(paid, 'RF4', ORDER.id, 'v1', SMALL(10620), 'in_settlement');
+  assert.deepEqual(buckets(paid), [0, 0, 10620]);
+});
+
+test('courier corrected after delivery: available never goes below zero, and correcting it back restores the wallet', () => {
+  const t = delivered(5000);
+  assert.deepEqual(buckets(t), [0, 3500, 0]);
+  ledger.bookCourierCharge(t, ORDER.id, 'v1', 'correction', 5620, 'eligible', '_1', 3500);
+  assert.deepEqual(buckets(t), [0, 0, 2120]);
+  ledger.bookCourierCharge(t, ORDER.id, 'v1', 'correction', -5620, 'eligible', '_2', -2120);
+  assert.deepEqual(buckets(t), [0, 3500, 0]);
+});

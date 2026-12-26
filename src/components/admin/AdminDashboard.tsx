@@ -52,10 +52,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [reviews, setReviews] = useState<Review[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [vendorOrders, setVendorOrders] = useState<any[]>([]);
   const [wallets, setWallets] = useState<any[]>([]);
   const [settlements, setSettlements] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [financialLedger, setFinancialLedger] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -87,13 +87,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       setOrders(list);
       checkLoaded();
     });
+    const unsubVendorOrders = AdminService.subscribeToVendorOrders((list) => {
+      setVendorOrders(list);
+      checkLoaded();
+    });
     const unsubWallets = AdminService.subscribeToVendorWallets((list) => setWallets(list));
     const unsubSettlements = AdminService.subscribeToSettlements((list) => setSettlements(list));
     const unsubLogs = AdminService.subscribeToAuditLogs((list) => setAuditLogs(list));
-    const unsubLedger = AdminService.subscribeToFinancialLedger((list) => {
-      setFinancialLedger(list);
-      checkLoaded();
-    });
 
     return () => {
       unsubProducts();
@@ -102,10 +102,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       unsubReviews();
       unsubUsers();
       unsubOrders();
+      unsubVendorOrders();
       unsubWallets();
       unsubSettlements();
       unsubLogs();
-      unsubLedger();
     };
   }, []);
 
@@ -140,28 +140,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     return rawDate >= dateRange.start.getTime() && rawDate <= dateRange.end.getTime();
   });
 
-  // Filter comparison orders
-  const comparisonOrders = orders.filter((o) => {
-    const rawDate = o.createdAt?.seconds 
-      ? o.createdAt.seconds * 1000 
-      : new Date(o.createdAt || o.date || 0).getTime();
-    return rawDate >= prevDateRange.start.getTime() && rawDate <= prevDateRange.end.getTime();
-  });
-
   // Calculate authoritative 15 marketplace metrics for selected period
   const financialSummary: MarketplaceFinancialSummary = AnalyticsService.aggregateMarketplaceFinancials(
-    filteredOrders,
+    orders,
+    vendorOrders,
     wallets,
     settlements,
-    financialLedger,
     dateRange
   );
 
   const prevSummary: MarketplaceFinancialSummary = AnalyticsService.aggregateMarketplaceFinancials(
-    comparisonOrders,
+    orders,
+    vendorOrders,
     wallets,
     settlements,
-    financialLedger,
     prevDateRange
   );
 
@@ -293,7 +285,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           </div>
           <div className="mt-3">
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {formatRupees(financialSummary.grossProductSalesPaise - financialSummary.refundsAndChargebacksPaise)}
+              {formatRupees(financialSummary.netProductSalesPaise)}
             </h2>
             <p className="text-[11px] text-slate-500 mt-1">Excludes cancelled & refunded items</p>
           </div>
@@ -335,7 +327,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
               {formatRupees(financialSummary.vendorWalletLiabilitiesPaise)}
             </h2>
-            <p className="text-[11px] text-slate-500 mt-1">Available + Pending + Settling obligations</p>
+            <p className="text-[11px] text-slate-500 mt-1">What BioCart owes sellers now</p>
           </div>
         </div>
       </div>
@@ -380,8 +372,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               <span className="font-semibold text-slate-700">-{formatRupees(financialSummary.platformFundedDiscountsPaise)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-600">Gateway Fees (2%+GST):</span>
-              <span className="font-semibold text-slate-700">-{formatRupees(financialSummary.gatewayProcessingFeesPaise + financialSummary.gatewayFeeGstPaise)}</span>
+              <span className="text-slate-600">Cashfree Fees (actual, incl. GST):</span>
+              <span className="font-semibold text-slate-700">-{formatRupees(financialSummary.gatewayProcessingFeesPaise)}</span>
             </div>
           </div>
         </div>
@@ -402,7 +394,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               <span className="font-bold text-blue-700">{formatRupees(financialSummary.payoutsProcessingPaise)}</span>
             </div>
             <div className="flex justify-between font-bold text-emerald-800 pt-1 border-t border-slate-200">
-              <span>Available Liquid Balance:</span>
+              <span title="All time: customer payments − refunds − Cashfree fees − seller payouts. EKART recharges are not deducted.">Customer money left (all time):</span>
               <span className="text-sm">{formatRupees(financialSummary.availablePlatformFundsPaise)}</span>
             </div>
           </div>
@@ -411,6 +403,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
 
       {/* Authoritative Real-Time Analytics Charts */}
       <RealTimeAnalyticsCharts
+        vendorOrders={vendorOrders}
         orders={filteredOrders}
         categories={categories}
         products={products}

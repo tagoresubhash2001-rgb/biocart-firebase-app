@@ -125,126 +125,22 @@ export const AdminSettings: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                   <Percent className="w-4 h-4 text-emerald-600" />
-                  Marketplace Commission & Gateway Fee Architecture
+                  How each order's money is split
                 </h3>
-                <p className="text-xs text-slate-500">Configures single authoritative ledger calculations for platform earnings and vendor split payouts.</p>
+                <p className="text-xs text-slate-500">These rules are fixed in the system and apply to every order.</p>
               </div>
               <span className="text-[11px] font-mono px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md font-semibold">
                 Basis: Integer Paise Math
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Commission Calculation Basis</label>
-                <select
-                  value={settings.financialPolicy?.commissionBasis || 'net_after_gateway_fee'}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      commissionBasis: e.target.value as any
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-medium"
-                >
-                  <option value="net_after_gateway_fee">Net After Gateway Fee (Gross - Gateway Fee)</option>
-                  <option value="gross_order_value">Gross Order Value (Full Product Line Total)</option>
-                </select>
-                <p className="text-[10px] text-slate-500 mt-1">Controls whether platform commission is deducted before or after payment gateway costs.</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Coupon Funding Responsibility</label>
-                <select
-                  value={settings.financialPolicy?.couponFunding || 'platform'}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      couponFunding: e.target.value as any
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-medium"
-                >
-                  <option value="platform">100% Platform Funded (Absorbed by BioCart)</option>
-                  <option value="vendor">100% Vendor Funded (Deducted from Vendor Share)</option>
-                  <option value="shared">50% / 50% Shared Absorption</option>
-                </select>
-                <p className="text-[10px] text-slate-500 mt-1">Defines who absorbs the cost when customers apply discount promo codes.</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Default Platform Commission Rate (%)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={settings.defaultCommission}
-                  onChange={(e) => setSettings({ ...settings, defaultCommission: Number(e.target.value) })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">Applied to standard vendors unless overridden by vendor-specific contract rate.</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Gateway Processing Fee Rate (BPS)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="1000"
-                  value={settings.financialPolicy?.gatewayFeeRateBps ?? 200}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      gatewayFeeRateBps: Number(e.target.value)
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">200 Basis Points = 2.00% (Standard Cashfree Payments gateway rate).</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">GST on Platform Commission (BPS)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="3000"
-                  value={settings.financialPolicy?.commissionGstRateBps ?? 1800}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      commissionGstRateBps: Number(e.target.value)
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">1800 Basis Points = 18.00% Statutory GST collected on platform fees.</p>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">GST on Gateway Processing Fee (BPS)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="3000"
-                  value={settings.financialPolicy?.gatewayFeeTaxRateBps ?? 1800}
-                  onChange={(e) => setSettings({
-                    ...settings,
-                    financialPolicy: {
-                      ...(settings.financialPolicy || DEFAULT_STORE_SETTINGS.financialPolicy!),
-                      gatewayFeeTaxRateBps: Number(e.target.value)
-                    }
-                  })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-bold"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">1800 Basis Points = 18% GST charged on payment gateway fees.</p>
-              </div>
-            </div>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-700">
+              <li>Commission is each seller&rsquo;s own rate (Vendors &rarr; Commercials), on the item price after any coupon the seller made.</li>
+              <li>A coupon made by BioCart is paid by BioCart. A coupon made by a seller is paid by that seller.</li>
+              <li>The EKART courier charge comes out of the seller&rsquo;s share.</li>
+              <li>Cashfree&rsquo;s real fee is recorded for each order and paid by BioCart, never by the seller.</li>
+              <li>Prices include all taxes. No GST is added to prices or commission.</li>
+            </ul>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2 text-xs text-slate-600">

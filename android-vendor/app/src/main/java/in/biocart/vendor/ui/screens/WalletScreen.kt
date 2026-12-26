@@ -46,7 +46,7 @@ fun WalletScreen(state: VendorUiState) {
                         Text(
                             "Each order adds your share to Pending, and its EKART courier charge is taken from Pending. " +
                                 "When a courier charge (for example for a cancelled, returned or test order) is bigger than the order money still pending, " +
-                                "Pending shows a minus amount. It evens out as your next orders are delivered. " +
+                                "Pending shows a minus amount until that order is delivered or closed. " +
                                 "Anything still owed (Adjustment due: ${formatPaise(w.adjustmentDuePaise)}) is taken from a later Tuesday payout — you never pay BioCart separately.",
                             fontSize = 12.sp
                         )
@@ -70,7 +70,7 @@ fun WalletScreen(state: VendorUiState) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KpiCard("Adjustment due", formatPaise(w.adjustmentDuePaise), "Taken from a later payout", modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Berry, tint = `in`.biocart.vendor.ui.theme.BerrySoft)
-                KpiCard("Lifetime Gross", formatPaise(w.lifetimeGrossPaise), modifier = Modifier.weight(1f))
+                KpiCard("Total sales", formatPaise(w.lifetimeGrossPaise), modifier = Modifier.weight(1f))
             }
         }
 
@@ -156,9 +156,9 @@ fun WalletScreen(state: VendorUiState) {
                             Text(ledgerLabel(entry.entryType), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Text(entry.description.ifBlank { entry.orderNumber.orEmpty() }, fontSize = 12.sp, color = BioCartMuted, maxLines = 2)
                         }
-                        val sign = if (entry.direction == "credit") "+" else "-"
+                        val sign = when (entry.direction) { "credit" -> "+"; "debit" -> "-"; else -> "" }
                         Text(
-                            "$sign${formatPaise(entry.amountPaise)}",
+                            "$sign${formatPaise(kotlin.math.abs(entry.amountPaise))}",
                             fontWeight = FontWeight.Bold,
                             color = if (entry.direction == "credit") `in`.biocart.vendor.ui.theme.Leaf else `in`.biocart.vendor.ui.theme.Berry
                         )
@@ -176,6 +176,7 @@ fun ledgerLabel(type: String): String = when (type) {
     "courier_charge", "courier_charge_held", "courier_charge_adjusted" -> "EKART courier charge"
     "courier_charge_released" -> "Courier charge returned"
     "courier_rto_charge" -> "EKART return (RTO) charge"
-    "vendor_payout", "settlement_payout" -> "Tuesday payout"
+    "vendor_payout", "settlement_payout", "vendor_payout_disbursed" -> "Tuesday payout"
+    "vendor_payout_returned" -> "Payout returned by bank"
     else -> type.replace("_", " ").replaceFirstChar { it.uppercase() }
 }

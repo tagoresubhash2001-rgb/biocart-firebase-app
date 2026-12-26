@@ -11,6 +11,7 @@ import {
   Calendar,
   ExternalLink
 } from 'lucide-react';
+import { isSellerLedgerLine, ledgerAmountText } from '../../utils/sellerMoney';
 
 interface VendorLedgerDrawerProps {
   vendorId: string;
@@ -33,7 +34,7 @@ export const VendorLedgerDrawer: React.FC<VendorLedgerDrawerProps> = ({
   if (!isOpen) return null;
 
   // Filter entries for this vendor
-  const vendorEntries = ledgerEntries.filter((e) => e.vendorId === vendorId);
+  const vendorEntries = ledgerEntries.filter((e) => e.vendorId === vendorId && isSellerLedgerLine(e));
 
   const filtered = vendorEntries.filter((e) => {
     const matchesType = typeFilter === 'all' || e.entryType === typeFilter;
@@ -90,7 +91,7 @@ export const VendorLedgerDrawer: React.FC<VendorLedgerDrawerProps> = ({
             >
               <option value="all">All Types</option>
               <option value="vendor_payout_disbursed">Disbursed Payouts</option>
-              <option value="vendor_payout_failed">Failed / Reversed Payouts</option>
+              <option value="vendor_payout_returned">Returned Payouts</option>
               <option value="pending_earnings_cleared">Earnings Cleared</option>
               <option value="refund_reversal">Refund Reversals</option>
             </select>
@@ -105,7 +106,6 @@ export const VendorLedgerDrawer: React.FC<VendorLedgerDrawerProps> = ({
             ) : (
               filtered.map((item) => {
                 const isCredit = item.direction === 'credit';
-                const amt = Number(item.amountPaise || 0) / 100;
                 return (
                   <div key={item.id} className="p-4 hover:bg-slate-50/70 transition-colors text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
@@ -116,7 +116,7 @@ export const VendorLedgerDrawer: React.FC<VendorLedgerDrawerProps> = ({
                         <span className="font-mono font-bold text-slate-900 text-[11px]">{item.id}</span>
                       </div>
                       <span className={`font-bold font-mono text-sm ${isCredit ? 'text-emerald-700' : 'text-slate-900'}`}>
-                        {isCredit ? '+' : '-'}₹{amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        {ledgerAmountText(item)}
                       </span>
                     </div>
 

@@ -79,12 +79,18 @@ export function bookOrderAllocation(t: Transaction, order: any, subOrders: Array
 
 /** What the vendor actually receives for a sub-order: their share minus the EKART courier charge(s). */
 export function netPayablePaise(so: any): number {
-  return Math.max(0, (Number(so?.vendorPayablePaise) || 0) - (Number(so?.courierChargePaise) || 0));
+  return Math.max(0, shareAfterCourierPaise(so));
+}
+
+/** Share minus courier charge(s). Below zero when the courier costs more than the seller's share. */
+export function shareAfterCourierPaise(so: any): number {
+  return (Number(so?.vendorPayablePaise) || 0) - (Number(so?.courierChargePaise) || 0);
 }
 
 /**
  * EKART courier charge (forward or RTO) is the vendor's cost: it is taken from the vendor's money for
  * this order, from whichever bucket that money is in now. Deterministic id = booked once.
+ * shareBeforePaise = shareAfterCourierPaise() before this charge; needed once the order is delivered.
  */
 export type CourierEntryKind = 'forward' | 'rto' | 'correction' | 'hold' | 'adjust' | 'release';
 const COURIER_ENTRY: Record<CourierEntryKind, { type: string; label: string }> = {
@@ -99,14 +105,19 @@ const COURIER_ENTRY: Record<CourierEntryKind, { type: string; label: string }> =
   release: { type: 'courier_charge_released', label: 'delivery charge hold released' },
 };
 
-export function bookCourierCharge(t: Transaction, orderId: string, vendorId: string, kind: CourierEntryKind, amountPaise: number, state: EarningsState, idSuffix = '') {
+export function bookCourierCharge(t: Transaction, orderId: string, vendorId: string, kind: CourierEntryKind, amountPaise: number, state: EarningsState, idSuffix = '', shareBeforePaise = Math.max(0, amountPaise)) {
   if (!amountPaise) return;
   const w: Record<string, any> = { updatedAt: nowIso(), lifetimeCourierCharges: FieldValue.increment(amountPaise) };
   let bucket = 'pending';
   if (state === 'pending' || state === 'awaiting_cod_remittance') {
     w.pending = FieldValue.increment(-amountPaise); w.pendingBalance = FieldValue.increment(-amountPaise);
   } else if (state === 'eligible') {
-    w.available = FieldValue.increment(-amountPaise); w.availableBalance = FieldValue.increment(-amountPaise); bucket = 'available';
+    // `available` holds this order's share only down to zero; anything beyond that is owed from the next payout.
+    const after = shareBeforePaise - amountPaise;
+    const available = Math.max(0, after) - Math.max(0, shareBeforePaise);
+    const owed = Math.max(0, -after) - Math.max(0, -shareBeforePaise);
+    w.available = FieldValue.increment(available); w.availableBalance = FieldValue.increment(available); bucket = 'available';
+    if (owed) w.adjustmentDue = FieldValue.increment(owed);
   } else {
     w.adjustmentDue = FieldValue.increment(amountPaise); bucket = 'adjustment_due';
   }
@@ -119,16 +130,26 @@ export function bookCourierCharge(t: Transaction, orderId: string, vendorId: str
   t.set(companyRef(), { courierChargesFromVendorsPaise: FieldValue.increment(amountPaise), updatedAt: nowIso() }, { merge: true });
 }
 
-/** Move a delivered sub-order's earnings from pending → available (eligible for the next cycle). */
-export function bookEarningsEligible(t: Transaction, orderId: string, vendorId: string, payablePaise: number) {
+/**
+ * Move a delivered sub-order's earnings from pending → available (eligible for the next cycle).
+ * When the courier cost more than the seller's share, nothing becomes available and the shortfall moves
+ * from pending to adjustmentDue, so the next payout recovers it instead of leaving a minus in pending.
+ */
+export function bookEarningsEligible(t: Transaction, orderId: string, vendorId: string, sharePaise: number) {
+  const payablePaise = Math.max(0, sharePaise);
+  const shortfall = payablePaise - sharePaise;
   entry(t, `${orderId}_${vendorId}_eligible`, {
     orderId, orderNumber: orderId, vendorId, account: `vendor:${vendorId}`,
     entryType: 'pending_earnings_cleared', direction: 'transfer', bucket: 'available', status: 'settled',
-    amountPaise: payablePaise, description: `Order ${orderId}: delivered — earnings eligible for weekly settlement`,
+    amountPaise: payablePaise,
+    description: shortfall > 0
+      ? `Order ${orderId}: delivered — courier cost ₹${rupees(shortfall)} more than the seller's share; deducted from the next payout`
+      : `Order ${orderId}: delivered — earnings eligible for weekly settlement`,
   });
   t.set(walletRef(vendorId), {
-    pending: FieldValue.increment(-payablePaise),
-    pendingBalance: FieldValue.increment(-payablePaise),
+    pending: FieldValue.increment(-sharePaise),
+    pendingBalance: FieldValue.increment(-sharePaise),
+    ...(shortfall > 0 ? { adjustmentDue: FieldValue.increment(shortfall) } : {}),
     available: FieldValue.increment(payablePaise),
     availableBalance: FieldValue.increment(payablePaise),
     updatedAt: nowIso(),
@@ -141,7 +162,10 @@ export function bookSubOrderReversal(
 ) {
   const share = so.vendorPayablePaise || 0;
   const courier = Number(so.courierChargePaise) || 0;
-  const payable = share - courier; // what is currently sitting in the vendor's wallet for this order
+  const payable = share - courier; // what this order added to `pending`
+  // After delivery `available` holds only what was above zero; a shortfall is already in adjustmentDue.
+  const inWallet = Math.max(0, payable);
+  const alreadyOwed = inWallet - payable;
   const commission = so.commissionPaise || 0;
   if (state === 'none' || state === 'reversed') return;
   const w: Record<string, any> = {
@@ -152,18 +176,18 @@ export function bookSubOrderReversal(
   if (state === 'pending' || state === 'awaiting_cod_remittance') {
     w.pending = FieldValue.increment(-payable); w.pendingBalance = FieldValue.increment(-payable);
   } else if (state === 'eligible') {
-    w.available = FieldValue.increment(-payable); w.availableBalance = FieldValue.increment(-payable); bucket = 'available';
+    w.available = FieldValue.increment(-inWallet); w.availableBalance = FieldValue.increment(-inWallet); bucket = 'available';
   } else {
-    // already inside a settlement or paid out → recover from the next cycle
-    w.adjustmentDue = FieldValue.increment(payable); bucket = 'adjustment_due';
+    bucket = 'adjustment_due'; // already inside a settlement or paid out → recover from the next cycle
   }
   // The courier was already used, so its charge stays the seller's cost even though the sale is reversed:
   // it is recovered from the next settlement.
-  if (courier > 0) w.adjustmentDue = FieldValue.increment(courier + (bucket === 'adjustment_due' ? payable : 0));
+  const owed = bucket === 'pending' ? courier : courier - alreadyOwed + (bucket === 'adjustment_due' ? inWallet : 0);
+  if (owed !== 0) w.adjustmentDue = FieldValue.increment(owed);
   t.set(walletRef(vendorId), w, { merge: true });
   entry(t, `${refundId}_${vendorId}_reversal`, {
     orderId, orderNumber: orderId, vendorId, refundId, account: `vendor:${vendorId}`,
-    entryType: 'refund_reversal', direction: 'debit', bucket, status: 'settled', amountPaise: payable,
+    entryType: 'refund_reversal', direction: 'debit', bucket, status: 'settled', amountPaise: inWallet,
     description: `Refund ${refundId}: vendor share reversed (${bucket === 'adjustment_due' ? 'deducted from next settlement' : 'removed from ' + bucket})`,
   });
   if (commission > 0) {

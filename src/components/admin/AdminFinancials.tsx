@@ -37,6 +37,7 @@ export const AdminFinancials: React.FC = () => {
   const [settlements, setSettlements] = useState<any[]>([]);
   const [financialLedger, setFinancialLedger] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [vendorOrders, setVendorOrders] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,6 +61,8 @@ export const AdminFinancials: React.FC = () => {
       setVendors(list);
       checkLoaded();
     });
+
+    const unsubVendorOrders = AdminService.subscribeToVendorOrders(setVendorOrders);
 
     const unsubWallets = AdminService.subscribeToVendorWallets((list) => {
       setWallets(list);
@@ -88,6 +91,7 @@ export const AdminFinancials: React.FC = () => {
     return () => {
       unsubOrders();
       unsubVendors();
+      unsubVendorOrders();
       unsubWallets();
       unsubSettlements();
       unsubLedger();
@@ -111,18 +115,20 @@ export const AdminFinancials: React.FC = () => {
 
   // Calculate 15 Marketplace Financial Metrics
   const financialSummary: MarketplaceFinancialSummary = AnalyticsService.aggregateMarketplaceFinancials(
-    filteredOrders,
+    orders,
+    vendorOrders,
     wallets,
     settlements,
-    financialLedger
+    dateRange
   );
 
   // Build Vendor Summaries
   const vendorSummaries: VendorFinancialSummary[] = AnalyticsService.buildVendorFinancialSummaries(
     vendors,
+    vendorOrders,
     wallets,
     settlements,
-    filteredOrders
+    dateRange
   );
 
   return (
@@ -245,6 +251,7 @@ export const AdminFinancials: React.FC = () => {
 
           {activeTab === 'analytics' && (
             <RealTimeAnalyticsCharts
+          vendorOrders={vendorOrders}
               orders={filteredOrders}
               categories={categories}
               products={products}

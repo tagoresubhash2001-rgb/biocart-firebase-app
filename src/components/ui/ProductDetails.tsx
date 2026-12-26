@@ -578,7 +578,7 @@ export const ProductDetails: React.FC = () => {
                 {product.vendorName || 'BioCart Direct Partner'}
               </p>
               <p className="text-[10px] text-slate-500">
-                100% Certified Direct Supplier • GST Verified
+                100% Certified Direct Supplier
               </p>
             </div>
 

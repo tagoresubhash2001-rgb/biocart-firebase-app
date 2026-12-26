@@ -1404,10 +1404,13 @@ export const Dashboard: React.FC = () => {
                         <span>Shipping Charges</span>
                         <span>₹{selectedOrderDetails.shippingAmount || 0}</span>
                       </div>
-                      <div className="flex justify-between">
-                        <span>GST / Taxes</span>
-                        <span>₹{selectedOrderDetails.taxAmount || 0}</span>
-                      </div>
+                      {selectedOrderDetails.discountAmount > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Coupon{selectedOrderDetails.couponCode ? ` ${selectedOrderDetails.couponCode}` : ''}</span>
+                          <span>-₹{selectedOrderDetails.discountAmount}</span>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-slate-500">Prices include all taxes.</p>
                       <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
                         <span>Total Paid</span>
                         <span className="text-emerald-700">₹{selectedOrderDetails.totalAmount || selectedOrderDetails.total || 0}</span>

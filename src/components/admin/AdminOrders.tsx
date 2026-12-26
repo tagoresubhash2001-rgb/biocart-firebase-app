@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { formatPaise } from '../../utils/sellerMoney';
+import { SellerMoneyLines } from '../ui/SellerMoneyLines';
 import { AdminService } from '../../services/AdminService';
 import { functions, db } from '../../config/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
@@ -246,7 +248,7 @@ export const AdminOrders: React.FC = () => {
                 <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-200">
                   <div className="flex justify-between"><span>Payment</span><span className="font-bold uppercase">{selectedOrder.paymentMethod} · {selectedOrder.paymentStatus}</span></div>
                   {selectedOrder.paymentReference && <div className="flex justify-between"><span>Cashfree ref</span><span className="font-mono">{selectedOrder.paymentReference}</span></div>}
-                  {selectedOrder.financialSummary && <div className="flex justify-between"><span>Gateway fee</span><span>{selectedOrder.financialSummary.gatewayFeeStatus === 'reconciled' ? `₹${(selectedOrder.financialSummary.gatewayFeePaise || 0) / 100}` : 'pending reconciliation'}</span></div>}
+                  {selectedOrder.financialSummary && <div className="flex justify-between"><span>Cashfree fee (paid by BioCart)</span><span>{selectedOrder.financialSummary.gatewayFeeStatus === 'reconciled' ? formatPaise(selectedOrder.financialSummary.gatewayFeePaise) : 'pending reconciliation'}</span></div>}
                   {selectedOrder.refundIds?.length > 0 && <div className="flex justify-between"><span>Refunds</span><span className="font-mono">{selectedOrder.refundIds.join(', ')}</span></div>}
                   {selectedOrder.paymentDiscrepancy && <div className="text-rose-600 font-bold">Payment discrepancy: {selectedOrder.paymentDiscrepancyReason}</div>}
                 </div>
@@ -279,22 +281,7 @@ export const AdminOrders: React.FC = () => {
                         <span className="font-bold text-slate-900">{so.vendorStoreName || so.vendorId}</span>
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold uppercase text-[10px]">{so.status}</span>
                       </div>
-                      <div className="flex justify-between text-slate-500">
-                        <span>Items ₹{so.subtotal} · commission {so.commissionPercent}% (₹{so.commissionAmount})</span>
-                        <span>Vendor share ₹{so.vendorPayable}</span>
-                      </div>
-                      {((so.courierCharges?.forward || so.courierChargePaise || so.courier?.heldPaise || so.courier?.estimatedChargePaise) != null) && (
-                        <div className="flex justify-between text-amber-700 font-medium">
-                          <span>Courier hold (EKART{so.courier?.billableWeightGrams ? ` ${(so.courier.billableWeightGrams / 1000).toFixed(1)}kg` : ''}):</span>
-                          <span>-₹{(((so.courierCharges?.forward ?? so.courierChargePaise ?? so.courier?.heldPaise ?? so.courier?.estimatedChargePaise) || 0) / 100).toFixed(2)}</span>
-                        </div>
-                      )}
-                      {(so.netPayout != null || so.netPayoutPaise != null) && (
-                        <div className="flex justify-between font-bold text-emerald-700">
-                          <span>Net seller payout:</span>
-                          <span>₹{(so.netPayout != null ? so.netPayout : (so.netPayoutPaise / 100)).toFixed(2)}</span>
-                        </div>
-                      )}
+                      <SellerMoneyLines order={so} />
                       <div className="flex justify-between text-slate-500"><span>Earnings: {so.earnings?.state || '—'}</span><span>{so.awbNumber ? `AWB ${so.awbNumber}` : so.shipmentStatus}</span></div>
                       {so.needsAdminAction && <div className="text-amber-700 font-semibold">{so.needsAdminAction}</div>}
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -343,7 +330,7 @@ export const AdminOrders: React.FC = () => {
                         <p className="font-semibold text-slate-900">{it.name}</p>
                         <p className="text-[11px] text-slate-400">Qty: {it.qty || it.quantity || 1} • Rate: ₹{it.price || 0} • Vendor: {it.vendorId || 'biocart'}</p>
                       </div>
-                      <span className="font-bold text-slate-800">₹{(it.price || 0) * (it.qty || it.quantity || 1)}</span>
+                      <span className="font-bold text-slate-800">{formatPaise((it.price || 0) * (it.qty || it.quantity || 1) * 100)}</span>
                     </div>
                   ))}
                 </div>
@@ -353,23 +340,19 @@ export const AdminOrders: React.FC = () => {
               <div className="p-4 border border-slate-200 rounded-xl space-y-1.5 text-xs text-slate-600 bg-white">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
-                  <span>₹{selectedOrder.subtotal || 0}</span>
+                  <span>{formatPaise((selectedOrder.subtotal || 0) * 100)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Discount / Coupon</span>
-                  <span>-₹{selectedOrder.discountAmount || 0}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>GST / Tax</span>
-                  <span>₹{selectedOrder.taxAmount || 0}</span>
+                  <span>-{formatPaise((selectedOrder.discountAmount || 0) * 100)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Shipping Fee</span>
-                  <span>₹{selectedOrder.shippingAmount || 0}</span>
+                  <span>{formatPaise((selectedOrder.shippingAmount || 0) * 100)}</span>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
                   <span>Total Amount</span>
-                  <span className="text-emerald-700">₹{selectedOrder.totalAmount || 0}</span>
+                  <span className="text-emerald-700">{formatPaise((selectedOrder.totalAmount || 0) * 100)}</span>
                 </div>
               </div>
 

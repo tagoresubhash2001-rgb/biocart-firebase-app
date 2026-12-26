@@ -184,7 +184,7 @@ export const VendorDetailsDrawer: React.FC<VendorDetailsDrawerProps> = ({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div>
                 <span className="text-slate-500 block">Platform Commission:</span>
-                <span className="font-bold text-emerald-700 text-sm">{(vendor.commission?.baseRateBps || 1000) / 100}%</span>
+                <span className="font-bold text-emerald-700 text-sm">{(vendor.commission?.baseRateBps ?? 1000) / 100}%</span>
               </div>
               <div>
                 <span className="text-slate-500 block">Settlement Bank:</span>

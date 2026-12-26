@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { SellerMoneyLines } from '../ui/SellerMoneyLines';
 import { collectionGroup, query, where, orderBy, onSnapshot, doc, getDoc, arrayUnion } from 'firebase/firestore';
 import { db, functions } from '../../config/firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -663,17 +664,7 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
 
                       {/* Financials & Courier Breakdown */}
                       <td className="p-3 font-mono">
-                        <div className="font-bold text-emerald-700">
-                          Payout: ₹{(o.netPayout != null ? o.netPayout : (o.netPayoutPaise != null ? o.netPayoutPaise / 100 : o.vendorPayable))?.toFixed(2)}
-                        </div>
-                        <div className="text-[10px] text-slate-500">Order: ₹{o.subtotal?.toFixed(2)}</div>
-                        <div className="text-[10px] text-rose-500">Commission: -₹{o.commissionAmount?.toFixed(2)}</div>
-                        {((o.courierCharges?.forward || o.courierChargePaise || o.courier?.heldPaise || o.courier?.estimatedChargePaise) != null) && (
-                          <div className="text-[10px] text-amber-700 font-semibold" title={o.courier?.billableWeightGrams ? `Billable weight: ${(o.courier.billableWeightGrams / 1000).toFixed(2)} kg` : 'EKART parcel courier charge'}>
-                            Courier (EKART): -₹{(((o.courierCharges?.forward ?? o.courierChargePaise ?? o.courier?.heldPaise ?? o.courier?.estimatedChargePaise) || 0) / 100).toFixed(2)}
-                            {o.courier?.billableWeightGrams ? ` (${(o.courier.billableWeightGrams / 1000).toFixed(1)}kg)` : ''}
-                          </div>
-                        )}
+                        <SellerMoneyLines order={o} />
                       </td>
 
                       {/* Workflow State Selector */}
@@ -804,6 +795,14 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
       {/* 4. Packing Slip Modal Component (Phase 3) */}
       {activePackingSlipOrder && (() => {
         const parent = parentOrdersCache[activePackingSlipOrder.orderNumber] || {};
+        const slipOrder = activePackingSlipOrder as any;
+        const slipPaidPaise = Number(slipOrder.customerPaidPaise ?? activePackingSlipOrder.subtotal * 100);
+        const slip = {
+          items: activePackingSlipOrder.subtotal,
+          paid: slipPaidPaise / 100,
+          // COD parcels: the courier collects this seller's items plus, on one parcel, the delivery fee.
+          delivery: slipOrder.fulfilment?.codAmountPaise > 0 ? (slipOrder.fulfilment.codAmountPaise - slipPaidPaise) / 100 : undefined,
+        };
         const shippingAddr = parent.shippingAddress || {};
         const shipment = getShipmentForOrder(activePackingSlipOrder.orderNumber);
         const awb = shipment?.trackingNumber || shipment?.waybill || activePackingSlipOrder.trackingNumber;
@@ -840,8 +839,10 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
               total: it.total || it.price * it.quantity
             }))}
             financials={{
-              subtotal: activePackingSlipOrder.subtotal,
-              totalPayable: activePackingSlipOrder.subtotal,
+              subtotal: slip.items,
+              discount: slip.items - slip.paid,
+              shippingFee: slip.delivery,
+              totalPayable: slip.paid + (slip.delivery || 0),
               paymentMethod: parent.paymentMethod || 'Prepaid',
               paymentStatus: parent.paymentStatus || 'Completed'
             }}

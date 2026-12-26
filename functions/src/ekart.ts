@@ -15,7 +15,7 @@ import {
   verifyEkartHmac, ekartWebhookSecret, normaliseEkartStatus, EkartApiError, pricingEstimate, maskSensitive,
   listAddresses,
 } from './ekartApi';
-import { bookCourierCharge, EarningsState } from './ledger';
+import { bookCourierCharge, EarningsState, shareAfterCourierPaise } from './ledger';
 
 /**
  * Books the EKART courier charge (vendor's cost) on the sub-order and the vendor wallet, once per kind.
@@ -34,10 +34,12 @@ export async function applyCourierCharge(orderId: string, vendorId: string, kind
       // money for this order is not (or no longer) in the wallet: recover from the next settlement
       bookCourierCharge(t, orderId, vendorId, kind, amountPaise, 'settled');
     } else {
-      bookCourierCharge(t, orderId, vendorId, kind, amountPaise, state);
+      bookCourierCharge(t, orderId, vendorId, kind, amountPaise, state, '', shareAfterCourierPaise(so));
     }
+    const net = state === 'reversed' ? 0 : Math.max(0, shareAfterCourierPaise(so) - amountPaise);
     t.update(ref, {
       [`courierCharges.${kind}`]: amountPaise, courierChargePaise: FieldValue.increment(amountPaise),
+      netPayoutPaise: net, netPayout: rupees(net),
       [`courierChargeSource.${kind}`]: source, updatedAt: nowIso(),
     });
     return amountPaise;
@@ -60,9 +62,9 @@ export async function settleCourierActual(orderId: string, vendorId: string, act
     const raw = (so.earnings?.state || 'none') as EarningsState;
     const state: EarningsState = raw === 'none' || raw === 'reversed' ? 'settled' : raw;
     const ts = nowIso();
-    if (delta !== 0) bookCourierCharge(t, orderId, vendorId, hadCharge ? 'adjust' : 'forward', delta, state, hadCharge ? `_${details.awb || Date.now()}` : '');
+    if (delta !== 0) bookCourierCharge(t, orderId, vendorId, hadCharge ? 'adjust' : 'forward', delta, state, hadCharge ? `_${details.awb || Date.now()}` : '', shareAfterCourierPaise(so));
     const totalCourier = (Number(so.courierChargePaise) || 0) + delta;
-    const net = Math.max(0, (Number(so.vendorPayablePaise) || 0) - totalCourier);
+    const net = raw === 'reversed' ? 0 : Math.max(0, (Number(so.vendorPayablePaise) || 0) - totalCourier);
     t.update(ref, {
       'courierCharges.forward': actualPaise, courierChargePaise: FieldValue.increment(delta),
       'courierChargeSource.forward': { ...details, at: ts },
@@ -556,13 +558,13 @@ export const setCourierCharge = onCall({ region: REGION }, async (request) => {
     if (delta === 0) return { changed: false, current };
     const state = (so.earnings?.state || 'none') as EarningsState;
     bookCourierCharge(t, orderId, vendorId, current === 0 && so.courierCharges?.[kind] == null ? kind : 'correction', delta,
-      state === 'none' || state === 'reversed' ? 'settled' : state, `_${Date.now()}`);
+      state === 'none' || state === 'reversed' ? 'settled' : state, `_${Date.now()}`, shareAfterCourierPaise(so));
+    const net = state === 'reversed' ? 0 : Math.max(0, shareAfterCourierPaise(so) - delta);
     t.update(ref, {
       [`courierCharges.${kind}`]: target, courierChargePaise: FieldValue.increment(delta), courierChargeStatus: 'set_by_admin',
       [`courierChargeSource.${kind}`]: { type: 'admin', by: caller.uid, reason, at: nowIso() }, updatedAt: nowIso(),
       ...(kind === 'forward' ? { 'courier.actualChargePaise': target, 'courier.actualCharge': rupees(target), 'courier.status': 'held_actual', 'courier.actualSource': 'admin', 'courier.heldPaise': target } : {}),
-      netPayoutPaise: Math.max(0, (Number(so.vendorPayablePaise) || 0) - (Number(so.courierChargePaise) || 0) - delta),
-      netPayout: rupees(Math.max(0, (Number(so.vendorPayablePaise) || 0) - (Number(so.courierChargePaise) || 0) - delta)),
+      netPayoutPaise: net, netPayout: rupees(net),
     });
     return { changed: true, current, target };
   });

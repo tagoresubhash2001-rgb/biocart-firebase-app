@@ -5,6 +5,7 @@ import { doc, collection, onSnapshot, query, where } from 'firebase/firestore';
 import { Wallet, TrendingUp, DollarSign, Clock, AlertCircle, CheckCircle, Landmark } from 'lucide-react';
 import { WalletEntity } from '../../types';
 import { AdminService } from '../../services/AdminService';
+import { formatPaise as formatMoney, isSellerLedgerLine, ledgerAmountText } from '../../utils/sellerMoney';
 import { BioCartLoader } from '../ui/BioCartLoader';
 
 export const VendorWallet: React.FC = () => {
@@ -42,7 +43,7 @@ export const VendorWallet: React.FC = () => {
     });
 
     const unsubLedger = AdminService.subscribeToFinancialLedger((entries) => {
-      setLedgerEntries(entries);
+      setLedgerEntries(entries.filter(isSellerLedgerLine));
       setLedgerLoading(false);
     }, vendorId);
 
@@ -73,9 +74,7 @@ export const VendorWallet: React.FC = () => {
     );
   }
 
-  const formatMoney = (paise?: number) => {
-    return '₹' + ((paise || 0) / 100).toFixed(2);
-  };
+  const toDeduct = Number((wallet as any).adjustmentDue) || 0;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 p-4">
@@ -92,6 +91,9 @@ export const VendorWallet: React.FC = () => {
           <div>
             <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Available Balance</p>
             <p className="text-2xl font-bold text-charcoal-900">{formatMoney(wallet.available)}</p>
+            {toDeduct > 0 && (
+              <p className="text-[11px] text-amber-800">{formatMoney(toDeduct)} will be deducted. You get {formatMoney(Math.max(0, (wallet.available || 0) - toDeduct))}.</p>
+            )}
           </div>
         </div>
         
@@ -100,7 +102,7 @@ export const VendorWallet: React.FC = () => {
             <Clock className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Pending (Clearing)</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Pending (not delivered yet)</p>
             <p className="text-2xl font-bold text-charcoal-900">{formatMoney((wallet as any).pendingBalance ?? wallet.pending)}</p>
           </div>
         </div>
@@ -110,7 +112,7 @@ export const VendorWallet: React.FC = () => {
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Settling Processing</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">In this week&rsquo;s payout</p>
             <p className="text-2xl font-bold text-charcoal-900">{formatMoney(wallet.settling)}</p>
           </div>
         </div>
@@ -135,7 +137,7 @@ export const VendorWallet: React.FC = () => {
               <p className="text-2xl font-bold text-charcoal-900">{formatMoney(wallet.paidOut)}</p>
             </div>
             <div>
-              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Lifetime Gross</p>
+              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Total sales, before commission and courier</p>
               <p className="text-2xl font-bold text-charcoal-900">{formatMoney(wallet.lifetimeGross)}</p>
             </div>
           </div>
@@ -152,9 +154,9 @@ export const VendorWallet: React.FC = () => {
             </h3>
             <p className="text-xs text-slate-500">Scheduled weekly cycles (Tue–Mon IST) with bank transfer UTR verification.</p>
           </div>
-          {(wallet as any).adjustmentDue > 0 && (
+          {toDeduct > 0 && (
             <span className="text-xs font-bold px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
-              Post-Payout Adjustment Due: {formatMoney((wallet as any).adjustmentDue)}
+              To deduct from next payout: {formatMoney(toDeduct)}
             </span>
           )}
         </div>
@@ -170,7 +172,7 @@ export const VendorWallet: React.FC = () => {
                 <tr>
                   <th className="py-2.5 px-3">Cycle</th>
                   <th className="py-2.5 px-3">Orders</th>
-                  <th className="py-2.5 px-3">Gross / Net</th>
+                  <th className="py-2.5 px-3">You get</th>
                   <th className="py-2.5 px-3">UTR Reference</th>
                   <th className="py-2.5 px-3 text-center">Status</th>
                 </tr>
@@ -180,7 +182,9 @@ export const VendorWallet: React.FC = () => {
                   <tr key={s.id} className="hover:bg-slate-50/50">
                     <td className="py-2.5 px-3 font-mono font-semibold text-slate-800">{s.cycleId || s.id}</td>
                     <td className="py-2.5 px-3 text-slate-600">{s.orderCount || 0} order(s)</td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-emerald-700">₹{((s.amountPaise || 0) / 100).toFixed(2)}</td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-emerald-700">{formatMoney(s.amountPaise)}
+                      {s.adjustmentsPaise > 0 && <div className="text-[10px] font-normal text-slate-500">{formatMoney(s.grossPaise)} − {formatMoney(s.adjustmentsPaise)} deducted</div>}
+                    </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600">{s.utr ? `${s.utr} (${s.paidOn || ''})` : 'Pending Bank Payout'}</td>
                     <td className="py-2.5 px-3 text-center">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
@@ -258,7 +262,7 @@ export const VendorWallet: React.FC = () => {
                     <td className={`py-2.5 px-3 text-right font-mono font-bold whitespace-nowrap ${
                       entry.direction === 'credit' ? 'text-emerald-700' : 'text-slate-800'
                     }`}>
-                      {entry.direction === 'credit' ? '+' : '-'}₹{((entry.amountPaise || 0) / 100).toFixed(2)}
+                      {ledgerAmountText(entry)}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${

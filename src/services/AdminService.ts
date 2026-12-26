@@ -1,5 +1,6 @@
 import {  
   collection,
+  collectionGroup,
   writeBatch, 
   doc, 
   setDoc, 
@@ -524,6 +525,13 @@ export class AdminService {
       });
       callback(list);
     }, (err) => { console.error('Orders subscription error:', err); callback([]); });
+  }
+
+  /** Every seller's part of every order: the exact commission, courier charge and payout. */
+  static subscribeToVendorOrders(callback: (vendorOrders: any[]) => void): () => void {
+    return onSnapshot(collectionGroup(db, 'vendor_orders'), (snapshot) => {
+      callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, (err) => { console.error('Vendor orders subscription error:', err); callback([]); });
   }
 
   static subscribeToVendorWallets(callback: (wallets: any[]) => void): () => void {

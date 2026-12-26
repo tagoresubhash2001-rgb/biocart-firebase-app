@@ -234,14 +234,16 @@ class VendorRepository(
                     val courierMap = d["courier"] as? Map<*, *>
                     val chargesMap = d["courierCharges"] as? Map<*, *>
                     val courierPaise = listOf(
+                        d["courierChargePaise"], // total: delivery + return
                         chargesMap?.get("forward"),
-                        d["courierChargePaise"],
                         courierMap?.get("heldPaise"),
                         courierMap?.get("estimatedChargePaise")
                     ).firstNotNullOfOrNull { (it as? Number)?.toLong() } ?: 0L
                     val payable = (d["vendorPayable"] as? Number)?.toDouble() ?: 0.0
                     val netPaise = (d["netPayoutPaise"] as? Number)?.toLong()
-                    val net = (d["netPayout"] as? Number)?.toDouble()
+                    // A cancelled or refunded order pays nothing, whatever was estimated earlier.
+                    val reversed = (d["earnings"] as? Map<*, *>)?.get("state") == "reversed"
+                    val net = if (reversed) 0.0 else (d["netPayout"] as? Number)?.toDouble()
                         ?: netPaise?.let { it / 100.0 }
                         ?: payable
                     VendorOrder(
@@ -446,7 +448,8 @@ class VendorRepository(
         return db.collection("financial_ledger")
             .whereEqualTo("vendorId", vendorId)
             .addSnapshotListener { snap, _ ->
-                val list = snap?.documents.orEmpty().map { doc ->
+                // BioCart's own lines (commission) carry the seller's id too; they are not the seller's money.
+                val list = snap?.documents.orEmpty().filter { it.getString("account") != "company" }.map { doc ->
                     val d = doc.data ?: emptyMap()
                     LedgerEntry(
                         id = doc.id,

@@ -36,7 +36,6 @@ export interface PackingSlipProps {
   financials: {
     subtotal: number;
     discount?: number;
-    tax?: number;
     shippingFee?: number;
     totalPayable: number;
     paymentMethod?: string;
@@ -310,12 +309,6 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
                     <div className="flex justify-between text-emerald-700">
                       <span>Vendor/Coupon Discount:</span>
                       <span className="font-mono">-₹{financials.discount.toFixed(2)}</span>
-                    </div>
-                  )}
-                  {financials.tax !== undefined && financials.tax > 0 && (
-                    <div className="flex justify-between text-slate-600">
-                      <span>Applicable Taxes (GST):</span>
-                      <span className="font-mono">₹{financials.tax.toFixed(2)}</span>
                     </div>
                   )}
                   {financials.shippingFee !== undefined && (

@@ -16,11 +16,14 @@ import {
   Clock,
   AlertCircle
 } from 'lucide-react';
+import { sellerOrderMoney } from '../../utils/sellerMoney';
 import { AnalyticsService, DateRange, MarketplaceFinancialSummary } from '../../services/AnalyticsService';
 
 interface RealTimeAnalyticsChartsProps {
   orders: any[];
   categories: any[];
+  /** Seller parts of the orders (exact commission and payout). */
+  vendorOrders: any[];
   products: any[];
   vendors?: any[];
   financialSummary: MarketplaceFinancialSummary;
@@ -29,6 +32,7 @@ interface RealTimeAnalyticsChartsProps {
 
 export const RealTimeAnalyticsCharts: React.FC<RealTimeAnalyticsChartsProps> = ({
   orders,
+  vendorOrders,
   categories,
   products,
   vendors = [],
@@ -38,7 +42,7 @@ export const RealTimeAnalyticsCharts: React.FC<RealTimeAnalyticsChartsProps> = (
   const [timeDimension, setTimeDimension] = useState<'hourly' | 'daily' | 'monthly'>('daily');
   const [activeMetricTab, setActiveMetricTab] = useState<'gmv' | 'orders' | 'commission'>('gmv');
 
-  const timeSeries = AnalyticsService.generateTimeSeriesData(orders, dateRange, timeDimension);
+  const timeSeries = AnalyticsService.generateTimeSeriesData(orders, vendorOrders, dateRange, timeDimension);
   const categoryStats = AnalyticsService.aggregateCategoryPerformance(orders, categories);
   const { topProducts, lowProducts } = AnalyticsService.aggregateProductPerformance(orders, products);
 
@@ -81,9 +85,12 @@ export const RealTimeAnalyticsCharts: React.FC<RealTimeAnalyticsChartsProps> = (
 
   // Distribution 3: Vendor Contribution
   const vendorGmvMap = new Map<string, { storeName: string; gmv: number; orders: number }>();
-  for (const order of orders) {
-    const vId = order.vendorId || (order.vendorIds && order.vendorIds[0]) || 'biocart';
-    const amount = Number(order.totalAmount || (order.totalAmountPaise ? order.totalAmountPaise / 100 : 0));
+  const periodOrderIds = new Set(orders.map((o) => o.id));
+  for (const part of vendorOrders) {
+    const sale = sellerOrderMoney(part);
+    if (!periodOrderIds.has(part.orderNumber) || sale.reversed || !part.earnings?.state || part.earnings.state === 'none') continue;
+    const vId = part.vendorId;
+    const amount = sale.itemsPaise / 100;
     const cur = vendorGmvMap.get(vId) || {
       storeName: vendors.find(v => v.id === vId)?.storeName || vId,
       gmv: 0,
@@ -424,7 +431,7 @@ export const RealTimeAnalyticsCharts: React.FC<RealTimeAnalyticsChartsProps> = (
               <div className="flex justify-between text-xs font-semibold text-slate-800">
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-                  Vendor Net Earnings Accrued
+                  Sellers get (after commission and courier)
                 </span>
                 <span className="font-mono">
                   ₹{Math.round(financialSummary.vendorEarningsAccruedPaise / 100).toLocaleString('en-IN')}

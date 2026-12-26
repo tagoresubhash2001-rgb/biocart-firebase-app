@@ -6,6 +6,8 @@
  * All financial arithmetic is computed in integer Paise to prevent floating-point drift.
  */
 
+import { isConfirmedOrder, sellerOrderMoney } from '../utils/sellerMoney';
+
 export type DateRangePreset = 
   | 'today'
   | 'yesterday'
@@ -48,36 +50,36 @@ export interface MarketplaceFinancialSummary {
   codCollectedConfirmedPaise: number;
   // 5. Gross product sales
   grossProductSalesPaise: number;
+  /** After coupons, without cancelled or refunded items. */
+  netProductSalesPaise: number;
   // 6. Discounts & coupons split
   totalDiscountsPaise: number;
   vendorFundedDiscountsPaise: number;
   platformFundedDiscountsPaise: number;
   // 7. Shipping
   shippingCollectedPaise: number;
-  shippingObligationsPaise: number;
-  // 8. Applicable taxes
-  taxCollectedPaise: number;
-  // 9. Gateway fees
+  // 8. EKART charges, paid by the sellers
+  courierChargesPaise: number;
+  // 9. Cashfree's actual fee including the GST on that fee, paid by BioCart
   gatewayProcessingFeesPaise: number;
-  gatewayFeeGstPaise: number;
+  /** Online orders whose fee Cashfree has not reported yet. */
+  gatewayFeesPendingCount: number;
   // 10. Platform commission
   platformCommissionRevenuePaise: number;
-  commissionGstPaise: number;
   // 11. Refunds & cancellations
   refundsAndChargebacksPaise: number;
   // 12. Vendor net earnings accrued
   vendorEarningsAccruedPaise: number;
   // 13. Vendor wallet liabilities
   vendorWalletLiabilitiesPaise: number;
-  // 14. Payouts reserved, processing, paid, failed
-  payoutsReservedPaise: number;
+  // 14. Payouts to pay, processing, paid, failed
+  payoutsReadyPaise: number;
   payoutsProcessingPaise: number;
   payoutsPaidPaise: number;
   payoutsFailedPaise: number;
   payoutsNeedsReviewPaise: number;
-  // 15. Available platform funds
+  // 15. Customer money received − refunds − Cashfree fees − seller payouts (all time)
   availablePlatformFundsPaise: number;
-  outstandingPlatformObligationsPaise: number;
   // Average Order Value
   averageOrderValuePaise: number;
 }
@@ -91,19 +93,20 @@ export interface VendorFinancialSummary {
   completedOrders: number;
   pendingOrders: number;
   cancelledOrders: number;
-  refundedOrders: number;
   // Financial amounts (in Paise)
   gmvPaise: number;
   vendorFundedDiscountPaise: number;
   platformFundedDiscountPaise: number;
-  allocatedGatewayFeePaise: number;
   platformCommissionPaise: number;
-  commissionGstPaise: number;
+  courierChargesPaise: number;
+  /** What the seller really gets: items − own coupon − commission − courier. */
   netEarningsPaise: number;
   // Wallet state
   walletPendingPaise: number;
   walletAvailablePaise: number;
   walletOnHoldPaise: number;
+  /** Taken from the next payout (refund after payment, courier above the share). */
+  walletAdjustmentDuePaise: number;
   walletSettlingPaise: number;
   walletPaidOutPaise: number;
   lifetimeGrossPaise: number;
@@ -121,6 +124,12 @@ export interface VendorFinancialSummary {
   beneficiaryName: string;
   isBankVerified: boolean;
 }
+
+const orderTime = (o: any) => (o.createdAt?.seconds ? o.createdAt.seconds * 1000 : new Date(o.createdAt || 0).getTime());
+const orderInRange = (o: any, range: DateRange) => {
+  const t = orderTime(o);
+  return t >= range.start.getTime() && t <= range.end.getTime();
+};
 
 export class AnalyticsService {
   /**
@@ -233,191 +242,77 @@ export class AnalyticsService {
   }
 
   /**
-   * Aggregates complete marketplace financial position from raw persisted orders,
-   * vendor wallets, settlement records, and financial ledger entries.
+   * Marketplace totals for one period, from paid orders, their per-seller parts and the wallets.
+   *
+   * Only confirmed orders count (paid online, or a confirmed COD order); checkouts that were never paid do not.
+   * Wallet, payout and "money left" figures are always all-time balances, whatever the period is.
    */
   static aggregateMarketplaceFinancials(
-    orders: any[],
+    allOrders: any[],
+    vendorOrders: any[],
     wallets: any[],
     settlements: any[],
-    ledgerEntries: any[],
     range?: DateRange
   ): MarketplaceFinancialSummary {
-    const startTime = range ? range.start.getTime() : 0;
-    const endTime = range ? range.end.getTime() : Number.MAX_SAFE_INTEGER;
+    const confirmed = allOrders.filter(isConfirmedOrder);
+    const orders = range ? confirmed.filter((o) => orderInRange(o, range)) : confirmed;
+    const orderIds = new Set(orders.map((o) => o.id));
+    const sum = <T,>(list: T[], pick: (x: T) => number) => list.reduce((t, x) => t + (pick(x) || 0), 0);
+    const n = (v: any) => Number(v) || 0;
+    const status = (o: any) => String(o.status || o.orderStatus || '');
+    const refunded = (o: any) => n(o.refundedAmountPaise);
+    const isCod = (o: any) => o.paymentMethod === 'cod';
+    const codReceived = (o: any) => o.codRemitted === true;
 
-    // Filter orders within the selected time window (or all for cumulative lifetime balances)
-    const inRangeOrders = range
-      ? orders.filter((o) => {
-          const orderTime = o.createdAt?.seconds 
-            ? o.createdAt.seconds * 1000 
-            : new Date(o.createdAt || 0).getTime();
-          return orderTime >= startTime && orderTime <= endTime;
-        })
-      : orders;
+    const cancelled = orders.filter((o) => status(o) === 'cancelled' && refunded(o) === 0);
+    const refundedOrders = orders.filter((o) => refunded(o) > 0);
+    const completed = orders.filter((o) => status(o) === 'delivered' && refunded(o) === 0);
 
-    let gmvPaise = 0;
-    let totalOrdersCount = inRangeOrders.length;
-    let completedOrdersCount = 0;
-    let pendingOrdersCount = 0;
-    let cancelledOrdersCount = 0;
-    let refundedOrdersCount = 0;
+    // Seller parts of these orders. A cancelled or refunded part earns nobody anything.
+    const parts = vendorOrders
+      .filter((so) => orderIds.has(so.orderNumber))
+      .map((so) => sellerOrderMoney(so))
+      .filter((m) => !m.reversed);
+    const vendorFunded = sum(parts, (m) => m.sellerCouponPaise);
+    const platformFunded = sum(parts, (m) => m.biocartCouponPaise);
 
-    let prepaidCollectionsPaise = 0;
-    let codAwaitingCollectionPaise = 0;
-    let codCollectedConfirmedPaise = 0;
+    const wallet = (w: any, key: string) => n(w[key]);
+    const settlementTotal = (st: string) => sum(settlements.filter((s) => s.status === st), (s) => n(s.amountPaise));
+    const paidOut = sum(wallets, (w) => wallet(w, 'paidOut'));
+    const gmv = sum(orders, (o) => n(o.totalAmountPaise));
 
-    let grossProductSalesPaise = 0;
-    let totalDiscountsPaise = 0;
-    let vendorFundedDiscountsPaise = 0;
-    let platformFundedDiscountsPaise = 0;
-
-    let shippingCollectedPaise = 0;
-    let taxCollectedPaise = 0;
-
-    let gatewayProcessingFeesPaise = 0;
-    let gatewayFeeGstPaise = 0;
-    let platformCommissionRevenuePaise = 0;
-    let commissionGstPaise = 0;
-    let refundsAndChargebacksPaise = 0;
-    let vendorEarningsAccruedPaise = 0;
-
-    for (const order of inRangeOrders) {
-      const orderTotal = Number(order.totalAmountPaise ?? Math.round((order.totalAmount ?? order.total ?? 0) * 100));
-      gmvPaise += orderTotal;
-
-      const orderStatus = order.orderStatus || order.status || 'pending';
-      if (orderStatus === 'completed' || orderStatus === 'delivered') {
-        completedOrdersCount++;
-      } else if (orderStatus === 'cancelled') {
-        cancelledOrdersCount++;
-      } else if (orderStatus === 'refunded' || orderStatus === 'partially_refunded') {
-        refundedOrdersCount++;
-      } else {
-        pendingOrdersCount++;
-      }
-
-      // Payment collections
-      const paymentMethod = (order.paymentMethod || 'razorpay').toLowerCase();
-      const paymentStatus = (order.paymentStatus || 'pending').toLowerCase();
-
-      if (paymentMethod === 'cod') {
-        if (paymentStatus === 'paid' || orderStatus === 'delivered' || orderStatus === 'completed') {
-          codCollectedConfirmedPaise += orderTotal;
-        } else {
-          codAwaitingCollectionPaise += orderTotal;
-        }
-      } else {
-        if (paymentStatus === 'paid' || paymentStatus === 'completed' || paymentStatus === 'captured') {
-          prepaidCollectionsPaise += orderTotal;
-        }
-      }
-
-      // Product sales & discounts
-      const subtotal = Number(order.subtotalPaise ?? Math.round((order.subtotal || 0) * 100));
-      grossProductSalesPaise += subtotal;
-
-      const discount = Number(order.discountPaise ?? Math.round((order.discountAmount ?? order.discount ?? 0) * 100));
-      totalDiscountsPaise += discount;
-
-      const vFunded = Number(order.vendorFundedDiscountTotalPaise || 0);
-      const pFunded = Number(order.platformFundedDiscountTotalPaise || 0);
-      vendorFundedDiscountsPaise += vFunded;
-      platformFundedDiscountsPaise += (pFunded || (discount - vFunded));
-
-      shippingCollectedPaise += Number(order.shippingPaise ?? Math.round((order.shippingCharges ?? order.shippingFee ?? 0) * 100));
-      taxCollectedPaise += Number(order.taxPaise ?? Math.round((order.taxAmount ?? 0) * 100));
-
-      // Commercial deductions
-      gatewayProcessingFeesPaise += Number(order.totalGatewayFeePaise || 0);
-      gatewayFeeGstPaise += Number(order.totalGatewayFeeGstPaise || 0);
-      platformCommissionRevenuePaise += Number(order.totalPlatformCommissionPaise || 0);
-      commissionGstPaise += Number(order.totalCommissionGstPaise || 0);
-      vendorEarningsAccruedPaise += Number(order.totalVendorPayablePaise || 0);
-
-      if (orderStatus === 'cancelled' || orderStatus === 'refunded' || paymentStatus === 'refunded') {
-        refundsAndChargebacksPaise += orderTotal;
-      }
-    }
-
-    // Wallets & Liabilities (current live snapshot across all active vendors)
-    let vendorWalletLiabilitiesPaise = 0;
-    let totalPendingPaise = 0;
-    let totalAvailablePaise = 0;
-    let totalSettlingPaise = 0;
-    let totalPaidOutPaise = 0;
-
-    for (const w of wallets) {
-      const avail = Number(w.availableBalance ?? w.available ?? 0);
-      const pend = Number(w.pendingBalance ?? w.pending ?? 0);
-      const settl = Number(w.settlingBalance ?? w.settling ?? 0);
-      const paid = Number(w.paidOut ?? w.lifetimeSettled ?? 0);
-
-      totalAvailablePaise += avail;
-      totalPendingPaise += pend;
-      totalSettlingPaise += settl;
-      totalPaidOutPaise += paid;
-
-      // Platform owes vendor available + pending + settling
-      vendorWalletLiabilitiesPaise += (avail + pend + settl);
-    }
-
-    // Settlement batches breakdown
-    let payoutsReservedPaise = totalSettlingPaise;
-    let payoutsProcessingPaise = 0;
-    let payoutsPaidPaise = 0;
-    let payoutsFailedPaise = 0;
-    let payoutsNeedsReviewPaise = 0;
-
-    for (const s of settlements) {
-      const amt = Number(s.amountPaise || 0);
-      if (s.status === 'paid') payoutsPaidPaise += amt;
-      else if (s.status === 'processing') payoutsProcessingPaise += amt;
-      else if (s.status === 'failed') payoutsFailedPaise += amt;
-      else if (s.status === 'needs_review') payoutsNeedsReviewPaise += amt;
-    }
-
-    // Available platform funds = (prepaid collected + COD confirmed) - (payouts paid) - refunds
-    const totalCashCollected = prepaidCollectionsPaise + codCollectedConfirmedPaise;
-    const availablePlatformFundsPaise = Math.max(0, totalCashCollected - payoutsPaidPaise - refundsAndChargebacksPaise);
-    const outstandingPlatformObligationsPaise = vendorWalletLiabilitiesPaise;
-
-    const averageOrderValuePaise = totalOrdersCount > 0 
-      ? Math.round(gmvPaise / totalOrdersCount) 
-      : 0;
+    const received = (list: any[]) => sum(list.filter((o) => !isCod(o) || codReceived(o)), (o) => n(o.totalAmountPaise));
 
     return {
-      grossMerchandiseValuePaise: gmvPaise,
-      totalOrdersCount,
-      completedOrdersCount,
-      pendingOrdersCount,
-      cancelledOrdersCount,
-      refundedOrdersCount,
-      prepaidCollectionsPaise,
-      codAwaitingCollectionPaise,
-      codCollectedConfirmedPaise,
-      grossProductSalesPaise,
-      totalDiscountsPaise,
-      vendorFundedDiscountsPaise,
-      platformFundedDiscountsPaise,
-      shippingCollectedPaise,
-      shippingObligationsPaise: shippingCollectedPaise, // baseline obligation
-      taxCollectedPaise,
-      gatewayProcessingFeesPaise,
-      gatewayFeeGstPaise,
-      platformCommissionRevenuePaise,
-      commissionGstPaise,
-      refundsAndChargebacksPaise,
-      vendorEarningsAccruedPaise,
-      vendorWalletLiabilitiesPaise,
-      payoutsReservedPaise,
-      payoutsProcessingPaise,
-      payoutsPaidPaise,
-      payoutsFailedPaise,
-      payoutsNeedsReviewPaise,
-      availablePlatformFundsPaise,
-      outstandingPlatformObligationsPaise,
-      averageOrderValuePaise
+      grossMerchandiseValuePaise: gmv,
+      totalOrdersCount: orders.length,
+      completedOrdersCount: completed.length,
+      pendingOrdersCount: orders.length - completed.length - cancelled.length - refundedOrders.length,
+      cancelledOrdersCount: cancelled.length,
+      refundedOrdersCount: refundedOrders.length,
+      prepaidCollectionsPaise: sum(orders.filter((o) => !isCod(o)), (o) => n(o.totalAmountPaise)),
+      codAwaitingCollectionPaise: sum(orders.filter((o) => isCod(o) && !codReceived(o) && status(o) !== 'cancelled'), (o) => n(o.totalAmountPaise)),
+      codCollectedConfirmedPaise: sum(orders.filter((o) => isCod(o) && codReceived(o)), (o) => n(o.totalAmountPaise)),
+      grossProductSalesPaise: sum(orders, (o) => n(o.subtotalPaise)),
+      netProductSalesPaise: sum(parts, (m) => m.itemsPaise - m.sellerCouponPaise - m.biocartCouponPaise),
+      totalDiscountsPaise: vendorFunded + platformFunded,
+      vendorFundedDiscountsPaise: vendorFunded,
+      platformFundedDiscountsPaise: platformFunded,
+      shippingCollectedPaise: sum(orders.filter((o) => o.shippingRefunded !== true), (o) => n(o.shippingAmountPaise)),
+      courierChargesPaise: sum(parts, (m) => m.courierPaise),
+      gatewayProcessingFeesPaise: sum(orders, (o) => n(o.financialSummary?.gatewayFeePaise)),
+      gatewayFeesPendingCount: orders.filter((o) => !isCod(o) && o.financialSummary?.gatewayFeeStatus !== 'reconciled').length,
+      platformCommissionRevenuePaise: sum(parts, (m) => m.commissionPaise),
+      refundsAndChargebacksPaise: sum(orders, refunded),
+      vendorEarningsAccruedPaise: sum(parts, (m) => m.payoutPaise),
+      vendorWalletLiabilitiesPaise: sum(wallets, (w) => wallet(w, 'available') + wallet(w, 'pending') + wallet(w, 'settling') - wallet(w, 'adjustmentDue')),
+      payoutsReadyPaise: settlementTotal('ready_for_payment'),
+      payoutsProcessingPaise: settlementTotal('processing'),
+      payoutsPaidPaise: paidOut,
+      payoutsFailedPaise: settlementTotal('failed'),
+      payoutsNeedsReviewPaise: settlementTotal('needs_review'),
+      availablePlatformFundsPaise: received(confirmed) - sum(confirmed, refunded) - sum(confirmed, (o) => n(o.financialSummary?.gatewayFeePaise)) - paidOut,
+      averageOrderValuePaise: orders.length ? Math.round(gmv / orders.length) : 0
     };
   }
 
@@ -427,9 +322,10 @@ export class AnalyticsService {
    */
   static buildVendorFinancialSummaries(
     vendors: any[],
+    vendorOrders: any[],
     wallets: any[],
     settlements: any[],
-    orders: any[]
+    range?: DateRange
   ): VendorFinancialSummary[] {
     const walletMap = new Map<string, any>();
     wallets.forEach(w => walletMap.set(w.id || w.vendorId, w));
@@ -449,69 +345,15 @@ export class AnalyticsService {
       const wallet = walletMap.get(vId) || {};
       const settlementInfo = vendor.settlement || {};
 
-      // Match orders associated with this vendor
-      let vGmv = 0;
-      let vCompleted = 0;
-      let vPending = 0;
-      let vCancelled = 0;
-      let vRefunded = 0;
-      let vVendorDiscount = 0;
-      let vPlatformDiscount = 0;
-      let vGatewayFee = 0;
-      let vCommission = 0;
-      let vCommissionGst = 0;
-      let vNetEarnings = 0;
-      let vOrderCount = 0;
-
-      for (const order of orders) {
-        const orderStatus = order.orderStatus || order.status || 'pending';
-        // Check vendor sub-orders or vendor items
-        let isAssociated = false;
-        let vendorSliceAmount = 0;
-
-        if (Array.isArray(order.items)) {
-          for (const item of order.items) {
-            if (item.vendorId === vId || (!item.vendorId && vId === 'biocart')) {
-              isAssociated = true;
-              vendorSliceAmount += Number(item.pricePaise ?? Math.round((item.price || 0) * 100)) * (item.quantity || 1);
-            }
-          }
-        }
-
-        if (Array.isArray(order.vendorOrders)) {
-          for (const vo of order.vendorOrders) {
-            if (vo.vendorId === vId) {
-              isAssociated = true;
-              vendorSliceAmount += Number(vo.subtotalPaise ?? Math.round((vo.subtotal ?? vo.totalAmount ?? 0) * 100));
-              vCommission += Number(vo.commissionFeePaise ?? Math.round((vo.commissionFee || 0) * 100));
-              vNetEarnings += Number(vo.netVendorEarningsPaise ?? Math.round((vo.netVendorEarnings || 0) * 100));
-            }
-          }
-        }
-
-        if (isAssociated || order.vendorId === vId) {
-          vOrderCount++;
-          vGmv += vendorSliceAmount || Number(order.totalAmountPaise ?? Math.round((order.totalAmount || 0) * 100));
-
-          if (orderStatus === 'completed' || orderStatus === 'delivered') vCompleted++;
-          else if (orderStatus === 'cancelled') vCancelled++;
-          else if (orderStatus === 'refunded') vRefunded++;
-          else vPending++;
-
-          // Parse splits if available
-          if (Array.isArray(order.vendorSplits)) {
-            const split = order.vendorSplits.find((s: any) => s.vendorId === vId);
-            if (split) {
-              vVendorDiscount += Number(split.vendorFundedDiscountPaise || 0);
-              vPlatformDiscount += Number(split.platformFundedDiscountPaise || 0);
-              vGatewayFee += Number(split.gatewayFeePaise || 0) + Number(split.gatewayFeeGstPaise || 0);
-              vCommission += Number(split.commissionPaise || 0);
-              vCommissionGst += Number(split.commissionGstPaise || 0);
-              vNetEarnings += Number(split.vendorNetCreditPaise || 0);
-            }
-          }
-        }
-      }
+      // This seller's own part of each paid order in the period (never the other sellers' items or the delivery fee)
+      const mine = vendorOrders.filter((so) =>
+        so.vendorId === vId && so.earnings?.state && so.earnings.state !== 'none' && (!range || orderInRange(so, range))
+      );
+      const active = mine.map((so) => sellerOrderMoney(so)).filter((m) => !m.reversed);
+      const total = (key: 'itemsPaise' | 'sellerCouponPaise' | 'biocartCouponPaise' | 'commissionPaise' | 'courierPaise' | 'payoutPaise') =>
+        active.reduce((t, m) => t + m[key], 0);
+      const completed = mine.filter((so) => so.status === 'delivered' && so.earnings.state !== 'reversed').length;
+      const cancelled = mine.filter((so) => sellerOrderMoney(so).reversed).length;
 
       // Settlements for this vendor
       const vSettlements = settlements.filter(s => s.vendorId === vId);
@@ -542,21 +384,20 @@ export class AnalyticsService {
         vendorId: vId,
         storeName: vendor.storeName || vendor.businessName || vId,
         status: vendor.status || 'active',
-        totalOrders: vOrderCount,
-        completedOrders: vCompleted,
-        pendingOrders: vPending,
-        cancelledOrders: vCancelled,
-        refundedOrders: vRefunded,
-        gmvPaise: vGmv,
-        vendorFundedDiscountPaise: vVendorDiscount,
-        platformFundedDiscountPaise: vPlatformDiscount,
-        allocatedGatewayFeePaise: vGatewayFee,
-        platformCommissionPaise: vCommission,
-        commissionGstPaise: vCommissionGst,
-        netEarningsPaise: vNetEarnings || Number(wallet.lifetimeGross ?? 0),
+        totalOrders: mine.length,
+        completedOrders: completed,
+        pendingOrders: mine.length - completed - cancelled,
+        cancelledOrders: cancelled,
+        gmvPaise: total('itemsPaise'),
+        vendorFundedDiscountPaise: total('sellerCouponPaise'),
+        platformFundedDiscountPaise: total('biocartCouponPaise'),
+        platformCommissionPaise: total('commissionPaise'),
+        courierChargesPaise: total('courierPaise'),
+        netEarningsPaise: total('payoutPaise'),
         walletPendingPaise: Number(wallet.pendingBalance ?? wallet.pending ?? 0),
         walletAvailablePaise: Number(wallet.availableBalance ?? wallet.available ?? 0),
         walletOnHoldPaise: Number(wallet.onHold ?? 0),
+        walletAdjustmentDuePaise: Number(wallet.adjustmentDue ?? 0),
         walletSettlingPaise: Number(wallet.settling ?? 0),
         walletPaidOutPaise: Number(wallet.paidOut ?? wallet.lifetimeSettled ?? 0),
         lifetimeGrossPaise: Number(wallet.lifetimeGross ?? 0),
@@ -580,14 +421,22 @@ export class AnalyticsService {
    */
   static generateTimeSeriesData(
     orders: any[],
+    vendorOrders: any[],
     range: DateRange,
     dimension: 'hourly' | 'daily' | 'monthly' = 'daily'
   ): Array<{ label: string; gmv: number; orders: number; commission: number; netSales: number }> {
     const buckets = new Map<string, { gmv: number; orders: number; commission: number; netSales: number }>();
     const startTime = range.start.getTime();
     const endTime = range.end.getTime();
+    const byOrder = new Map<string, { commission: number; net: number }>();
+    for (const so of vendorOrders) {
+      const m = sellerOrderMoney(so);
+      if (m.reversed) continue;
+      const cur = byOrder.get(so.orderNumber) || { commission: 0, net: 0 };
+      byOrder.set(so.orderNumber, { commission: cur.commission + m.commissionPaise, net: cur.net + m.itemsPaise - m.sellerCouponPaise - m.biocartCouponPaise });
+    }
 
-    for (const order of orders) {
+    for (const order of orders.filter(isConfirmedOrder)) {
       const orderDate = order.createdAt?.seconds 
         ? new Date(order.createdAt.seconds * 1000)
         : new Date(order.createdAt || 0);
@@ -606,14 +455,13 @@ export class AnalyticsService {
 
       const current = buckets.get(key) || { gmv: 0, orders: 0, commission: 0, netSales: 0 };
       const gmv = Number(order.totalAmountPaise ?? Math.round((order.totalAmount || 0) * 100)) / 100;
-      const commission = Number(order.totalPlatformCommissionPaise || 0) / 100;
-      const discount = Number(order.discountPaise ?? 0) / 100;
+      const part = byOrder.get(order.id) || { commission: 0, net: 0 };
 
       buckets.set(key, {
         gmv: current.gmv + gmv,
         orders: current.orders + 1,
-        commission: current.commission + commission,
-        netSales: current.netSales + Math.max(0, gmv - discount)
+        commission: current.commission + part.commission / 100,
+        netSales: current.netSales + part.net / 100
       });
     }
 
@@ -636,7 +484,7 @@ export class AnalyticsService {
     const categoryTotals = new Map<string, { gmv: number; orders: number; units: number }>();
     let totalMarketplaceGmv = 0;
 
-    for (const order of orders) {
+    for (const order of orders.filter(isConfirmedOrder)) {
       if (Array.isArray(order.items)) {
         for (const item of order.items) {
           const cat = item.category || 'Organic Fertilizers';
@@ -673,7 +521,7 @@ export class AnalyticsService {
   } {
     const productMap = new Map<string, { name: string; sku: string; units: number; revenue: number }>();
 
-    for (const order of orders) {
+    for (const order of orders.filter(isConfirmedOrder)) {
       if (Array.isArray(order.items)) {
         for (const item of order.items) {
           const id = item.productId || item.name || 'unknown';

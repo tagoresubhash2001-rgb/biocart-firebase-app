@@ -44,7 +44,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
       name: 'Gross Merchandise Value (GMV)',
       value: formatRupees(summary.grossMerchandiseValuePaise),
       category: 'gmv',
-      definition: 'Total monetary value of all merchandise transactions processed across the marketplace before discounts and refunds.',
+      definition: 'Everything customers paid or confirmed on orders in this period, delivery fee included, before refunds. Unpaid checkouts are not counted.',
       status: 'Authoritative Total'
     },
     // 2. Total & completed orders
@@ -80,7 +80,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
       name: 'Gross Product Sales',
       value: formatRupees(summary.grossProductSalesPaise),
       category: 'gmv',
-      definition: 'Cumulative item catalog price subtotal across all basket items before shipping, tax and coupons.',
+      definition: 'Cumulative item catalog price subtotal across all basket items before delivery fee and coupons.',
       status: 'Catalog Subtotal'
     },
     // 6. Discounts & coupons split
@@ -95,83 +95,83 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
     // 7. Shipping collected
     {
       num: 7,
-      name: 'Shipping Charges & Logistics',
+      name: 'Delivery Fees From Customers',
       value: formatRupees(summary.shippingCollectedPaise),
       category: 'cost',
-      definition: 'Shipping fee collected from customers vs. logistics obligations to carrier partner (EKART Express).',
-      status: 'Carrier Clearing'
+      definition: 'The delivery fee customers paid on orders below the free-delivery limit. It belongs to BioCart.',
+      status: 'BioCart'
     },
-    // 8. Applicable taxes
+    // 8. Courier charges
     {
       num: 8,
-      name: 'Applicable GST Collected',
-      value: formatRupees(summary.taxCollectedPaise),
+      name: 'Courier Charges (EKART)',
+      value: formatRupees(summary.courierChargesPaise),
       category: 'cost',
-      definition: 'Statutory GST collected on applicable organic agricultural supplies, held for tax remittance.',
-      status: 'Tax Liability'
+      definition: 'EKART charges for these orders, GST included. Taken from each seller\'s share, not from BioCart.',
+      status: 'Paid by sellers'
     },
     // 9. Gateway processing fees
     {
       num: 9,
-      name: 'Payment Gateway Fees (2% + GST)',
-      value: formatRupees(summary.gatewayProcessingFeesPaise + summary.gatewayFeeGstPaise),
+      name: 'Cashfree Payment Fees',
+      value: formatRupees(summary.gatewayProcessingFeesPaise),
       category: 'cost',
-      definition: 'Merchant discount rate (MDR) processing fees and 18% GST charged by gateway providers.',
-      status: 'Direct Gateway Cost'
+      definition: `What Cashfree actually charged, GST on its fee included. Paid by BioCart, never by the seller.${summary.gatewayFeesPendingCount ? ` ${summary.gatewayFeesPendingCount} order(s) not yet reported by Cashfree.` : ''}`,
+      status: 'Paid by BioCart'
     },
     // 10. Platform commission
     {
       num: 10,
-      name: 'Platform Commission Revenue',
+      name: 'BioCart Commission',
       value: formatRupees(summary.platformCommissionRevenuePaise),
       category: 'revenue',
-      definition: `Net platform fee retained after vendor discounts and gateway fee allocations. Commission GST: ${formatRupees(summary.commissionGstPaise)}.`,
-      status: 'Earned Operating Revenue'
+      definition: 'Commission on paid orders at each seller\'s own rate, without cancelled or refunded items. No GST is added.',
+      status: 'BioCart income'
     },
-    // 11. Refunds & cancellations
+    // 11. Refunds
     {
       num: 11,
-      name: 'Refunds & Chargeback Reversals',
+      name: 'Refunds To Customers',
       value: formatRupees(summary.refundsAndChargebacksPaise),
       category: 'cost',
-      definition: 'Reversed order payments and cancelled order amounts debited from vendor wallets.',
-      status: 'Reversed Transactions'
+      definition: 'Money returned to customers on paid orders. Unpaid checkouts are not counted.',
+      status: 'Returned'
     },
-    // 12. Total vendor earnings accrued
+    // 12. Vendor earnings
     {
       num: 12,
-      name: 'Total Vendor Earnings Accrued',
+      name: 'Sellers\' Earnings',
       value: formatRupees(summary.vendorEarningsAccruedPaise),
       category: 'liabilities',
-      definition: 'Net payable amounts calculated for vendor partners across all valid orders.',
-      status: 'Vendor Accruals'
+      definition: 'What sellers get for these orders: items − their own coupon − commission − courier.',
+      status: 'Sellers'
     },
-    // 13. Total vendor wallet liabilities
+    // 13. Owed to sellers now
     {
       num: 13,
-      name: 'Total Vendor Wallet Liabilities',
+      name: 'Owed To Sellers Now',
       value: formatRupees(summary.vendorWalletLiabilitiesPaise),
       category: 'liabilities',
-      definition: 'Total outstanding funds owed to all vendor partners across available, pending, and settling buckets.',
-      status: 'Immediate Platform Debt'
+      definition: 'All sellers\' wallets today: pending + available + this week\'s payout − amounts to deduct. All time, not only this period.',
+      status: 'Balance today'
     },
-    // 14. Payouts reserved, processing, paid, failed
+    // 14. Payouts
     {
       num: 14,
-      name: 'Payout Settlement Lifecycle',
-      value: `${formatRupees(summary.payoutsPaidPaise)} paid`,
+      name: 'Paid To Sellers',
+      value: formatRupees(summary.payoutsPaidPaise),
       category: 'liabilities',
-      definition: `Processing/Reserved: ${formatRupees(summary.payoutsProcessingPaise + summary.payoutsReservedPaise)} • Needs Review: ${formatRupees(summary.payoutsNeedsReviewPaise)} • Failed: ${formatRupees(summary.payoutsFailedPaise)}.`,
-      status: 'Bank Batch Status'
+      definition: `All time. To pay: ${formatRupees(summary.payoutsReadyPaise)} • On the way: ${formatRupees(summary.payoutsProcessingPaise)} • Needs review: ${formatRupees(summary.payoutsNeedsReviewPaise)} • Failed: ${formatRupees(summary.payoutsFailedPaise)}.`,
+      status: 'Bank transfers'
     },
-    // 15. Available platform funds
+    // 15. Money left
     {
       num: 15,
-      name: 'Available Platform Funds',
+      name: 'Customer Money Left',
       value: formatRupees(summary.availablePlatformFundsPaise),
       category: 'cash',
-      definition: 'Net liquid cash balance derived from confirmed customer receipts minus completed disbursements and refunds.',
-      status: 'Liquid Solvency'
+      definition: 'All time: customer payments received − refunds − Cashfree fees − seller payouts. EKART wallet recharges and onboarding fees are not included.',
+      status: 'Calculated'
     }
   ];
 

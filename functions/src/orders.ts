@@ -21,7 +21,7 @@ import {
 } from './core';
 import { priceOrder, PricingCoupon, PricingLineInput, PricingResult } from './pricing';
 import {
-  bookOrderAllocation, bookEarningsEligible, bookSubOrderReversal, bookShippingReversal, bookCustomerRefund, EarningsState, netPayablePaise, bookCourierCharge,
+  bookOrderAllocation, bookEarningsEligible, bookSubOrderReversal, bookShippingReversal, bookCustomerRefund, EarningsState, shareAfterCourierPaise, bookCourierCharge,
 } from './ledger';
 import { cashfreeRequest, CashfreeApiError } from './cashfreeApi';
 import { checkServiceability } from './ekartApi';
@@ -650,7 +650,8 @@ export async function initiateRefund(req: RefundRequest): Promise<{ refundId: st
       bookSubOrderReversal(t, refundId, orderId, s.id, release > 0 ? { ...s.data, courierChargePaise: (Number(s.data.courierChargePaise) || 0) - release } : s.data, state);
       const st = req.markAs || 'cancelled';
       t.update(s.ref, {
-        ...(release > 0 ? { 'courierCharges.forward': 0, courierChargePaise: FieldValue.increment(-release), 'courier.status': 'released', 'courier.releasedAt': ts, 'courier.releasedPaise': release, netPayoutPaise: 0, netPayout: 0 } : {}),
+        ...(release > 0 ? { 'courierCharges.forward': 0, courierChargePaise: FieldValue.increment(-release), 'courier.status': 'released', 'courier.releasedAt': ts, 'courier.releasedPaise': release } : {}),
+        netPayoutPaise: 0, netPayout: 0,
         status: st, orderStatus: st, 'earnings.state': 'reversed', refundId, cancellationReason: req.reason, updatedAt: ts,
         statusHistory: FieldValue.arrayUnion({ status: st, at: ts, by: req.actorUid, role: req.actorUid === 'system' ? 'system' : 'staff', reason: req.reason }),
       });
@@ -864,7 +865,7 @@ export async function markSubOrderDelivered(orderId: string, vendorId: string, d
       } else {
         update['earnings.state'] = 'eligible';
         update['earnings.eligibleAt'] = eligibleAt;
-        bookEarningsEligible(t, orderId, vendorId, netPayablePaise(so));
+        bookEarningsEligible(t, orderId, vendorId, shareAfterCourierPaise(so));
       }
     }
     t.update(ref, update);
@@ -900,7 +901,7 @@ export const markCodRemitted = onCall({ region: REGION }, async (request) => {
     for (const d of subs.docs) {
       const so = d.data();
       if (so.earnings?.state === 'awaiting_cod_remittance') {
-        bookEarningsEligible(t, orderId, d.id, netPayablePaise(so));
+        bookEarningsEligible(t, orderId, d.id, shareAfterCourierPaise(so));
         t.update(d.ref, { 'earnings.state': 'eligible', 'earnings.eligibleAt': ts, updatedAt: ts });
       }
     }

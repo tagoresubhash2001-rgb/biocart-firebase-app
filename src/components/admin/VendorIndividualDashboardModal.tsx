@@ -27,6 +27,7 @@ import {
   DateRangePreset,
   VendorFinancialSummary
 } from '../../services/AnalyticsService';
+import { formatPaise, isSellerLedgerLine, ledgerAmountText, sellerOrderMoney } from '../../utils/sellerMoney';
 import { AdminService } from '../../services/AdminService';
 import { InitiateSettlementModal } from './InitiateSettlementModal';
 import { VendorLedgerDrawer } from './VendorLedgerDrawer';
@@ -59,6 +60,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
   const [loading, setLoading] = useState(true);
 
   // Sub-modal triggers
+  const [sellerParts, setSellerParts] = useState<any[]>([]);
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [showLedgerDrawer, setShowLedgerDrawer] = useState(false);
 
@@ -70,6 +72,8 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
       setOrders(list);
     });
 
+    const unsubParts = AdminService.subscribeToVendorOrders((list) => setSellerParts(list.filter((so) => so.vendorId === vendor.id)));
+
     const unsubWallets = AdminService.subscribeToVendorWallets((list) => {
       setWallets(list);
     });
@@ -80,12 +84,13 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
 
     const unsubLedger = AdminService.subscribeToFinancialLedger((list) => {
       // Filter ledger for this vendor
-      setLedgerEntries(list.filter((entry) => entry.vendorId === vendor.id));
+      setLedgerEntries(list.filter((entry) => entry.vendorId === vendor.id && isSellerLedgerLine(entry)));
       setLoading(false);
     });
 
     return () => {
       unsubOrders();
+      unsubParts();
       unsubWallets();
       unsubSettlements();
       unsubLedger();
@@ -115,9 +120,10 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
   // Build authoritative financial summary for this vendor
   const vendorSummaries = AnalyticsService.buildVendorFinancialSummaries(
     [vendor],
+    sellerParts,
     wallets,
     settlements,
-    vendorOrders
+    dateRange
   );
   const summary: VendorFinancialSummary = vendorSummaries[0] || {
     vendorId: vendor.id,
@@ -127,17 +133,16 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
     completedOrders: 0,
     pendingOrders: 0,
     cancelledOrders: 0,
-    refundedOrders: 0,
     gmvPaise: 0,
     vendorFundedDiscountPaise: 0,
     platformFundedDiscountPaise: 0,
-    allocatedGatewayFeePaise: 0,
     platformCommissionPaise: 0,
-    commissionGstPaise: 0,
+    courierChargesPaise: 0,
     netEarningsPaise: 0,
     walletPendingPaise: 0,
     walletAvailablePaise: 0,
     walletOnHoldPaise: 0,
+    walletAdjustmentDuePaise: 0,
     walletSettlingPaise: 0,
     walletPaidOutPaise: 0,
     lifetimeGrossPaise: 0,
@@ -292,7 +297,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                     <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl">
                       <p className="text-xs font-bold uppercase tracking-wider text-blue-800">Vendor Net Earnings</p>
                       <h3 className="text-2xl font-black text-blue-950 mt-1">{formatRupees(summary.netEarningsPaise)}</h3>
-                      <p className="text-[11px] text-blue-700 mt-0.5">Commercial payout accrued</p>
+                      <p className="text-[11px] text-blue-700 mt-0.5">After commission and courier</p>
                     </div>
 
                     <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl">
@@ -331,12 +336,12 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                           <span className="font-semibold text-emerald-700">{formatRupees(summary.platformFundedDiscountPaise)}</span>
                         </div>
                         <div className="flex justify-between py-1 border-b border-slate-100">
-                          <span className="text-slate-500">Allocated Payment Gateway Fee (2%+GST):</span>
-                          <span className="font-semibold text-slate-800">{formatRupees(summary.allocatedGatewayFeePaise)}</span>
+                          <span className="text-slate-500">Courier Charges (EKART, incl. GST):</span>
+                          <span className="font-semibold text-slate-800">{formatRupees(summary.courierChargesPaise)}</span>
                         </div>
                         <div className="flex justify-between pt-1 font-bold text-slate-900">
                           <span>Base Contracted Commission Rate:</span>
-                          <span className="text-emerald-700">{(vendor.commission?.baseRateBps || 1000) / 100}%</span>
+                          <span className="text-emerald-700">{(vendor.commission?.baseRateBps ?? 1000) / 100}%</span>
                         </div>
                       </div>
                     </div>
@@ -395,11 +400,12 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                             <th className="p-3">Customer</th>
                             <th className="p-3">Status</th>
                             <th className="p-3">Payment</th>
-                            <th className="p-3 text-right">Order Value</th>
+                            <th className="p-3 text-right">This seller's items</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {vendorOrders.slice(0, 15).map((order) => {
+                            const part = sellerParts.find((so) => so.orderNumber === order.id);
                             const dateStr = order.createdAt?.toDate
                               ? order.createdAt.toDate().toLocaleDateString('en-IN')
                               : (order.createdAt?.split?.('T')[0] || '—');
@@ -421,7 +427,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                                 </td>
                                 <td className="p-3 capitalize font-mono text-[11px]">{order.paymentMethod || 'prepaid'}</td>
                                 <td className="p-3 text-right font-bold text-slate-900">
-                                  {formatRupees(Number(order.totalAmountPaise ?? Math.round((order.totalAmount || 0) * 100)))}
+                                  {part ? formatPaise(sellerOrderMoney(part).itemsPaise) : '—'}
                                 </td>
                               </tr>
                             );
@@ -504,7 +510,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                                 <td className={`p-3 text-right font-bold font-mono ${
                                   entry.direction === 'credit' ? 'text-emerald-700' : 'text-slate-900'
                                 }`}>
-                                  {entry.direction === 'credit' ? '+' : '-'}{formatRupees(Number(entry.amountPaise || 0))}
+                                  {ledgerAmountText(entry)}
                                 </td>
                               </tr>
                             ))}
@@ -538,10 +544,10 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                       <p className="text-slate-500">Cancellation & Refund Rate</p>
                       <h4 className="text-xl font-bold text-slate-900 mt-1">
                         {summary.totalOrders > 0
-                          ? `${(((summary.cancelledOrders + summary.refundedOrders) / summary.totalOrders) * 100).toFixed(1)}%`
+                          ? `${((summary.cancelledOrders / summary.totalOrders) * 100).toFixed(1)}%`
                           : '0.0%'}
                       </h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{summary.cancelledOrders} cancelled, {summary.refundedOrders} refunded</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">{summary.cancelledOrders} cancelled or refunded</p>
                     </div>
 
                     <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">

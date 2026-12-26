@@ -17,6 +17,7 @@ import { VendorFinancialSummary } from '../../services/AnalyticsService';
 import { InitiateSettlementModal } from './InitiateSettlementModal';
 import { VendorLedgerDrawer } from './VendorLedgerDrawer';
 import { AdminService } from '../../services/AdminService';
+import { formatPaise } from '../../utils/sellerMoney';
 import { useApp } from '../../context/AppContext';
 
 interface VendorFinancialsProps {
@@ -113,7 +114,6 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
                 filtered.map((vendor) => {
                   const availRupees = vendor.walletAvailablePaise / 100;
                   const settlingRupees = vendor.walletSettlingPaise / 100;
-                  const earningsRupees = vendor.netEarningsPaise / 100;
 
                   return (
                     <tr key={vendor.vendorId} className="hover:bg-slate-50/70 transition-colors">
@@ -141,9 +141,9 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
-                        ₹{earningsRupees.toLocaleString('en-IN')}
+                        {formatPaise(vendor.netEarningsPaise)}
                         <div className="text-[10px] font-normal text-slate-400 font-sans">
-                          Fee: ₹{(vendor.allocatedGatewayFeePaise / 100).toFixed(0)} • Comm: ₹{(vendor.platformCommissionPaise / 100).toFixed(0)}
+                          Commission {formatPaise(vendor.platformCommissionPaise)} • Courier {formatPaise(vendor.courierChargesPaise)}
                         </div>
                       </td>
 
@@ -151,6 +151,9 @@ export const VendorFinancials: React.FC<VendorFinancialsProps> = ({
                         <span className={`font-bold text-sm ${availRupees > 0 ? 'text-emerald-700' : 'text-slate-500'}`}>
                           ₹{availRupees.toLocaleString('en-IN')}
                         </span>
+                        {vendor.walletAdjustmentDuePaise > 0 && (
+                          <div className="text-[10px] text-rose-600 font-sans">To deduct: {formatPaise(vendor.walletAdjustmentDuePaise)}</div>
+                        )}
                         {vendor.walletPendingPaise > 0 && (
                           <div className="text-[10px] text-slate-400 font-sans">
                             Pending: ₹{(vendor.walletPendingPaise / 100).toLocaleString('en-IN')}

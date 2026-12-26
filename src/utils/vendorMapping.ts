@@ -155,7 +155,7 @@ export function normalizeVendorSettings(
   const maskedAcct = rawAcct.length > 4 ? `•••• •••• ${rawAcct.slice(-4)}` : (rawAcct || 'Not linked');
   const ifscCode = (settlement.ifscCode || '').trim().toUpperCase();
   const bankName = (settlement.bankName || '').trim();
-  const commissionBaseRateBps = d.commission?.baseRateBps || 1000;
+  const commissionBaseRateBps = d.commission?.baseRateBps ?? 1000;
   const status = (d.status === 'pending' || d.status === 'suspended') ? d.status : 'active';
 
   return {

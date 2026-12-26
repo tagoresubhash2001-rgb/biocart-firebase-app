@@ -536,6 +536,32 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const pubNow = await call('reviewVendorCatalogProduct', ADMIN, { submissionId: SUB, action: 'publish' });
   check('FEE-09', 'After payment the fee no longer blocks publishing', pubNow.ok || !/onboarding fee/.test(pubNow.err), pubNow.ok ? 'published' : pubNow.err);
 
+  // ---------- screens = server ----------
+  // The admin and seller screens calculate from the same documents; their totals must equal the server's books.
+  const bundle = require('esbuild').buildSync({ stdin: { contents: "export * from './src/utils/sellerMoney'; export * from './src/services/AnalyticsService';", resolveDir: path.join(__dirname, '..', '..') }, bundle: true, write: false, format: 'cjs', platform: 'node' });
+  const screen = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(screen, screen.exports);
+  const { AnalyticsService, sellerOrderMoney, ledgerAmountText, isSellerLedgerLine } = screen.exports;
+  const col = (re) => [...store.entries()].filter(([k]) => re.test(k)).map(([k, v]) => ({ id: k.split('/').pop(), ...JSON.parse(JSON.stringify(v)) }));
+  const allOrders = col(/^orders\/[^/]+$/); const parts = col(/^orders\/[^/]+\/vendor_orders\/[^/]+$/).filter((p) => p.earnings?.state && p.earnings.state !== 'none');
+  const wallets = col(/^vendor_wallets\/[^/]+$/); const settled = col(/^vendor_settlements\/[^/]+$/);
+  const wrongPayout = parts.filter((p) => sellerOrderMoney(p).payoutPaise !== p.netPayoutPaise);
+  check('SCREEN-01', "Every seller order shows exactly the server's payout", parts.length > 0 && wrongPayout.length === 0, `${parts.length} seller orders, different: ${wrongPayout.map((p) => `${p.orderNumber}/${p.vendorId} screen=${sellerOrderMoney(p).payoutPaise} server=${p.netPayoutPaise}`).join('; ') || 'none'}`);
+  const badWallets = wallets.map((w) => {
+    const should = parts.filter((p) => p.vendorId === w.id).reduce((t, p) => { const m = sellerOrderMoney(p); return t + (m.reversed ? -m.courierPaise : m.payoutPaise - m.owedPaise); }, 0);
+    const has = (w.pending || 0) + (w.available || 0) + (w.settling || 0) + (w.paidOut || 0) - (w.adjustmentDue || 0);
+    return { id: w.id, should, has };
+  }).filter((w) => w.should !== w.has);
+  check('SCREEN-02', 'Every seller wallet equals the sum of their orders', wallets.length > 0 && badWallets.length === 0, badWallets.length ? JSON.stringify(badWallets) : `${wallets.length} wallets match`);
+  const sumUp = AnalyticsService.aggregateMarketplaceFinancials(allOrders, parts, wallets, settled); const books = get('company_wallet/main');
+  const bySeller = AnalyticsService.buildVendorFinancialSummaries(col(/^vendors\/[^/]+$/), parts, wallets, settled);
+  const addUp = (k) => bySeller.reduce((t, v) => t + v[k], 0);
+  check('SCREEN-03', 'Admin finance page equals the company books (commission, delivery fees, coupons, refunds, seller total)',
+    sumUp.platformCommissionRevenuePaise === books.commissionEarnedPaise && sumUp.shippingCollectedPaise === books.shippingIncomePaise && sumUp.platformFundedDiscountsPaise === books.couponSubsidyPaise
+      && sumUp.refundsAndChargebacksPaise === (books.customerRefundsPaise || 0) && addUp('platformCommissionPaise') === sumUp.platformCommissionRevenuePaise && addUp('netEarningsPaise') === sumUp.vendorEarningsAccruedPaise,
+    `commission ${sumUp.platformCommissionRevenuePaise}/${books.commissionEarnedPaise} delivery ${sumUp.shippingCollectedPaise}/${books.shippingIncomePaise} coupons ${sumUp.platformFundedDiscountsPaise}/${books.couponSubsidyPaise} refunds ${sumUp.refundsAndChargebacksPaise}/${books.customerRefundsPaise} sellers ${addUp('netEarningsPaise')}/${sumUp.vendorEarningsAccruedPaise}`);
+  const seen = ledger().filter((e) => e.vendorId === vamsi && isSellerLedgerLine(e));
+  check('SCREEN-04', "Seller ledger hides BioCart's commission lines and never shows a double sign", seen.length > 0 && seen.every((e) => e.entryType !== 'platform_commission_earned' && /^[+-]?₹[\d,]+\.\d\d$/.test(ledgerAmountText(e))), `${seen.length} lines`);
+
   const fails = results.filter((x) => !x.pass).length;
   console.log(`\nSUMMARY: ${results.length - fails} pass / ${fails} fail of ${results.length} checks`);
   require('fs').writeFileSync(path.join(__dirname, '..', '..', 'docs', 'evidence', 'money-flow-results.json'), JSON.stringify(results, null, 2));
