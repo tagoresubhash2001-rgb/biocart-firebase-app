@@ -3,8 +3,9 @@
  *  - Every Tuesday 17:00 IST (vendors are promised their money between 5 and 6 PM) a cycle (previous Tuesday 00:00 → Monday 23:59:59 IST) is created once and locked.
  *  - Only delivered sub-orders (earnings.state == 'eligible', eligibleAt ≤ cycle end) are included.
  *  - Refunds after settlement (wallet.adjustmentDue) are deducted.
- *  - Manual payout mode: settlement becomes `ready_for_payment`; admin pays from the bank and
- *    records the UTR with markSettlementPaid. Nothing is ever marked paid without a UTR.
+ *  - The settlement becomes `ready_for_payment`. vendorPayouts.ts sends it when automatic payouts are on;
+ *    otherwise the admin pays from the bank and records the UTR with markSettlementPaid.
+ *    Nothing is ever marked paid without a UTR.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -135,6 +136,58 @@ export const triggerManualSettlement = onCall({ region: REGION, timeoutSeconds: 
   return { success: true, ...r };
 });
 
+/** The sub-orders a settlement pays for. */
+export function settlementOrderRefs(d: any) {
+  return (d.orders || []).map((o: any) => db().collection('orders').doc(o.orderId).collection('vendor_orders').doc(d.vendorId));
+}
+
+interface PaidBooking {
+  utr: string; paidOn: string; paidBy: string; payoutMode: 'manual_bank_transfer' | 'cashfree_payouts';
+  from: string[];                 // statuses this booking may start from
+  transferId?: string;            // Cashfree transfer that must still be the current one
+  chargePaise?: number;           // bank transfer charge incl. GST; BioCart pays it, the seller gets the full amount
+  extra?: Record<string, any>;    // more fields for the settlement document
+}
+
+/** Books a settlement as paid, once: settlement, sub-orders, wallet, ledger and the seller's notification. */
+export async function bookSettlementPaid(settlementId: string, p: PaidBooking) {
+  const sRef = db().collection('vendor_settlements').doc(settlementId);
+  const pre = await sRef.get();
+  if (!pre.exists) throw new HttpsError('not-found', 'Settlement not found.');
+  const owner = (await bankSnapshot(String(pre.data()!.vendorId))).ownerUid;
+  await db().runTransaction(async (t) => {
+    const d = (await t.get(sRef)).data()!;
+    if (d.status === 'paid') throw new HttpsError('failed-precondition', 'This settlement is already marked as paid.');
+    if (!p.from.includes(d.status) || (p.transferId && d.payout?.transferId !== p.transferId)) throw new HttpsError('failed-precondition', `Settlement is "${d.status}" and cannot be paid.`);
+    const subRefs = settlementOrderRefs(d);
+    const subs = subRefs.length ? await t.getAll(...subRefs) : [];
+    const ts = nowIso();
+    const ledgerId = Number(d.payout?.attempt) > 1 ? `${settlementId}_payout_${d.payout.attempt}` : `${settlementId}_payout`;
+    t.update(sRef, { status: 'paid', utr: p.utr, paidOn: p.paidOn, paidAt: ts, paidBy: p.paidBy, payoutMode: p.payoutMode, updatedAt: ts, ...(p.extra || {}) });
+    subs.forEach((sd) => { if (sd.exists) t.update(sd.ref, { 'earnings.state': 'settled', updatedAt: ts }); });
+    t.set(db().collection('vendor_wallets').doc(d.vendorId), {
+      settling: FieldValue.increment(-d.amountPaise), paidOut: FieldValue.increment(d.amountPaise),
+      lifetimeSettled: FieldValue.increment(d.amountPaise), lastPayoutDate: ts, updatedAt: ts,
+    }, { merge: true });
+    t.set(db().collection('financial_ledger').doc(ledgerId), {
+      id: ledgerId, vendorId: d.vendorId, account: `vendor:${d.vendorId}`, settlementId, entryType: 'vendor_payout_disbursed',
+      direction: 'debit', bucket: 'paid_out', status: 'settled', amountPaise: d.amountPaise, utr: p.utr,
+      description: `Settlement ${settlementId} paid by bank transfer, UTR ${p.utr} on ${p.paidOn}`, createdAt: ts,
+    });
+    if (p.chargePaise) {
+      t.set(db().collection('financial_ledger').doc(`${ledgerId}_charge`), {
+        id: `${ledgerId}_charge`, account: 'company', settlementId, entryType: 'payout_charge', direction: 'debit', status: 'settled',
+        amountPaise: p.chargePaise, description: `Settlement ${settlementId}: Cashfree transfer charge ₹${rupees(p.chargePaise)} incl. GST (paid by BioCart)`, createdAt: ts,
+      });
+      t.set(db().collection('company_wallet').doc('main'), { payoutChargesPaise: FieldValue.increment(p.chargePaise), updatedAt: ts }, { merge: true });
+    }
+    t.set(db().collection('notifications').doc(`${settlementId}_paid`), {
+      userId: owner, vendorId: d.vendorId, type: 'payout_disbursed', title: 'Settlement paid',
+      message: `₹${rupees(d.amountPaise)} was transferred to your bank. UTR ${p.utr}.`, settlementId, read: false, createdAt: ts,
+    });
+  });
+}
+
 export const markSettlementPaid = onCall({ region: REGION }, async (request) => {
   const caller = await requireAccess(request.auth, 'finance', 'edit');
   const settlementId = String(request.data?.settlementId || '');
@@ -145,42 +198,17 @@ export const markSettlementPaid = onCall({ region: REGION }, async (request) => 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) throw new HttpsError('invalid-argument', 'Enter the payment date.');
   const dup = await db().collection('vendor_settlements').where('utr', '==', utr).limit(1).get();
   if (!dup.empty && dup.docs[0].id !== settlementId) throw new HttpsError('already-exists', 'This UTR is already recorded on another settlement.');
-  const sRef = db().collection('vendor_settlements').doc(settlementId);
-  const pre = await sRef.get();
+  const pre = await db().collection('vendor_settlements').doc(settlementId).get();
   if (!pre.exists) throw new HttpsError('not-found', 'Settlement not found.');
-  const owner = (await bankSnapshot(String(pre.data()!.vendorId))).ownerUid;
-  await db().runTransaction(async (t) => {
-    const s = await t.get(sRef);
-    if (!s.exists) throw new HttpsError('not-found', 'Settlement not found.');
-    const d = s.data()!;
-    if (d.status === 'paid') throw new HttpsError('failed-precondition', 'This settlement is already marked as paid.');
-    if (d.status !== 'ready_for_payment') throw new HttpsError('failed-precondition', `Settlement is "${d.status}" and cannot be paid.`);
-    if (amountPaise !== d.amountPaise) throw new HttpsError('invalid-argument', `Amount must be exactly ₹${rupees(d.amountPaise)}.`);
-    const subRefs = (d.orders || []).map((o: any) => db().collection('orders').doc(o.orderId).collection('vendor_orders').doc(d.vendorId));
-    const subs = subRefs.length ? await t.getAll(...subRefs) : [];
-    const ts = nowIso();
-    t.update(sRef, { status: 'paid', utr, paidOn, paidAt: ts, paidBy: caller.uid, payoutMode: 'manual_bank_transfer', updatedAt: ts });
-    subs.forEach((sd) => { if (sd.exists) t.update(sd.ref, { 'earnings.state': 'settled', updatedAt: ts }); });
-    t.set(db().collection('vendor_wallets').doc(d.vendorId), {
-      settling: FieldValue.increment(-d.amountPaise), paidOut: FieldValue.increment(d.amountPaise),
-      lifetimeSettled: FieldValue.increment(d.amountPaise), lastPayoutDate: ts, updatedAt: ts,
-    }, { merge: true });
-    t.set(db().collection('financial_ledger').doc(`${settlementId}_payout`), {
-      id: `${settlementId}_payout`, vendorId: d.vendorId, account: `vendor:${d.vendorId}`, settlementId, entryType: 'vendor_payout_disbursed',
-      direction: 'debit', bucket: 'paid_out', status: 'settled', amountPaise: d.amountPaise, utr,
-      description: `Settlement ${settlementId} paid by bank transfer, UTR ${utr} on ${paidOn}`, createdAt: ts,
-    });
-    t.set(db().collection('notifications').doc(`${settlementId}_paid`), {
-      userId: owner, vendorId: d.vendorId, type: 'payout_disbursed', title: 'Settlement paid',
-      message: `₹${rupees(d.amountPaise)} was transferred to your bank. UTR ${utr}.`, settlementId, read: false, createdAt: ts,
-    });
-  });
+  if (amountPaise !== pre.data()!.amountPaise) throw new HttpsError('invalid-argument', `Amount must be exactly ₹${rupees(pre.data()!.amountPaise)}.`);
+  // `processing` and `needs_review` are left out: a bank transfer may already be on its way.
+  await bookSettlementPaid(settlementId, { utr, paidOn, paidBy: caller.uid, payoutMode: 'manual_bank_transfer', from: ['ready_for_payment', 'failed'], extra: { failureReason: FieldValue.delete() } });
   await audit(caller.uid, 'settlement_marked_paid', 'vendor_settlement', settlementId, { utr, paidOn, amountPaise });
   return { success: true, settlementId, status: 'paid' };
 });
 
-/** Automatic payouts are disabled until Cashfree Payouts credentials are provided. */
+/** Replaced by vendorPayouts (vendorPayouts.ts); kept so older open admin pages get a clear answer. */
 export const retryVendorPayout = onCall({ region: REGION }, async (request) => {
   await requireAccess(request.auth, 'finance', 'edit');
-  throw new HttpsError('failed-precondition', 'Automatic bank payouts are not enabled yet. Pay the vendor from your bank and use "Mark as paid" with the UTR.');
+  throw new HttpsError('failed-precondition', 'Please refresh this page and use "Pay with Cashfree".');
 });

@@ -79,7 +79,7 @@ export const PayoutMoneyOverview: React.FC = () => {
   const steps = [
     { icon: Wallet, title: '1. With Cashfree', value: atCashfree ? money(atCashfree.paise) : '…', note: `${atCashfree?.orders ?? 0} paid order(s) not yet confirmed as sent to your bank. Cashfree sends it to your bank by itself.` },
     { icon: Landmark, title: '2. Sellers’ money to keep in your bank', value: money(sum('waiting') + sum('ready') + sum('toPay')), note: `Not delivered yet ${money(sum('waiting'))} · delivered ${money(sum('ready'))} · calculated, to pay ${money(sum('toPay'))}` },
-    { icon: Store, title: '3. Paid to sellers', value: money(sum('paid')), note: 'Counted only after you enter the bank UTR.' },
+    { icon: Store, title: '3. Paid to sellers', value: money(sum('paid')), note: 'Counted only once there is a bank UTR.' },
   ];
 
   return (

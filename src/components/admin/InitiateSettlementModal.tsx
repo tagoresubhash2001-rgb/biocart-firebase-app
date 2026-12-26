@@ -44,7 +44,7 @@ export const InitiateSettlementModal: React.FC<InitiateSettlementModalProps> = (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2 text-amber-900 text-xs">
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            This calculates what every seller is owed for orders delivered up to last Monday. It does not send money. Pay each seller from your bank, then enter the UTR in Payouts &amp; Settlements.
+            This calculates what every seller is owed for orders delivered up to last Monday. It does not send money. Pay the sellers from Payouts &amp; Settlements.
           </span>
         </div>
         {errorMsg && <p className="text-xs text-rose-700">{errorMsg}</p>}

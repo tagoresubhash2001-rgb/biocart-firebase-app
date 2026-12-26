@@ -1781,17 +1781,4 @@ export class AdminService {
     const res = await trigger({});
     return res.data;
   }
-
-  /**
-   * Admin Retry Vendor Payout via Cloud Function
-   */
-  static async retryVendorPayout(settlementId: string): Promise<any> {
-    const { httpsCallable } = await import('firebase/functions');
-    const { functions } = await import('../config/firebase');
-    const retry = httpsCallable(functions, 'retryVendorPayout');
-    const res = await retry({ settlementId });
-    return res.data;
-  }
 }
-
-

@@ -15,6 +15,12 @@ npm --prefix functions run build | Out-Null
 if (-not $Names -or $Names.Count -eq 0) {
   $Names = node -e "const m=require('./functions/lib/index.js');console.log(Object.keys(m).filter(k=>m[k]&&typeof m[k]==='function'&&m[k].__endpoint).join(','))" | ForEach-Object { $_ -split ',' }
 }
+# These need the CASHFREE_PAYOUT_* secrets. Without them the whole batch would fail, so name them explicitly.
+$needsPayoutSecrets = @('vendorPayouts', 'vendorPayoutWorker', 'cashfreePayoutWebhook')
+if (-not $PSBoundParameters.ContainsKey('Names')) {
+  $Names = $Names | Where-Object { $needsPayoutSecrets -notcontains $_ }
+  Write-Host "Skipped (deploy with -Names once the CASHFREE_PAYOUT_* secrets exist): $($needsPayoutSecrets -join ', ')"
+}
 $failed = @()
 for ($i = 0; $i -lt $Names.Count; $i += $BatchSize) {
   $batch = $Names[$i..([Math]::Min($i + $BatchSize, $Names.Count) - 1)]

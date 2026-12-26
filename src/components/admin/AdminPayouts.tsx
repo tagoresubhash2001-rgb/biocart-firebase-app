@@ -6,16 +6,16 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
-  RotateCcw,
   Building2,
   Zap,
-  Info,
 } from 'lucide-react';
 import { AdminService } from '../../services/AdminService';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../config/firebase';
 import { useApp } from '../../context/AppContext';
 import { PayoutMoneyOverview } from './PayoutMoneyOverview';
+import { AutoPayoutsCard, PayoutStatus, callVendorPayouts, usePayoutStatus } from './AutoPayoutsCard';
+import { formatPaise } from '../../utils/sellerMoney';
 
 export interface SettlementBatchItem {
   id: string;
@@ -93,24 +93,28 @@ export const AdminPayouts: React.FC = () => {
     }
   };
 
-  const handleRetryPayout = async (settlementId: string) => {
-    setRetryingId(settlementId);
+  const { status: payoutStatus, reload: reloadPayoutStatus } = usePayoutStatus();
+  const canSend = Boolean(payoutStatus) && (payoutStatus as PayoutStatus).environment === 'PRODUCTION';
+
+  const handleSend = async (item: SettlementBatchItem, action: 'pay' | 'check') => {
+    const name = item.vendorName || item.vendorId;
+    if (action === 'pay' && !window.confirm(`Send ${formatPaise(item.amountPaise)} to ${name} now from Cashfree Payouts?\n\nIf you already paid this from your bank, press Cancel and use "Mark as paid".`)) return;
+    setRetryingId(item.id);
     try {
-      const res = await AdminService.retryVendorPayout(settlementId);
-      if (res.success) {
-        addToast(`Payout successfully disbursed! Ref: ${res.providerReferenceId || 'Approved'}`, 'success');
-      } else {
-        addToast(`Payout retry failed: ${res.failureReason || 'Gateway error'}`, 'error');
-      }
+      const res = await callVendorPayouts({ action, settlementId: item.id });
+      if (res.status === 'paid') addToast(`${name} is paid. UTR ${res.utr}.`, 'success');
+      else if (res.status === 'processing') addToast(`${formatPaise(item.amountPaise)} is on its way to ${name}.`, 'success');
+      else addToast(res.reason || 'The transfer did not go through.', 'error');
     } catch (err: any) {
-      addToast(`Error retrying payout: ${err.message || 'Network exception'}`, 'error');
+      addToast(err?.message || 'Could not reach Cashfree Payouts.', 'error');
     } finally {
       setRetryingId(null);
+      reloadPayoutStatus();
     }
   };
 
   const toPayPaise = settlements
-    .filter((s) => s.status === 'ready_for_payment')
+    .filter((s) => s.status === 'ready_for_payment' || s.status === 'failed')
     .reduce((acc, s) => acc + (s.amountPaise || 0), 0);
 
   const filteredSettlements = settlements.filter(s => {
@@ -147,13 +151,7 @@ export const AdminPayouts: React.FC = () => {
 
       </div>
 
-      <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 flex items-start gap-3 text-sky-950 text-sm">
-        <Info className="w-5 h-5 shrink-0 mt-0.5" />
-        <p>
-          <strong>Money is not sent automatically yet.</strong> At 5 PM every Tuesday this page calculates each seller&rsquo;s amount. Pay it from your bank before 6 PM, then press &ldquo;Mark as paid&rdquo; and enter the UTR.
-          {toPayPaise > 0 && <> To pay now: <strong>₹{(toPayPaise / 100).toLocaleString('en-IN')}</strong>.</>}
-        </p>
-      </div>
+      <AutoPayoutsCard status={payoutStatus} onChanged={reloadPayoutStatus} toPayPaise={toPayPaise} />
 
       <PayoutMoneyOverview />
 
@@ -178,7 +176,7 @@ export const AdminPayouts: React.FC = () => {
           >
             {runningCycle ? 'Calculating…' : 'Run settlement now'}
           </button>
-          {(['all', 'ready_for_payment', 'paid', 'offset_by_adjustments', 'failed', 'needs_review'] as const).map((st) => (
+          {(['all', 'ready_for_payment', 'processing', 'paid', 'offset_by_adjustments', 'failed', 'needs_review'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -188,7 +186,7 @@ export const AdminPayouts: React.FC = () => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {st === 'needs_review' ? 'Needs Review' : st === 'ready_for_payment' ? 'To pay' : st === 'offset_by_adjustments' ? 'Offset' : st}
+              {st === 'needs_review' ? 'Needs Review' : st === 'ready_for_payment' ? 'To pay' : st === 'processing' ? 'On the way' : st === 'offset_by_adjustments' ? 'Offset' : st}
             </button>
           ))}
         </div>
@@ -271,7 +269,7 @@ export const AdminPayouts: React.FC = () => {
 
                       <td className="py-3.5 px-4">
                         <span className="font-bold text-sm text-slate-900">
-                          ₹{(item.amountPaise / 100).toLocaleString('en-IN')}
+                          {formatPaise(item.amountPaise)}
                         </span>
                       </td>
 
@@ -281,10 +279,10 @@ export const AdminPayouts: React.FC = () => {
                           {item.status === 'processing' && <Clock className="w-3 h-3 text-amber-600" />}
                           {item.status === 'failed' && <AlertTriangle className="w-3 h-3 text-rose-600" />}
                           {item.status === 'needs_review' && <AlertTriangle className="w-3 h-3 text-purple-600" />}
-                          {item.status === 'needs_review' ? 'Needs Review' : item.status === 'ready_for_payment' ? 'To pay' : item.status === 'offset_by_adjustments' ? 'Offset by refunds' : item.status}
+                          {item.status === 'needs_review' ? 'Needs Review' : item.status === 'ready_for_payment' ? 'To pay' : item.status === 'processing' ? 'On the way' : item.status === 'offset_by_adjustments' ? 'Offset by refunds' : item.status}
                         </span>
                         {item.failureReason && (
-                          <p className="text-[10px] text-rose-600 mt-1 max-w-xs truncate" title={item.failureReason}>
+                          <p className="text-[11px] text-rose-700 mt-1 max-w-[16rem]">
                             {item.failureReason}
                           </p>
                         )}
@@ -304,28 +302,35 @@ export const AdminPayouts: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        {item.status === 'ready_for_payment' ? (
-                          <button
-                            data-need="edit" onClick={() => handleMarkPaid(item)}
-                            disabled={retryingId === item.id || (item as any).needsBankDetails}
-                            title={(item as any).needsBankDetails ? 'Add the vendor bank details first (Vendors → Commercials)' : ''}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {retryingId === item.id ? 'Saving…' : (item as any).needsBankDetails ? 'Bank details missing' : 'Mark as paid (UTR)'}
-                          </button>
-                        ) : (item.status === 'failed' || item.status === 'needs_review') ? (
-                          <button
-                            data-need="edit" onClick={() => handleRetryPayout(item.id)}
-                            disabled={retryingId === item.id}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50"
-                          >
-                            <RotateCcw className={`w-3.5 h-3.5 ${retryingId === item.id ? 'animate-spin' : ''}`} />
-                            {retryingId === item.id ? 'Retrying...' : 'Retry Transfer'}
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-medium">Reconciled</span>
-                        )}
+                        <div className="flex flex-col items-end gap-1.5">
+                          {canSend && ['ready_for_payment', 'failed'].includes(item.status) && (
+                            <button
+                              data-need="owner" onClick={() => handleSend(item, 'pay')} disabled={retryingId === item.id}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {retryingId === item.id ? 'Sending…' : 'Pay with Cashfree'}
+                            </button>
+                          )}
+                          {['ready_for_payment', 'failed'].includes(item.status) && (
+                            <button
+                              data-need="edit" onClick={() => handleMarkPaid(item)}
+                              disabled={retryingId === item.id || (item as any).needsBankDetails}
+                              title={(item as any).needsBankDetails ? 'Add the vendor bank details first (Vendors → Commercials)' : ''}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 text-white disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {(item as any).needsBankDetails ? 'Bank details missing' : 'Mark as paid (UTR)'}
+                            </button>
+                          )}
+                          {['processing', 'needs_review'].includes(item.status) && (
+                            <button
+                              data-need="owner" onClick={() => handleSend(item, 'check')} disabled={retryingId === item.id}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {retryingId === item.id ? 'Checking…' : 'Check again'}
+                            </button>
+                          )}
+                          {['paid', 'offset_by_adjustments'].includes(item.status) && <span className="text-[11px] text-slate-500 font-medium">Done</span>}
+                        </div>
                       </td>
                     </tr>
                   );

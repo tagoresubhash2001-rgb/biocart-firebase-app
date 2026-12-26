@@ -209,7 +209,7 @@ export async function requireAccess(auth: any, module: StaffModule, need: Exclud
 export async function requireOwner(auth: any): Promise<Caller> {
   const c = await requireAdmin(auth);
   if (c.role !== 'super_admin' && !ALLOWED_ADMIN_EMAILS.includes(String(c.email || '').toLowerCase())) {
-    throw new HttpsError('permission-denied', 'Only the BioCart owner can manage staff and roles.');
+    throw new HttpsError('permission-denied', 'Only the BioCart owner can do this.');
   }
   return c;
 }

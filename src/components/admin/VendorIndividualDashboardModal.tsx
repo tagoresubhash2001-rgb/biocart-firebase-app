@@ -158,9 +158,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
     isBankVerified: false
   };
 
-  const formatRupees = (paise: number) => {
-    return '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  };
+  const formatRupees = formatPaise;
 
   const handleManualSettlementSubmit = async () => {
     const res = await AdminService.runSettlementCycle();

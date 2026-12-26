@@ -2,6 +2,7 @@
 //  - phones open Cashfree as a full page (UPI apps can open), computers keep the pop-up
 //  - coming back with ?payment=… confirms the order by itself
 //  - vendor onboarding fee page and the admin money overview
+//  - automatic payouts switch, payout buttons, seller wallet and admin finance figures
 // Usage: npm run build && node tests/ui/payments-smoke.cjs   (SHOTS=dir saves screenshots)
 const fs = require('fs');
 const path = require('path');
@@ -13,8 +14,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const src = (p) => path.join(ROOT, 'src', p);
 const STUBS = {
   'firebase/functions': `export const httpsCallable = (_f, name) => async (data) => { window.__calls.push([name, data]); return { data: await window.__backend(name, data) }; };`,
-  'firebase/firestore': `export const collection = (_d, n) => n; export const query = (n) => n; export const where = () => null; export const doc = () => null;
-    export const onSnapshot = (n, cb) => { const d = (window.__docs || {})[n] || []; setTimeout(() => cb({ docs: d.map((x) => ({ id: x.id, data: () => x })) }), 0); return () => {}; };`,
+  'firebase/firestore': `export const collection = (_d, n) => n; export const query = (n) => n; export const where = () => null; export const doc = (_d, c, id) => ({ c, id });
+    export const onSnapshot = (n, cb) => { if (n?.c) { const x = ((window.__docs || {})[n.c] || []).find((v) => v.id === n.id); setTimeout(() => cb({ exists: () => !!x, data: () => x }), 0); return () => {}; } const d = (window.__docs || {})[n] || []; setTimeout(() => cb({ docs: d.map((x) => ({ id: x.id, data: () => x })) }), 0); return () => {}; };`,
   'config/firebase': `export const functions = {}; export const db = {};`,
   'context/AppContext': `import { useState } from 'react'; const user = { uid: 'u1', name: 'Test' }; const cart = [{ id: 'p1', name: 'Test Product', price: 149, quantityInCart: 1 }]; const noop = () => {};
     const toast = (m) => window.__toasts.push(m);
@@ -22,6 +23,8 @@ const STUBS = {
   'hooks/useStoreSettings': `const settings = {}; export const useStoreSettings = () => ({ settings });`,
   'services/AddressService': `export const AddressService = { getUserAddresses: async () => [] };`,
   'services/ShippingService': `export const ShippingService = { checkPincode: async () => ({ serviceable: true }) };`,
+  'services/AdminService': `export const AdminService = new Proxy({}, { get: (_t, name) => (cb) => { const key = String(name).replace('subscribeTo', ''); setTimeout(() => cb((window.__subs || {})[key] || []), 0); return () => {}; } });`,
+  'hooks/useVendor': `export const useVendor = () => ({ vendorId: 'v1', loading: false });`,
   'services/CouponService': `export const CouponService = {};`,
 };
 const ENTRY = `
@@ -29,8 +32,11 @@ const ENTRY = `
   import { CheckoutModal } from ${JSON.stringify(src('components/ui/CheckoutModal.tsx'))};
   import { VendorOnboardingFee } from ${JSON.stringify(src('components/vendor/VendorOnboardingFee.tsx'))};
   import { PayoutMoneyOverview } from ${JSON.stringify(src('components/admin/PayoutMoneyOverview.tsx'))};
+  import { AdminPayouts } from ${JSON.stringify(src('components/admin/AdminPayouts.tsx'))};
+  import { AdminFinancials } from ${JSON.stringify(src('components/admin/AdminFinancials.tsx'))};
+  import { VendorWallet } from ${JSON.stringify(src('components/vendor/VendorWallet.tsx'))};
   const nav = () => {};
-  const V = { checkout: <CheckoutModal />, fee: <div className="p-4 bg-slate-50"><VendorOnboardingFee vendorId="v1" onNavigateSection={nav} /></div>, admin: <div className="p-6 bg-slate-50"><PayoutMoneyOverview /></div> };
+  const V = { payouts: <AdminPayouts />, finance: <AdminFinancials />, wallet: <div className="p-6 bg-slate-50"><VendorWallet /></div>, checkout: <CheckoutModal />, fee: <div className="p-4 bg-slate-50"><VendorOnboardingFee vendorId="v1" onNavigateSection={nav} /></div>, admin: <div className="p-6 bg-slate-50"><PayoutMoneyOverview /></div> };
   createRoot(document.getElementById('root')).render(V[window.__view]);`;
 
 (async () => {
@@ -112,6 +118,60 @@ const ENTRY = `
     const text = await page.getByTestId('payout-money-overview').innerText();
     await shot(page, 'admin-money');
     check('admin: money at Cashfree ₹100, sellers’ money ₹900, paid ₹1,000', ['₹100', '₹900', '₹1,000', 'Ask for fee', 'Waive'].every((x) => text.includes(x)) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    await page.context().close();
+  }
+  // One ₹500 order and one ₹400 order at 20% commission, ₹106.20 courier each; ₹1 paid out, Cashfree charged BioCart ₹0.10.
+  const now = new Date().toISOString();
+  const SETTLEMENTS = [
+    { id: 'C1_v1', cycleId: 'CYCLE-1', batchId: 'CYCLE-1', vendorId: 'v1', vendorName: 'Vendor A', amountPaise: 100, orderCount: 1, status: 'paid', utr: 'UTR777', paidOn: '2026-12-22', createdAt: '2026-12-22' },
+    { id: 'C2_v1', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v1', vendorName: 'Vendor A', amountPaise: 29380, orderCount: 1, status: 'ready_for_payment', createdAt: '2026-12-29' },
+    { id: 'C2_v2', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v2', vendorName: 'Vendor B', amountPaise: 5000, orderCount: 1, status: 'failed', failureReason: 'Not enough money in Cashfree Payouts.', createdAt: '2026-12-29' },
+    { id: 'C2_v3', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v3', vendorName: 'Vendor C', amountPaise: 7000, orderCount: 1, status: 'processing', createdAt: '2026-12-29' },
+  ];
+  const PAYOUTS = (status) => `window.confirm=(m)=>{(window.__asked=window.__asked||[]).push(m);return true};window.__status=${JSON.stringify(status)};window.__subs={Settlements:${JSON.stringify(SETTLEMENTS)}};window.__docs={};
+    window.__backend=async(n,d)=>{if(n!=='vendorPayouts'||!window.__status)throw new Error('not-found');if(d.action==='enable')window.__status.enabled=true;if(d.action==='pay')return{status:'processing'};return{...window.__status}};`;
+  {
+    const page = await open(DESK, 'payouts', '/admin/payouts', PAYOUTS(null));
+    const card = page.getByTestId('auto-payouts');
+    await card.waitFor();
+    const text = await card.innerText();
+    check('admin payouts: before the keys exist it says Off, no switch, no Cashfree button', text.includes('Off') && text.includes('not connected') && await card.getByRole('button').count() === 0 && await page.getByText('Pay with Cashfree').count() === 0 && await page.getByText('Mark as paid (UTR)').count() === 2 && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    await page.context().close();
+  }
+  {
+    const page = await open(DESK, 'payouts', '/admin/payouts', PAYOUTS({ configured: true, environment: 'PRODUCTION', enabled: false, upcomingPaise: 65880, payoutChargesPaise: 10 }));
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await page.getByRole('button', { name: 'Turn off' }).waitFor();
+    await page.getByRole('row', { name: /Vendor A.*To pay/ }).getByRole('button', { name: 'Pay with Cashfree' }).click();
+    await page.waitForFunction(() => window.__calls.some(([, d]) => d.action === 'pay'));
+    const seen = await page.evaluate(() => ({ pay: window.__calls.find(([, d]) => d.action === 'pay')[1], asked: window.__asked.join('|') }));
+    const card = await page.getByTestId('auto-payouts').innerText();
+    await shot(page, 'admin-payouts');
+    check('admin payouts: turn on, amounts and one-seller payment ask first', card.includes('₹658.80') && card.includes('₹343.80') && card.includes('₹0.10') && seen.pay.settlementId === 'C2_v1' && seen.asked.includes('₹293.80') && seen.asked.includes('already paid') && await page.getByText('Check again').count() === 1 && !page.errors.length, JSON.stringify(seen));
+    await page.context().close();
+  }
+  const LEDGER = [
+    { id: 'l1', vendorId: 'v1', account: 'vendor:v1', entryType: 'vendor_payout', direction: 'debit', status: 'settled', amountPaise: 100, description: 'Settlement paid', createdAt: '2026-12-22' },
+    { id: 'l2', vendorId: 'v1', account: 'company', entryType: 'commission', direction: 'credit', status: 'settled', amountPaise: 10000, description: 'BioCart commission', createdAt: '2026-12-22' },
+  ];
+  {
+    const page = await open(DESK, 'wallet', '/vendor/wallet', `window.__docs={vendor_wallets:[{id:'v1',pending:21380,available:0,settling:29380,paidOut:100}],vendor_settlements:${JSON.stringify(SETTLEMENTS.slice(0, 2))}};window.__subs={FinancialLedger:${JSON.stringify(LEDGER)}};`);
+    await page.getByText('CYCLE-2').waitFor();
+    const text = await page.locator('#root').innerText();
+    await shot(page, 'vendor-wallet');
+    check('seller wallet: a ₹1 payout shows ₹1, no transfer charge, no GST, no BioCart commission line', text.includes('₹1.00') && text.includes('-₹1.00') && !/1\.10|0\.10|GST/.test(text) && !text.includes('BioCart commission') && /to be paid/i.test(text) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    await page.context().close();
+  }
+  {
+    const order = (id, items) => ({ id, status: 'processing', paymentStatus: 'paid', paymentMethod: 'cashfree', financialsAllocated: true, createdAt: now, subtotalPaise: items, shippingAmountPaise: 9900, totalAmountPaise: items + 9900, financialSummary: { gatewayFeePaise: 1000, gatewayFeeStatus: 'reconciled' } });
+    const part = (id, items) => ({ id: 'v1', orderNumber: id, vendorId: 'v1', status: 'processing', createdAt: now, subtotalPaise: items, commissionPaise: items / 5, courierChargePaise: 10620, earnings: { state: 'pending' } });
+    const subs = { Orders: [order('o1', 50000), order('o2', 40000)], VendorOrders: [part('o1', 50000), part('o2', 40000)], Vendors: [{ id: 'v1', storeName: 'Vendor A', status: 'active' }], Wallets: [{ id: 'v1', pending: 50760, paidOut: 100 }], VendorWallets: [{ id: 'v1', pending: 50760, paidOut: 100 }], Settlements: SETTLEMENTS.slice(0, 1), FinancialLedger: LEDGER };
+    const page = await open(DESK, 'finance', '/admin/financials', `window.__subs=${JSON.stringify(subs)};window.__docs={};`);
+    await page.getByText('BioCart Commission').first().waitFor();
+    const text = await page.locator('#root').innerText();
+    await shot(page, 'admin-finance');
+    // sales 900, delivery 198, commission 180, courier 212.40, sellers 507.60, Cashfree 20
+    check('admin finance: sales, commission, courier, seller earnings and fees add up', ['900', '198', '180', '212.40', '507.60', '20'].every((x) => new RegExp(`₹${x.replace('.', '\\.')}(\\.0+)?(?![\\d.])`).test(text)) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
     await page.context().close();
   }
   await browser.close(); srv.close();

@@ -1,3 +1,4 @@
+import { formatPaise } from '../../utils/sellerMoney';
 import React, { useEffect, useState } from 'react';
 import { AdminService } from '../../services/AdminService';
 import { Product, CategoryItem, VendorItem, Review, StoreSettings, AuditLog } from '../../types';
@@ -157,9 +158,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     prevDateRange
   );
 
-  const formatRupees = (paise: number) => {
-    return '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  };
+  const formatRupees = formatPaise;
 
   const calculatePctDelta = (current: number, prev: number) => {
     if (prev === 0) return current > 0 ? '+100%' : '0%';

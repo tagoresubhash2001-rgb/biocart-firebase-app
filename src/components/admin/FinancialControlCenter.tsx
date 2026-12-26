@@ -1,3 +1,4 @@
+import { formatPaise } from '../../utils/sellerMoney';
 import React, { useState } from 'react';
 import {
   DollarSign,
@@ -33,9 +34,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'gmv' | 'revenue' | 'liabilities' | 'cash'>('all');
 
-  const formatRupees = (paise: number) => {
-    return '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  };
+  const formatRupees = formatPaise;
 
   const metrics = [
     // 1. GMV
@@ -170,7 +169,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
       name: 'Customer Money Left',
       value: formatRupees(summary.availablePlatformFundsPaise),
       category: 'cash',
-      definition: 'All time: customer payments received − refunds − Cashfree fees − seller payouts. EKART wallet recharges and onboarding fees are not included.',
+      definition: 'All time: customer payments received − refunds − Cashfree fees − seller payouts. EKART wallet recharges, onboarding fees and Cashfree transfer charges (see Payouts) are not included.',
       status: 'Calculated'
     }
   ];

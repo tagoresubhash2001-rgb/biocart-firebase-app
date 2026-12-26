@@ -149,7 +149,7 @@ export const AdminSettings: React.FC = () => {
               Tuesday settlement
             </h3>
             <p>Every Tuesday at 5 PM the system calculates each seller&rsquo;s amount for orders delivered up to Monday night. There is no minimum amount.</p>
-            <p>You then pay from your bank and enter the UTR in Payouts &amp; Settlements. The hold after delivery (days) is set in Marketplace Money Rules.</p>
+            <p>If automatic payouts are on, Cashfree Payouts then sends the money before 6 PM. Otherwise pay from your bank and enter the UTR in Payouts &amp; Settlements. The hold after delivery (days) is set in Marketplace Money Rules.</p>
           </div>
 
           <div className="flex items-center justify-between pt-2">

@@ -85,6 +85,7 @@ class ColRef extends Query {
   doc(id) { return new DocRef(`${this.path}/${id || 'auto' + (++autoId)}`); }
   async add(d) { const r = this.doc(); _set(r, d); return r; }
 }
+let txQueue = Promise.resolve();
 const db = {
   settings() {},
   // transaction-less getAll on db
@@ -93,7 +94,13 @@ const db = {
   doc: (p) => new DocRef(p),
   async getAll(...refs) { return refs.map((r) => new DocSnap(r, store.get(r.path))); },
   batch() { const ops = []; return { set: (r, d, o) => ops.push(() => _set(r, d, o)), update: (r, d) => ops.push(() => _update(r, d)), delete: (r) => ops.push(() => store.delete(r.path)), commit: async () => ops.forEach((f) => f()) }; },
-  async runTransaction(fn) {
+  // One at a time, like Firestore: a second transaction on the same data sees the first one's result.
+  runTransaction(fn) {
+    const run = txQueue.then(() => db._tx(fn));
+    txQueue = run.catch(() => {});
+    return run;
+  },
+  async _tx(fn) {
     const ops = [];
     const t = {
       get: async (x) => (x instanceof DocRef ? x.get() : x.get()),
