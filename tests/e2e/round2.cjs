@@ -254,7 +254,10 @@ const pdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g)
     const sid = `sub_r2_${RUN}`.padEnd(16, '0');
     const img = await callFn('uploadVendorCatalogAsset', { vendorId: 'biocart', batchId, submissionId: sid, filename: 'neem.png', dataUrl: TINY_PNG }, ACCOUNTS.biocartVendor);
     expect(img.ok, img.error);
-    const prod = { id: sid, name: 'Neem Oil Spray', category: 'Plant Care', categoryId: 'plant-care', originalPrice: 180, mrp: 250, price: 199, image: img.data.path, stockQuantity: 20 };
+    // Owner rule 25 Dec: at least 2 photos per product (1 main + 1 more).
+    const img2 = await callFn('uploadVendorCatalogAsset', { vendorId: 'biocart', batchId, submissionId: sid, filename: 'neem-back.png', dataUrl: TINY_PNG }, ACCOUNTS.biocartVendor);
+    expect(img2.ok, img2.error);
+    const prod = { id: sid, name: 'Neem Oil Spray', category: 'Plant Care', categoryId: 'plant-care', originalPrice: 180, mrp: 250, price: 199, image: img.data.path, images: [img2.data.path], stockQuantity: 20 };
     const noQty = await callFn('saveVendorCatalog', { vendorId: 'biocart', batchId, submit: true, products: [prod] }, ACCOUNTS.biocartVendor);
     expect(!noQty.ok && /quantity/i.test(noQty.error), `no-quantity result: ${JSON.stringify(noQty).slice(0, 160)}`);
     const ok = await callFn('saveVendorCatalog', { vendorId: 'biocart', batchId, submit: true, products: [{ ...prod, weight: 500, unit: 'ML' }] }, ACCOUNTS.biocartVendor);

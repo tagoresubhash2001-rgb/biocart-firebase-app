@@ -319,7 +319,10 @@ const cartText = async (page, mustInclude) => {
     await shot(cp, 'customer-11a-admin-denied');
     await go(cp, '/vendor'); await cp.waitForTimeout(1500);
     const v = await bodyText(cp);
-    expect(!/My Products/.test(v) || /denied|not authori|restricted|privileges/i.test(v), 'customer can see the vendor menu');
+    // Owner rule 26 Dec: a shopper may become a seller from the vendor page. They get the seller
+    // form (or locked tabs), never a working selling console, until an admin approves them.
+    const sellerFormOrLocked = (await cp.locator('#vendor-onboarding-form, #vendor-auth-step').count()) > 0 || /locked|pending|denied|not authori|restricted|privileges|Register your store|Start Vendor Onboarding/i.test(v);
+    expect(!/My Products/.test(v) || sellerFormOrLocked, 'customer got a working vendor console');
     await shot(cp, 'customer-11b-vendor-denied');
     return 'both panels refuse the customer account';
   });
@@ -351,9 +354,11 @@ const cartText = async (page, mustInclude) => {
     await vp.waitForTimeout(1500);
     const t = money(await bodyText(vp));
     expect(t.includes(orderId), 'the new order is not in My Orders');
-    expect(/Payout: ₹693\.80/.test(t), 'payout ₹693.80 not shown');
-    expect(/Commission: -₹200\.00/.test(t), 'commission ₹200.00 not shown');
-    expect(/Courier \(EKART\): -₹106\.20?/.test(t), 'courier charge ₹106.20 not shown');
+    // Labels from SellerMoneyLines (26 Dec): Items · Commission 20% · Courier (EKART 1.5kg) · Seller gets
+    const flat = t.replace(/\s+/g, ' ');
+    expect(/Seller gets ₹693\.80/.test(flat), `payout ₹693.80 not shown: ${(flat.match(/Seller gets [^ ]+/) || ['none'])[0]}`);
+    expect(/Commission[^₹]*-₹200\.00/.test(flat), 'commission ₹200.00 not shown');
+    expect(/Courier \(EKART[^)]*\) -₹106\.20?/.test(flat), 'courier charge ₹106.20 not shown');
     expect(!/Wild Forest Honey/.test(t), "another vendor's item is visible in this vendor's orders");
     await shot(vp, 'vendor-02-order-breakdown');
     return 'Payout ₹693.80 · Commission −₹200.00 · Courier (EKART) −₹106.20; only Biocart items shown';
@@ -425,7 +430,7 @@ const cartText = async (page, mustInclude) => {
   });
   // The blocked booking in VEN-04 is expected to log EKART's rejection; anything else is a real error.
   const vendorErrors = [...new Set([...vlog.pageErrors, ...vlog.consoleErrors])].filter((e) => !(/\[during VEN-04\].*status of (400|503)/.test(e) || /Failed to create shipment: FirebaseError: EKART could not book/.test(e)));
-  await step('VEN-09', 'No JavaScript errors during the vendor journey', async () => { expect(vendorErrors.length === 0, vendorErrors.slice(0, 4).join(' | ')); return '0 console errors, 0 crashes'; });
+  await step('VEN-09', 'No JavaScript errors during the vendor journey', async () => { expect(vendorErrors.length === 0, `${vendorErrors.slice(0, 4).join(' | ')} || requests: ${[...new Set(vlog.failedRequests || [])].slice(0, 6).join(' | ')}`); return '0 console errors, 0 crashes'; });
   await vctx.close();
 
   // =============================== ADMIN ===============================

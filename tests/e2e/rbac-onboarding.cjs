@@ -98,7 +98,10 @@ async function verifyLatestEmailOob(email) {
 
     // Complete email verification via Firebase emulator OOB link & click Check Verification
     await verifyLatestEmailOob(vEmail);
-    await vp.getByRole('button', { name: /Check Verification/i }).click();
+    // A signed-in seller no longer has to verify the email before filling the form (owner rule, 26 Dec):
+    // the "Check Verification" button only shows when identity is not yet accepted.
+    const checkBtn = vp.getByRole('button', { name: /Check Verification/i });
+    if (await checkBtn.isVisible().catch(() => false)) await checkBtn.click();
     await vp.waitForFunction(() => /Identity Verified/i.test(document.body.innerText), null, { timeout: 15000 });
     return `uid=${u.uid}, role=${userDoc.role}, identity verified`;
   });
