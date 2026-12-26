@@ -1,6 +1,6 @@
 // BioCart is not GST-registered yet, so B2B GST tax invoices cannot be issued.
 const GST_INVOICE_REQUESTS_ENABLED = false;
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { functions } from '../../config/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { motion, AnimatePresence } from 'motion/react';
@@ -8,7 +8,6 @@ import { useApp } from '../../context/AppContext';
 import { X, ShoppingBag, Trash2, ArrowRight, ShieldCheck, CreditCard, Sparkles, CheckCircle2, MapPin, Truck, AlertCircle, Check, RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
 import { AddressService } from '../../services/AddressService';
 import { AddressEntity } from '../../types/backend';
-import { useStoreSettings } from '../../hooks/useStoreSettings';
 import { ShippingService, PincodeCheckResult } from '../../services/ShippingService';
 import { CouponService, CouponValidationResult } from '../../services/CouponService';
 import { CouponEntity } from '../../types/backend';
@@ -16,7 +15,6 @@ import { Tag } from 'lucide-react';
 import { openCashfreeCheckout, isCashfreeReady, paymentReturnId, clearPaymentReturn } from '../../services/cashfreeCheckout';
 
 export const CheckoutModal: React.FC = () => {
-  const { settings } = useStoreSettings();
   const {
     isCartOpen,
     setCartOpen,
@@ -147,7 +145,9 @@ export const CheckoutModal: React.FC = () => {
   const [quotingOrder, setQuotingOrder] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
+  const latestQuote = useRef(0);
   const fetchAuthoritativeQuote = () => {
+    const request = ++latestQuote.current; // a slow answer for an older cart must not replace the newer one
     if (!isCartOpen || cart.length === 0) {
       setAuthoritativeQuote(null);
       setQuoteStatus('idle');
@@ -168,6 +168,7 @@ export const CheckoutModal: React.FC = () => {
     const quoteFn = httpsCallable<any, any>(functions, 'quoteOrder');
     quoteFn({ items: payloadItems, couponCode: appliedCoupon?.code || undefined })
       .then(res => {
+        if (request !== latestQuote.current) return;
         if (res?.data && res.data.totalAmount !== undefined) {
           setAuthoritativeQuote(res.data);
           setQuoteStatus('valid');
@@ -182,11 +183,12 @@ export const CheckoutModal: React.FC = () => {
       })
       .catch(err => {
         console.error('Backend quoteOrder error:', err);
+        if (request !== latestQuote.current) return;
         setQuoteStatus('failed');
         setQuoteError(err?.message || 'Unable to generate secure order quote from server. Please retry.');
       })
       .finally(() => {
-        setQuotingOrder(false);
+        if (request === latestQuote.current) setQuotingOrder(false);
       });
   };
 
@@ -239,22 +241,19 @@ export const CheckoutModal: React.FC = () => {
   if (!isCartOpen) return null;
 
   const fallbackSubtotal = cart.reduce((sum, item) => sum + item.price * (item.quantityInCart || 0), 0);
-  const freeThreshold = authoritativeQuote?.freeShippingThreshold ?? (settings.orderThresholds?.freeShippingThreshold ?? (typeof settings.freeShippingThreshold === 'number' ? settings.freeShippingThreshold : 1499));
-  const minOrderReq = authoritativeQuote?.minOrderValue ?? (settings.orderThresholds?.minOrderValue ?? 0);
-  const codMinVal = authoritativeQuote?.codMinValue ?? (settings.orderThresholds?.codMinValue ?? 299);
-  const codMaxVal = authoritativeQuote?.codMaxValue ?? (settings.orderThresholds?.codMaxValue ?? 5000);
-  const codAllowedGlobal = authoritativeQuote?.codAvailable ?? (settings.orderThresholds?.codAvailable !== false);
+  const minOrderReq = authoritativeQuote?.minOrderValue ?? 0;
+  const codMinVal = authoritativeQuote?.codMinValue ?? 0;
+  const codMaxVal = authoritativeQuote?.codMaxValue ?? 0;
+  const codAllowedGlobal = authoritativeQuote?.codAvailable === true;
 
-  const shippingFee = authoritativeQuote?.shippingAmount ?? (fallbackSubtotal >= freeThreshold ? 0 : 99);
-  const couponDiscountVal = authoritativeQuote?.discountAmount ?? couponDiscount;
-  const taxableAmount = Math.max(0, (authoritativeQuote?.subtotal ?? fallbackSubtotal) - couponDiscountVal);
-  // Locked Business Rule: Product MRP is inclusive of applicable taxes. Never add GST on top of product MRP.
-  const GST = 0;
+  // Prices are tax-inclusive. Delivery fee and total come only from the server, so nothing is guessed while it answers.
   const subtotal = authoritativeQuote?.subtotal ?? fallbackSubtotal;
-  const total = authoritativeQuote?.totalAmount ?? (taxableAmount + shippingFee);
+  const shippingFee = authoritativeQuote?.shippingAmount;
+  const total = authoritativeQuote?.totalAmount;
+  const quotePlaceholder = quoteStatus === 'failed' ? 'Not available' : 'Calculating…';
 
   const isBelowMinOrder = minOrderReq > 0 && subtotal < minOrderReq;
-  const isCodEligible = codAllowedGlobal && total >= codMinVal && total <= codMaxVal;
+  const isCodEligible = codAllowedGlobal && total !== undefined && total >= codMinVal && total <= codMaxVal;
   // The backend quote says whether the admin's COD master switch is on. Until the quote arrives, COD stays hidden.
   const codSwitchedOffByAdmin = (authoritativeQuote as any)?.codEnabled !== true;
 
@@ -626,18 +625,21 @@ export const CheckoutModal: React.FC = () => {
                       <div className="flex justify-between">
                         <span className="text-charcoal-500">Shipping Delivery</span>
                         <span className="font-semibold text-charcoal-900 dark:text-white">
-                          {shippingFee === 0 ? <span className="text-emerald-600">FREE</span> : `₹${shippingFee}`}
+                          {shippingFee === undefined ? <span className="font-normal text-charcoal-500">{quotePlaceholder}</span> : shippingFee === 0 ? <span className="text-emerald-600">FREE</span> : `₹${shippingFee}`}
                         </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-charcoal-500">Applicable Taxes (GST)</span>
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">Included in MRP (₹0)</span>
                       </div>
                       <div className="h-[1px] bg-slate-200 dark:bg-white/10 my-1" />
                       <div className="flex justify-between text-base font-bold">
-                        <span className="text-charcoal-900 dark:text-white">Estimated Total</span>
-                        <span className="text-nature-700 dark:text-nature-400">₹{total}</span>
+                        <span className="text-charcoal-900 dark:text-white">Total</span>
+                        <span className={total === undefined ? 'font-normal text-sm text-charcoal-500' : 'text-nature-700 dark:text-nature-400'} data-testid="cart-total">{total === undefined ? quotePlaceholder : `₹${total}`}</span>
                       </div>
+                      <p className="text-xs text-charcoal-500">Prices include all taxes.</p>
+                      {quoteStatus === 'failed' && (
+                        <div className="flex items-center justify-between gap-3 text-xs text-red-700 dark:text-red-300">
+                          <span>{quoteError || 'Could not load the price.'}</span>
+                          <button type="button" onClick={fetchAuthoritativeQuote} className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold whitespace-nowrap cursor-pointer">Try again</button>
+                        </div>
+                      )}
                     </div>
 
                     {isBelowMinOrder && (
@@ -905,7 +907,7 @@ export const CheckoutModal: React.FC = () => {
                       <span className="text-xs font-semibold">Cash on Delivery (COD)</span>
                       {!isCodEligible && (
                         <span className="text-[10px] text-slate-500 font-normal">
-                          {!codAllowedGlobal ? 'Not available for this order' : `Up to ₹${codMaxVal}`}
+                          {!codAllowedGlobal ? 'Not available for this order' : `For orders of ₹${codMinVal} to ₹${codMaxVal}`}
                         </span>
                       )}
                     </button>

@@ -417,7 +417,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
       const handleAddAd = () => {
         const newAd: PromoAdItem = {
           id: `ad-${Date.now()}`,
-          text: '🌿 Free Express Dispatch on certified organic inputs over ₹999 across India!',
+          text: '🌿 Free Express Dispatch on certified organic inputs over ₹1,499 across India!',
           campaignLabel: 'SPECIAL AD',
           ctaText: 'Explore Now',
           ctaLink: '#shop',

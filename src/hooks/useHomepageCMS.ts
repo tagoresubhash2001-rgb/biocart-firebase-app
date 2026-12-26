@@ -106,7 +106,7 @@ export const defaultHomepageCMS = {
         },
         {
           id: 'ad-2',
-          text: '🌿 Free Express Dispatch on all certified organic input orders over ₹999 across India!',
+          text: '🌿 Free Express Dispatch on all certified organic input orders over ₹1,499 across India!',
           campaignLabel: 'EXPRESS SHIPPING',
           ctaText: 'Explore Catalog',
           ctaLink: '#shop',

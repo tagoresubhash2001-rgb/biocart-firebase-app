@@ -1,6 +1,7 @@
 // Browser test of the payment screens with the backend stubbed (no real payment, no Firebase):
 //  - phones open Cashfree as a full page (UPI apps can open), computers keep the pop-up
 //  - coming back with ?payment=… confirms the order by itself
+//  - the cart shows delivery fee and total only from the server, never a guess or an outdated answer
 //  - vendor onboarding fee page and the admin money overview
 //  - automatic payouts switch, payout buttons, seller wallet and admin finance figures
 // Usage: npm run build && node tests/ui/payments-smoke.cjs   (SHOTS=dir saves screenshots)
@@ -17,9 +18,9 @@ const STUBS = {
   'firebase/firestore': `export const collection = (_d, n) => n; export const query = (n) => n; export const where = () => null; export const doc = (_d, c, id) => ({ c, id });
     export const onSnapshot = (n, cb) => { if (n?.c) { const x = ((window.__docs || {})[n.c] || []).find((v) => v.id === n.id); setTimeout(() => cb({ exists: () => !!x, data: () => x }), 0); return () => {}; } const d = (window.__docs || {})[n] || []; setTimeout(() => cb({ docs: d.map((x) => ({ id: x.id, data: () => x })) }), 0); return () => {}; };`,
   'config/firebase': `export const functions = {}; export const db = {};`,
-  'context/AppContext': `import { useState } from 'react'; const user = { uid: 'u1', name: 'Test' }; const cart = [{ id: 'p1', name: 'Test Product', price: 149, quantityInCart: 1 }]; const noop = () => {};
+  'context/AppContext': `import { useState } from 'react'; const user = { uid: 'u1', name: 'Test' }; const noop = () => {};
     const toast = (m) => window.__toasts.push(m);
-    export const useApp = () => { const [isCartOpen, setCartOpen] = useState(false); return { isCartOpen, setCartOpen, cart, user, addToast: toast, updateCartQuantity: noop, removeFromCart: noop, clearCart: noop, setActiveOrderTrackId: noop, setTab: noop, setSubView: noop }; };`,
+    export const useApp = () => { const [isCartOpen, setCartOpen] = useState(!!window.__cartOpen); const [cart, setCart] = useState([{ id: 'p1', name: 'Test Product', price: 149, quantityInCart: 1 }]); window.__setQty = (q) => setCart([{ ...cart[0], quantityInCart: q }]); return { isCartOpen, setCartOpen, cart, user, addToast: toast, updateCartQuantity: noop, removeFromCart: noop, clearCart: noop, setActiveOrderTrackId: noop, setTab: noop, setSubView: noop }; };`,
   'hooks/useStoreSettings': `const settings = {}; export const useStoreSettings = () => ({ settings });`,
   'services/AddressService': `export const AddressService = { getUserAddresses: async () => [] };`,
   'services/ShippingService': `export const ShippingService = { checkPincode: async () => ({ serviceable: true }) };`,
@@ -107,6 +108,26 @@ const ENTRY = `
     await page.locator('#pending-back-btn').click();
     await page.locator('#step-cart').waitFor();
     check('phone: unpaid return shows the order with retry, and can go back to the cart', text.includes('BC-2026-TEST02') && !page.errors.length, 'pending, then cart');
+    await page.context().close();
+  }
+  {
+    // Each price request waits until the test answers it.
+    const page = await open(PHONE, 'checkout', '/', `window.__cartOpen=true;window.__quotes=[];window.__backend=(n,d)=>new Promise((ok,no)=>window.__quotes.push({qty:d.items[0].quantity,ok,no}));`);
+    const total = page.getByTestId('cart-total');
+    const asked = (n) => page.waitForFunction((x) => window.__quotes.length >= x, n);
+    const answer = (i, shipping) => page.evaluate(([k, s]) => { const q = window.__quotes[k]; q.ok({ subtotal: 149 * q.qty, shippingAmount: s, discountAmount: 0, totalAmount: 149 * q.qty + s }); }, [i, shipping]);
+    await asked(1);
+    const waiting = await total.innerText(); const guessed = (await page.locator('#root').innerText()).includes('₹99');
+    await shot(page, 'cart-calculating');
+    await page.evaluate(() => window.__setQty(2)); await asked(2);
+    await answer(1, 0); await page.getByText('FREE').waitFor();
+    await answer(0, 99); await page.waitForTimeout(200);
+    const settled = await total.innerText();
+    await page.evaluate(() => window.__setQty(3)); await asked(3);
+    await page.evaluate(() => window.__quotes[2].no(new Error('Price service is busy.')));
+    await page.getByRole('button', { name: 'Try again' }).click(); await asked(4); await answer(3, 99);
+    await page.waitForFunction(() => document.querySelector('[data-testid=cart-total]').innerText === '₹546');
+    check('cart: no guessed ₹99, an outdated price never replaces the new one, and a failed price can be retried', waiting === 'Calculating…' && !guessed && settled === '₹298' && !page.errors.length, `${waiting} -> ${settled} -> ₹546, errors: ${page.errors.join() || 'none'}`);
     await page.context().close();
   }
   {

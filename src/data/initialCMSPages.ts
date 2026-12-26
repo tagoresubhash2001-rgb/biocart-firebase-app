@@ -497,7 +497,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
             },
             {
               q: 'How long does delivery take and what are the shipping charges?',
-              a: 'Orders are dispatched within 24 to 48 hours of confirmation. Delivery across South India takes 2–3 business days, while Western, Northern, and Eastern destinations take 3–5 business days. Shipping is completely FREE on all orders of ₹1,999 and above. A nominal standard delivery fee of ₹99 applies to smaller orders.'
+              a: 'Orders are dispatched within 24 to 48 hours of confirmation. Delivery across South India takes 2–3 business days, while Western, Northern, and Eastern destinations take 3–5 business days. Shipping is completely FREE on all orders of ₹1,499 and above. A nominal standard delivery fee of ₹99 applies to smaller orders.'
             },
             {
               q: 'How can I track my active shipment?',
@@ -616,7 +616,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         data: {
           features: [
             { title: '24-48 Hour Dispatch', desc: 'All confirmed orders are packed fresh and dispatched from our facilities within 1–2 business days.' },
-            { title: 'Free Pan-India Delivery', desc: 'Free express shipping on all domestic orders of ₹1,999 and above; ₹99 standard fee on smaller orders.' },
+            { title: 'Free Pan-India Delivery', desc: 'Free express shipping on all domestic orders of ₹1,499 and above; ₹99 standard fee on smaller orders.' },
             { title: '100% Recyclable Packaging', desc: 'Zero bubble wrap or single-use plastics — packed in biodegradable corrugated paper and organic jute ties.' }
           ]
         }
@@ -642,7 +642,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
             </ul>
 
             <h3>3. Shipping Rates & Free Shipping Threshold</h3>
-            <p>We believe in transparent pricing without hidden checkout surcharges. Orders with a cart subtotal of <strong>₹1,999 or greater</strong> qualify for complimentary FREE express shipping nationwide. For orders below this threshold, a flat delivery fee of <strong>₹99</strong> is added at checkout.</p>
+            <p>We believe in transparent pricing without hidden checkout surcharges. Orders with a cart subtotal of <strong>₹1,499 or greater</strong> qualify for complimentary FREE express shipping nationwide. For orders below this threshold, a flat delivery fee of <strong>₹99</strong> is added at checkout.</p>
 
             <h3>4. 100% Plastic-Free Packaging Commitment</h3>
             <p>In accordance with our ecological charter, BioCart uses zero non-biodegradable single-use plastic films. All parcels are packaged in FSC-certified corrugated boxes, cushioned with recycled paper shreds or natural coir fiber, and sealed using water-activated starch paper tape.</p>

@@ -14,7 +14,7 @@ import { useApp } from '../../context/AppContext';
 const DEFAULT_GLOBAL_APPEARANCE: GlobalAppearance = {
   header: {
     announcementRibbonEnabled: true,
-    announcementText: '✨ FREE EXPRESS DISPATCH ON ALL ORGANIC COMMODITIES OVER ₹999 across India',
+    announcementText: '✨ FREE EXPRESS DISPATCH ON ALL ORGANIC COMMODITIES OVER ₹1,499 across India',
     announcementLink: '#shop',
     sticky: true,
     showSearch: true,
