@@ -91,18 +91,6 @@
                                      }
                                  ]
                 },
-    "apphosting":  {
-                       "backendId":  "biocart",
-                       "rootDir":  "/",
-                       "ignore":  [
-                                      "node_modules",
-                                      ".git",
-                                      "firebase-debug.log",
-                                      "firebase-debug.*.log",
-                                      "functions"
-                                  ],
-                       "alwaysDeployFromSource":  true
-                   },
     "emulators":  {
                       "auth":  {
                                    "port":  9099,
