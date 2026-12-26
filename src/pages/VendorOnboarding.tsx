@@ -38,7 +38,7 @@ const benefits = [
 ];
 
 const registrationSteps = [
-  'Create or sign in to your BioCart account and verify your email address.',
+  'Create or sign in to your BioCart account (Google, email or mobile OTP).',
   'Submit your business profile, contact details, and primary product category through the onboarding form below.',
   'BioCart reviews your application, validates business eligibility (GSTIN/Udyam/PAN/FCO/FSSAI as applicable), and confirms pickup readiness.',
   'Once approved, BioCart activates your vendor profile and commission agreement—use the exact same login on Web and the Android Vendor APK.',
@@ -204,6 +204,30 @@ export const VendorOnboarding: React.FC = () => {
         </div>
       </section>
 
+      {/* 13. Start Vendor Onboarding CTA & Authenticated Application Workflow */}
+      <section id="vendor-application" className="max-w-7xl mx-auto px-5 sm:px-8 py-10 scroll-mt-8">
+        <div className="grid lg:grid-cols-[.8fr_1.2fr] gap-10 items-start">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">Start selling</p>
+            <h2 className="text-3xl font-bold mt-2">Submit your BioCart Vendor Application</h2>
+            <p className="text-slate-600 mt-3 leading-relaxed">
+              Sign in (Google, email or mobile OTP), fill in your business and bank details and accept the vendor agreement. Documents are optional. You can open your Vendor Portal and add products straight away; customers see them after BioCart approves your store. Already shopping on BioCart? Use the same account.
+            </p>
+            {firebaseUser && userProfile?.role === 'vendor' && (
+              <button
+                type="button"
+                onClick={() => setSubView('vendor')}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold hover:bg-emerald-100 cursor-pointer"
+              >
+                Open Vendor Portal <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <VendorOnboardingFlow existingVendorData={vendorData} />
+        </div>
+      </section>
+
       {/* 2. Benefits of Becoming a Vendor */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8 py-14">
         <div className="max-w-3xl">
@@ -311,29 +335,6 @@ export const VendorOnboarding: React.FC = () => {
         </div>
       </section>
 
-      {/* 13. Start Vendor Onboarding CTA & Authenticated Application Workflow */}
-      <section id="vendor-application" className="max-w-7xl mx-auto px-5 sm:px-8 py-14 scroll-mt-8">
-        <div className="grid lg:grid-cols-[.8fr_1.2fr] gap-10 items-start">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">13. Start Vendor Onboarding</p>
-            <h2 className="text-3xl font-bold mt-2">Submit your BioCart Vendor Application</h2>
-            <p className="text-slate-600 mt-3 leading-relaxed">
-              Sign in or register as a Vendor first, enter your business &amp; payout bank details, upload MSME/registration documents securely, and accept our vendor agreement. You can immediately enter your Vendor Portal while awaiting approval.
-            </p>
-            {firebaseUser && userProfile?.role === 'vendor' && (
-              <button
-                type="button"
-                onClick={() => setSubView('vendor')}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold hover:bg-emerald-100 cursor-pointer"
-              >
-                Open Vendor Portal <ArrowRight className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <VendorOnboardingFlow existingVendorData={vendorData} />
-        </div>
-      </section>
     </main>
   );
 };

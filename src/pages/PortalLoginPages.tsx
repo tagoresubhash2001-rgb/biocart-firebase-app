@@ -184,14 +184,14 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
                       : 'Account Identity Conflict'
                     : portal === 'admin'
                     ? 'Signed in as non-administrator'
-                    : 'Customer account currently signed in'}
+                    : 'Sell on BioCart with this account'}
                 </p>
                 <p className="mt-1 text-amber-900 leading-relaxed">
                   {authConflict
                     ? authConflict.message
                     : portal === 'admin'
                     ? `Currently signed in as ${firebaseUser?.email || firebaseUser?.phoneNumber} (${userRole}). Sign out to log in with an administrator account.`
-                    : `Currently signed in as a Customer (${firebaseUser?.email || firebaseUser?.phoneNumber}). Sign out to sign in or register with a separate Vendor account.`}
+                    : `Signed in as ${firebaseUser?.email || firebaseUser?.phoneNumber}. A shopper can also sell: tap "Become a seller" to open the seller form with this same account.`}
                 </p>
               </div>
             </div>
@@ -213,6 +213,15 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
                   className="px-3.5 py-2 bg-white border border-amber-300 text-amber-900 rounded-xl font-semibold cursor-pointer"
                 >
                   Open Customer Account
+                </button>
+              )}
+              {userRole === 'customer' && portal === 'vendor' && !authConflict && (
+                <button
+                  type="button"
+                  onClick={() => { setSubView(null); setTab('vendor-onboarding'); }}
+                  className="px-3.5 py-2 bg-[#004643] text-white rounded-xl font-bold cursor-pointer"
+                >
+                  Become a seller
                 </button>
               )}
               {userRole === 'vendor' && (

@@ -89,6 +89,25 @@ export const VendorOnboardingFlow: React.FC<VendorOnboardingFlowProps> = ({
     phoneNumber: firebaseUser?.phoneNumber,
   });
 
+  // Shopper → seller applicant, automatically, once per visit.
+  const upgradeTriedRef = React.useRef(false);
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const [upgradeTick, setUpgradeTick] = useState(0);
+  useEffect(() => {
+    if (userRole !== 'customer' || !firebaseUser || upgradeTriedRef.current) return;
+    upgradeTriedRef.current = true;
+    (async () => {
+      try {
+        const res = await AuthService.resolveAuthenticatedIdentity('vendor');
+        if (res?.status === 'conflict') throw new Error(res.message || 'This account could not be turned into a seller account.');
+        await firebaseUser.getIdToken(true).catch(() => undefined);
+        await refreshProfile();
+      } catch (err: any) {
+        setUpgradeError(err?.message || 'Could not start seller registration. Please try again.');
+      }
+    })();
+  }, [userRole, firebaseUser, upgradeTick, refreshProfile]);
+
   // Embedded Vendor Auth form state when not signed in
   const [authMode, setAuthMode] = useState<'register' | 'login' | 'phone'>('register');
   const [authName, setAuthName] = useState('');
@@ -541,22 +560,29 @@ export const VendorOnboardingFlow: React.FC<VendorOnboardingFlowProps> = ({
   }
 
   if (userRole === 'customer') {
+    // A shopper can also sell: the same login becomes a seller applicant (store stays hidden until approval).
     return (
-      <div className="bg-white rounded-2xl border border-amber-200 p-7 shadow-sm space-y-4">
-        <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
-          <Ban className="w-3.5 h-3.5" /> Separate Vendor Account Required
-        </div>
-        <h3 className="text-lg font-bold text-slate-900">Currently signed in as a Customer</h3>
+      <div className="bg-white rounded-2xl border border-emerald-200 p-7 shadow-sm space-y-4" id="vendor-customer-upgrade">
+        <h3 className="text-lg font-bold text-slate-900">Sell on BioCart with this account</h3>
         <p className="text-sm text-slate-600">
-          You are signed in as a Customer (<strong>{firebaseUser.email || firebaseUser.phoneNumber}</strong>). To preserve account isolation, customer identities cannot self-upgrade into Vendor stores. Sign out to register or sign in with a Vendor email or mobile number.
+          You are signed in as <strong>{firebaseUser.email || firebaseUser.phoneNumber}</strong>. Your shopping account stays as it is; we are adding a seller store to it.
         </p>
-        <button
-          type="button"
-          onClick={async () => { await logout(); setPortalIntent('vendor'); }}
-          className="px-5 py-2.5 rounded-xl bg-[#004643] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" /> Sign Out &amp; Register Vendor Account
-        </button>
+        {upgradeError ? (
+          <>
+            <p className="text-sm text-rose-700">{upgradeError}</p>
+            <button
+              type="button"
+              onClick={() => { upgradeTriedRef.current = false; setUpgradeError(null); setUpgradeTick((t) => t + 1); }}
+              className="px-5 py-2.5 rounded-xl bg-[#004643] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          <p className="text-sm font-semibold text-emerald-800 inline-flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Setting up your seller form…
+          </p>
+        )}
       </div>
     );
   }
