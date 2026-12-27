@@ -343,3 +343,39 @@ test('Theme marker survives publish renaming', () => {
   assert.equal(themeMarkerFromPath('vendor_catalog_submissions/v/b/s/abc_biocart-theme1-details-auto.webp'), '_biocart-theme1-details-auto');
   assert.equal(themeMarkerFromPath('vendor_catalog_submissions/v/b/s/photo.jpg'), '');
 });
+
+test('Owner can delete a seller: products hidden, login back to shopper, can apply again; refused with open orders or money due', async () => {
+  resetState();
+  users.set('admin_uid', { uid: 'admin_uid', email: 'tagoresubhash2001@gmail.com', emailVerified: true, metadata: {} });
+  store.set('users/admin_uid', { uid: 'admin_uid', email: 'tagoresubhash2001@gmail.com', role: 'super_admin', status: 'active' });
+  const ADMIN = tokEmail('admin_uid', 'tagoresubhash2001@gmail.com', true);
+  const vid = 'seller_del_1';
+  users.set(vid, { uid: vid, email: 'del@seller.in', emailVerified: true, metadata: {}, customClaims: { role: 'vendor', vendorApproved: true } });
+  store.set(`users/${vid}`, { uid: vid, email: 'del@seller.in', role: 'vendor', status: 'active', vendorId: vid });
+  store.set(`vendors/${vid}`, { id: vid, ownerUid: vid, storeName: 'Del Farms', status: 'active' });
+  store.set('products/p_del_1', { id: 'p_del_1', vendorId: vid, active: true, shopVisible: true });
+  store.set(`orders/o1/vendor_orders/${vid}`, { vendorId: vid, status: 'packed' });
+
+  // A non-owner (seller) cannot delete
+  await assert.rejects(() => call('adminDeleteVendor', tokEmail(vid, 'del@seller.in', true), { vendorId: vid, reason: 'x' }));
+  // Open order blocks deletion
+  await assert.rejects(() => call('adminDeleteVendor', ADMIN, { vendorId: vid, reason: 'x' }), /open order/);
+  store.set(`orders/o1/vendor_orders/${vid}`, { vendorId: vid, status: 'delivered' });
+  // Money still to settle blocks deletion
+  store.set(`vendor_wallets/${vid}`, { pending: 0, available: 500, settling: 0, adjustmentDue: 0 });
+  await assert.rejects(() => call('adminDeleteVendor', ADMIN, { vendorId: vid, reason: 'x' }), /money to settle/);
+  store.set(`vendor_wallets/${vid}`, { pending: 0, available: 0, settling: 0, adjustmentDue: 0, paidOut: 1200 });
+
+  const res = await call('adminDeleteVendor', ADMIN, { vendorId: vid, reason: 'Stopped selling' });
+  assert.equal(res.success, true);
+  assert.equal(store.get(`vendors/${vid}`).status, 'deleted');
+  assert.equal(store.get('products/p_del_1').active, false);
+  assert.equal(store.get('products/p_del_1').shopVisible, false);
+  assert.equal(store.get(`users/${vid}`).role, 'customer');
+  assert.equal(users.get(vid).customClaims?.role, undefined);
+
+  // Applying again from the vendor portal starts a fresh application
+  const again = await call('resolveAuthenticatedIdentity', tokEmail(vid, 'del@seller.in', true), { portalIntent: 'vendor', becomeSeller: true });
+  assert.equal(again.profile.role, 'vendor');
+  assert.equal(store.get(`vendors/${vid}`).status, 'registered');
+});

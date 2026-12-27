@@ -171,6 +171,11 @@ export const resolveAuthenticatedIdentity = onCall({ region: REGION }, async (re
 
     // Reconcile orphaned vendor store created for this uid before users doc update
     let vendorSnap = role === 'customer' ? null : await findOwnedVendorDoc(uid, profile.vendorId);
+    if (vendorSnap && vendorSnap.data()?.status === 'deleted' && role === 'vendor') {
+      // A store the owner deleted earlier: this person is applying again, so start a fresh application.
+      await vendorSnap.ref.set({ status: 'registered', onboardingStatus: 'REGISTERED', approvalStatus: 'REGISTERED', reappliedAt: now, updatedAt: now }, { merge: true });
+      vendorSnap = await vendorSnap.ref.get();
+    }
     if (!vendorSnap && role === 'vendor' && portalIntent !== 'admin') {
       // Create initial skeleton vendor doc ONLY if user already holds authoritative role='vendor'
       const skeleton = {
