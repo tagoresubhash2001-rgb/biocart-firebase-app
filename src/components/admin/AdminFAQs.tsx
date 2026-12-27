@@ -4,7 +4,7 @@ import { Plus, Edit2, Trash2, Save, X, Eye, EyeOff } from 'lucide-react';
 import { AdminService } from '../../services/AdminService';
 
 export const AdminFAQs: React.FC = () => {
-  const [faqs, setFaqs] = useState<any[]>([]);
+  const [faqs, setFaqs] = useState<any[] | null>(null);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [formData, setFormData] = useState({ question: '', answer: '', active: true, order: 0 });
 
@@ -26,7 +26,7 @@ export const AdminFAQs: React.FC = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold text-slate-900">FAQ Management</h2>
-        <button data-need="edit" onClick={() => { setIsEditing('new'); setFormData({ question: '', answer: '', active: true, order: faqs.length }); }} className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl">
+        <button data-need="edit" onClick={() => { setIsEditing('new'); setFormData({ question: '', answer: '', active: true, order: faqs?.length || 0 }); }} className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl">
           <Plus className="w-4 h-4" /> Add FAQ
         </button>
       </div>
@@ -42,8 +42,15 @@ export const AdminFAQs: React.FC = () => {
         </div>
       )}
 
+      {faqs === null && <p className="text-sm text-slate-500">Loading questions…</p>}
+      {faqs?.length === 0 && !isEditing && (
+        <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-600">
+          No questions added yet. Tap “Add FAQ” to write the first one.
+        </div>
+      )}
+
       <div className="grid gap-4">
-        {faqs.map(faq => (
+        {(faqs || []).map(faq => (
           <div key={faq.id} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center">
             <div>
               <h3 className="font-bold text-slate-900">{faq.question}</h3>

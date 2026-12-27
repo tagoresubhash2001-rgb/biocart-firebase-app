@@ -330,7 +330,7 @@ export const AdminProducts: React.FC = () => {
       </div>
 
       {/* Approvals Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         <button
           onClick={() => setApprovalTab('all')}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -419,7 +419,7 @@ export const AdminProducts: React.FC = () => {
                 <th className="p-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
                   <td colSpan={8} className="p-12 text-center text-slate-500">
@@ -470,7 +470,7 @@ export const AdminProducts: React.FC = () => {
               ) : (
                 filteredProducts.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="p-3 font-medium text-slate-900 flex items-center gap-3 max-w-[240px]">
+                    <td className="p-3 font-medium text-slate-900 flex items-center gap-3 xl:max-w-[240px]">
                       <img src={p.image} alt={p.name} className="w-10 h-10 rounded-lg object-contain bg-slate-100 flex-shrink-0" />
                       <div>
                         <p className="truncate font-semibold text-slate-800">{p.name}</p>
@@ -480,20 +480,20 @@ export const AdminProducts: React.FC = () => {
                     <td className="p-3 font-mono text-[11px] text-[#777777]">{p.sku}</td>
                     <td className="p-3 text-[#777777]">{p.category}</td>
                     <td className="p-3">
-                      <span className="font-bold text-emerald-400">₹{p.price}</span>
+                      <span className="font-bold text-emerald-800">₹{p.price}</span>
                       <span className="text-[10px] text-[#777777] line-through ml-1.5">₹{p.mrp}</span>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                        p.inStock ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                      <span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        p.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                       }`}>
                         {p.soldOut ? 'Sold out' : p.stockStatus}
                       </span>
-                      <span className="block text-[9px] text-[#777777] mt-0.5">{p.stockQuantity ?? 0} in stock</span>
+                      <span className="block text-[11px] text-slate-600 mt-0.5">{p.stockQuantity ?? 0} in stock</span>
                       <button
                         data-lock="edit" onClick={() => toggleSoldOut(p)}
                         title="Sold out hides Add to cart for customers; the stock number is kept"
-                        className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${p.soldOut ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-slate-800 text-[#999] border-slate-700'}`}
+                        className={`mt-1 whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-semibold border ${p.soldOut ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-white text-slate-700 border-slate-300'}`}
                         data-testid={`admin-soldout-${p.id}`}
                       >
                         {p.soldOut ? 'Sold out: ON' : 'Mark sold out'}
@@ -504,8 +504,8 @@ export const AdminProducts: React.FC = () => {
                         <button
                           data-lock="edit" onClick={() => handleToggleFlag(p, 'isFeatured')}
                           title="Toggle Featured"
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
-                            p.isFeatured ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40' : 'bg-slate-800 text-[#777777]'
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                            p.isFeatured ? 'bg-blue-50 text-blue-800 border border-blue-300' : 'bg-white text-slate-600 border border-slate-300'
                           }`}
                         >
                           Featured
@@ -513,8 +513,8 @@ export const AdminProducts: React.FC = () => {
                         <button
                           data-lock="edit" onClick={() => handleToggleFlag(p, 'isBestSeller')}
                           title="Toggle Best Seller"
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
-                            p.isBestSeller ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-slate-800 text-[#777777]'
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                            p.isBestSeller ? 'bg-amber-50 text-amber-800 border border-amber-300' : 'bg-white text-slate-600 border border-slate-300'
                           }`}
                         >
                           BestSeller
@@ -525,7 +525,7 @@ export const AdminProducts: React.FC = () => {
                       <button
                         data-lock="edit" onClick={() => handleToggleFlag(p, 'active')}
                         className={`p-1.5 rounded-lg transition-colors ${
-                          p.active !== false ? 'text-emerald-400 hover:bg-emerald-950/40' : 'text-slate-600 hover:bg-slate-800'
+                          p.active !== false ? 'text-emerald-700 hover:bg-emerald-100' : 'text-slate-500 hover:bg-slate-100'
                         }`}
                       >
                         {p.active !== false ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
@@ -570,14 +570,14 @@ export const AdminProducts: React.FC = () => {
                           </>
                         )}
                         <button
-                          data-need="edit" onClick={() => handleOpenEditModal(p)}
-                          className="p-1.5 text-slate-600 hover:text-emerald-400 hover:bg-slate-800 rounded-lg"
+                          data-need="edit" title="Edit product" onClick={() => handleOpenEditModal(p)}
+                          className="p-1.5 text-slate-600 hover:text-emerald-800 hover:bg-slate-100 rounded-lg"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
                         <button
-                          data-need="full" onClick={() => setDeleteConfirmId(p.id)}
-                          className="p-1.5 text-[#777777] hover:text-rose-400 hover:bg-slate-800 rounded-lg"
+                          data-need="full" title="Delete product" onClick={() => setDeleteConfirmId(p.id)}
+                          className="p-1.5 text-[#777777] hover:text-rose-700 hover:bg-rose-50 rounded-lg"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -712,6 +712,21 @@ export const AdminProducts: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {!editingProduct.id && (
+                <label className="block text-[#777777]">
+                  Stock now (how many packs you have) *
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={editingProduct.stockQuantity ?? ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, stockQuantity: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    className="mt-1 w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+              )}
 
               <QuantityFields
                 value={editingProduct as any}

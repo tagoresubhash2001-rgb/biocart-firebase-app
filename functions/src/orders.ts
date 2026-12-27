@@ -493,8 +493,11 @@ export async function syncProductStockFlags(orderId: string) {
       const available = Math.max(0, Number(inv.data()?.availableQuantity ?? 0));
       const p = prod.data() || {};
       const { inStock, stockStatus } = stockFlags(available, p.soldOut === true);
-      if (p.stockStatus === stockStatus && p.inStock === inStock) return;
-      await prod.ref.update({ inStock, stockStatus, updatedAt: nowIso() });
+      // The stock count on the product follows the real stock too: the edit forms send it back when a product is saved.
+      const onHand = Number(inv.data()?.quantity);
+      const stockQuantity = Number.isFinite(onHand) ? Math.max(0, onHand) : Number(p.stockQuantity || 0);
+      if (p.stockStatus === stockStatus && p.inStock === inStock && p.stockQuantity === stockQuantity) return;
+      await prod.ref.update({ inStock, stockStatus, stockQuantity, updatedAt: nowIso() });
     }));
   } catch (e) {
     console.warn(`[stock] could not refresh product stock flags for ${orderId}`, e);

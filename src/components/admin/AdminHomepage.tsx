@@ -80,7 +80,7 @@ export const AdminHomepage: React.FC = () => {
             <button
               onClick={() => setRibbonConfig({ ...ribbonConfig, enabled: !ribbonConfig.enabled })}
               className={`px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1 transition-all ${
-                ribbonConfig.enabled ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-slate-800 text-[#777777]'
+                ribbonConfig.enabled ? 'bg-emerald-100 text-emerald-800 border border-emerald-500/40' : 'bg-slate-800 text-[#777777]'
               }`}
             >
               {ribbonConfig.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -170,7 +170,7 @@ export const AdminHomepage: React.FC = () => {
                 <p className="font-semibold text-slate-700">{sec.title}</p>
                 <p className="text-[11px] text-[#777777]">{sec.desc}</p>
               </div>
-              <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 font-mono text-[10px] rounded font-bold">
+              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-mono text-[10px] rounded font-bold">
                 LIVE
               </span>
             </div>

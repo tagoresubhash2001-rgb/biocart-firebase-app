@@ -155,7 +155,7 @@ export const createVendorAccount = onCall({ region: 'asia-southeast1' }, async (
   const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
   const ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim() : '';
   const phone = typeof data.phone === 'string' ? data.phone.trim() : '';
-  const commissionRate = Number(data.commissionRate ?? 10);
+  const commissionRate = Number(data.commissionRate ?? DEFAULT_COMMISSION_PERCENT);
   if (!businessName || businessName.length > 120 || !/^\S+@\S+\.\S+$/.test(email) || email.length > 254 ||
       !Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
     throw new HttpsError('invalid-argument', 'businessName and email are required.');
@@ -493,7 +493,8 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
   const stockChange = ['stockQuantity', 'stock'].map((k) => cleanUpdates[k]).find((v) => v !== undefined);
   delete cleanUpdates.stockQuantity; delete cleanUpdates.stock; delete cleanUpdates.inStock; delete cleanUpdates.stockStatus;
   await prodRef.update(cleanUpdates);
-  if (stockChange !== undefined && Number.isInteger(Number(stockChange)) && Number(stockChange) >= 0) {
+  // Saving other details must not put an old stock count back, so only a changed number is applied.
+  if (stockChange !== undefined && Number(stockChange) !== Number(prodData.stockQuantity) && Number.isInteger(Number(stockChange)) && Number(stockChange) >= 0) {
     const { applyStockOnHand } = await import('./policyAdmin');
     await applyStockOnHand(productId, Number(stockChange));
   }
@@ -685,6 +686,11 @@ export const updateVendorEmail = onCall({ region: 'asia-southeast1' }, async (re
 // initialize vendor_wallets/{vendorId} if missing.
 // ==========================================================
 
+/** Same strength rule the vendor sign-up page uses. */
+function isUsablePassword(p: string): boolean {
+  return p.length >= 8 && p.length <= 64 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /\d/.test(p) && !/\s/.test(p);
+}
+
 /** Readable one-time password the admin can read out to a vendor (no look-alike chars). */
 function readableTempPassword(): string {
   const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -723,6 +729,26 @@ interface ReconcileVendorPayload {
   resetPassword?: boolean;
 }
 
+/**
+ * "Forgot password" for a seller who joined with Google: such an account has no password, so Firebase sends no
+ * reset email. This adds a password sign-in with a random password nobody knows; the reset email that the app asks
+ * for next lets the owner of the mailbox choose the real one. Google sign-in keeps working. The answer is always
+ * the same, so it does not tell a stranger whether an email is registered.
+ */
+export const prepareVendorPasswordReset = onCall({ region: 'asia-southeast1' }, async (request) => {
+  const email = typeof request.data?.email === 'string' ? request.data.email.trim().toLowerCase() : '';
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) return { ok: true };
+  try {
+    const user = await getAuth().getUserByEmail(email);
+    if (user.disabled || user.providerData.some((p) => p.providerId === 'password')) return { ok: true };
+    const role = (await db.collection('users').doc(user.uid).get()).data()?.role;
+    if (role === 'vendor') await getAuth().updateUser(user.uid, { password: `Aa1${randomBytes(24).toString('hex')}` });
+  } catch (err: any) {
+    if (err?.code !== 'auth/user-not-found') console.error('prepareVendorPasswordReset failed:', err?.code || 'unknown');
+  }
+  return { ok: true };
+});
+
 export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Must be logged in.');
@@ -740,6 +766,11 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     throw new HttpsError('permission-denied', 'Verify your admin email first.');
   }
   const { vendorId, targetEmail, createAuthIfMissing, resetPassword } = (request.data || {}) as ReconcileVendorPayload;
+  // Optional password typed by the owner instead of a generated one. It is never stored, logged or sent back.
+  const newPassword = resetPassword && typeof request.data?.newPassword === 'string' ? (request.data.newPassword as string) : '';
+  if (newPassword && !isUsablePassword(newPassword)) {
+    throw new HttpsError('invalid-argument', 'Use 8 to 64 characters with a capital letter, a small letter and a number.');
+  }
   const cleanVendorId = typeof vendorId === 'string' ? vendorId.trim() : '';
 
   if (!cleanVendorId) {
@@ -763,7 +794,7 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
 
   // 1. Check if an Auth user already exists for this email
   let authUser: any = null;
-  let tempPassword: string | null = null;
+  let tempPassword: string | undefined;
 
   try {
     authUser = await getAuth().getUserByEmail(emailToLink);
@@ -771,7 +802,7 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     if (err.code === 'auth/user-not-found') {
       if (createAuthIfMissing) {
         // Create new Auth account with strong random password
-        tempPassword = readableTempPassword();
+        tempPassword = newPassword || readableTempPassword();
         authUser = await getAuth().createUser({
           email: emailToLink,
           password: tempPassword,
@@ -868,7 +899,10 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
   }
 
   if (resetPassword && !tempPassword) {
-    tempPassword = readableTempPassword();
+    if (['admin', 'super_admin'].includes(String(userDoc.data()?.role)) && targetUid !== request.auth.uid) {
+      throw new HttpsError('permission-denied', 'An administrator password cannot be changed from the vendor list.');
+    }
+    tempPassword = newPassword || readableTempPassword();
     await getAuth().updateUser(targetUid, { password: tempPassword, emailVerified: true, disabled: false });
   }
   const phoneLinked = await linkVendorPhoneToLogin(targetUid, String(vendorData.phone || ''));
@@ -900,7 +934,7 @@ export const reconcileVendorAccount = onCall({ region: 'asia-southeast1' }, asyn
     vendorId: cleanVendorId,
     ownerUid: targetUid,
     email: emailToLink,
-    tempPassword: tempPassword || undefined,
+    tempPassword: newPassword ? undefined : tempPassword || undefined,
     phoneLinked,
     message: `Vendor "${vendorData.storeName || cleanVendorId}" successfully linked to account ${emailToLink}.`
   };

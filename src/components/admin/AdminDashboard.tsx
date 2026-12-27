@@ -324,9 +324,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           </div>
           <div className="mt-3">
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {formatRupees(financialSummary.vendorWalletLiabilitiesPaise)}
+              {formatRupees(Math.abs(financialSummary.vendorWalletLiabilitiesPaise))}
             </h2>
-            <p className="text-[11px] text-slate-500 mt-1">What BioCart owes sellers now</p>
+            <p className="text-[11px] text-slate-500 mt-1">{financialSummary.vendorWalletLiabilitiesPaise < 0 ? 'Sellers owe BioCart now (courier charges are more than their sales)' : 'What BioCart owes sellers now'}</p>
           </div>
         </div>
       </div>

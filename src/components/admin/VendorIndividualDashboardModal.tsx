@@ -159,6 +159,9 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
   };
 
   const formatRupees = formatPaise;
+  // Courier and commission above what the sales in this period brought in.
+  const shortfallPaise = Math.max(0, summary.platformCommissionPaise + summary.courierChargesPaise + summary.vendorFundedDiscountPaise + summary.netEarningsPaise - summary.gmvPaise);
+  const toRecoverPaise = summary.walletAdjustmentDuePaise + Math.max(0, -summary.walletPendingPaise);
 
   const handleManualSettlementSubmit = async () => {
     const res = await AdminService.runSettlementCycle();
@@ -287,7 +290,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                   {/* Primary 4-Metric Position Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl">
-                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">Gross Attributed GMV</p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">Total sales</p>
                       <h3 className="text-2xl font-black text-emerald-950 mt-1">{formatRupees(summary.gmvPaise)}</h3>
                       <p className="text-[11px] text-emerald-700 mt-0.5">{dateRange.label} merchandise sales</p>
                     </div>
@@ -295,7 +298,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                     <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl">
                       <p className="text-xs font-bold uppercase tracking-wider text-blue-800">Vendor Net Earnings</p>
                       <h3 className="text-2xl font-black text-blue-950 mt-1">{formatRupees(summary.netEarningsPaise)}</h3>
-                      <p className="text-[11px] text-blue-700 mt-0.5">After commission and courier</p>
+                      <p className="text-[11px] text-blue-700 mt-0.5">{shortfallPaise > 0 ? `Courier cost ${formatRupees(shortfallPaise)} more than the sales` : 'After commission and courier'}</p>
                     </div>
 
                     <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl">
@@ -339,7 +342,7 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                         </div>
                         <div className="flex justify-between pt-1 font-bold text-slate-900">
                           <span>Base Contracted Commission Rate:</span>
-                          <span className="text-emerald-700">{(vendor.commission?.baseRateBps ?? 1000) / 100}%</span>
+                          <span className="text-emerald-700">{vendor.commission?.baseRateBps !== undefined ? `${vendor.commission.baseRateBps / 100}%` : 'Not set'}</span>
                         </div>
                       </div>
                     </div>
@@ -347,21 +350,27 @@ export const VendorIndividualDashboardModal: React.FC<VendorIndividualDashboardM
                     <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
                       <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                         <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                          <CreditCard className="w-4 h-4 text-emerald-600" /> Wallet Balance State (Live)
+                          <CreditCard className="w-4 h-4 text-emerald-600" /> Wallet now
                         </span>
-                        <span className="text-[11px] text-emerald-700 font-mono font-bold">Authoritative Ledger</span>
+                        <span className="text-[11px] text-emerald-700 font-mono font-bold">Live</span>
                       </div>
                       <div className="space-y-2">
                         <div className="flex justify-between py-1 border-b border-slate-100">
-                          <span className="text-slate-500">Pending Cooling Hold:</span>
-                          <span className="font-semibold text-amber-700">{formatRupees(summary.walletPendingPaise)}</span>
+                          <span className="text-slate-500">Pending (order not delivered yet):</span>
+                          <span className="font-semibold text-amber-700">{formatRupees(Math.max(0, summary.walletPendingPaise))}</span>
                         </div>
+                        {toRecoverPaise > 0 && (
+                          <div className="flex justify-between gap-3 py-1 border-b border-slate-100">
+                            <span className="text-slate-500">Seller owes BioCart (courier above sales, taken from next payouts):</span>
+                            <span className="font-semibold text-rose-700 whitespace-nowrap">{formatRupees(toRecoverPaise)}</span>
+                          </div>
+                        )}
                         <div className="flex justify-between py-1 border-b border-slate-100">
-                          <span className="text-slate-500">Active Payout Reservation (Settling):</span>
+                          <span className="text-slate-500">Being paid now:</span>
                           <span className="font-semibold text-blue-700">{formatRupees(summary.walletSettlingPaise)}</span>
                         </div>
                         <div className="flex justify-between py-1 border-b border-slate-100">
-                          <span className="text-slate-500">Available For Immediate Settlement:</span>
+                          <span className="text-slate-500">Ready to pay:</span>
                           <span className="font-bold text-emerald-700 text-sm">{formatRupees(summary.walletAvailablePaise)}</span>
                         </div>
                         <div className="flex justify-between py-1 border-b border-slate-100">

@@ -303,6 +303,15 @@ const cartText = async (page, mustInclude) => {
     return 'Biocart: ₹1000 − 20% (₹200) = ₹800 − courier ₹106.20 (1.5 kg) = ₹693.80 · Test Farms: ₹650 − 15% (₹97.50) = ₹552.50 − courier ₹106.20 (0.8 kg) = ₹446.30 · wallets match';
   });
 
+  await step('CUS-09B', 'The stock count on each sold product follows the real stock', async () => {
+    const items = (await db.doc(`orders/${orderId}`).get()).data().items; const seen = [];
+    for (const { productId } of items) {
+      const shown = (await db.doc(`products/${productId}`).get()).data().stockQuantity; const real = (await db.doc(`inventory/${productId}`).get()).data().quantity;
+      expect(shown === real && real < 50, `${productId}: product says ${shown}, stock is ${real}`); seen.push(`${productId} ${real}`);
+    }
+    return seen.join(', ');
+  });
+
   await step('CUS-10', 'My Orders shows the new order', async () => {
     await go(cp, '/dashboard?tab=orders');
     await cp.waitForTimeout(1500);

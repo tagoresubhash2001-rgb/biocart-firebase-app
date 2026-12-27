@@ -282,20 +282,6 @@ export interface AgentEntity {
   updatedAt: string;
 }
 
-export interface VendorProductAssignment {
-  id: string;
-  vendorId: string;
-  vendorName: string;
-  productId: string;
-  productName: string;
-  sku: string;
-  assignedBy: string;
-  assignedByEmail: string;
-  status: 'active' | 'inactive';
-  assignedAt: string;
-  updatedAt: string;
-}
-
 export interface PromotionalRibbonConfig {
   enabled: boolean;
   text: string;

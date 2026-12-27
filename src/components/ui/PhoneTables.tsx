@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 
-const PHONE = '(max-width: 767px)';
+// Up to 1279px the side menu leaves too little room for the wide tables (also a phone in "Desktop site" mode, 980px).
+const PHONE = '(max-width: 1279px)';
 
 /**
- * On a phone the admin and vendor tables are shown as cards (see `.panel table` in index.css), so nothing
+ * On a phone or a small screen the admin and vendor tables are shown as cards (see `.panel table` in index.css), so nothing
  * has to be scrolled sideways. Each value needs its column name for that, which is copied from the table head here.
  */
 function labelCells() {

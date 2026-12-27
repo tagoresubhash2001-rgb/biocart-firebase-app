@@ -29,7 +29,7 @@ export const AdminApiConfiguration: React.FC = () => {
     clientId: '',
     sellerName: 'Biocart',
     childName: 'BIOCART',
-    email: 'sinfoxmedia@gmail.com',
+    email: '',
     password: '',
     environment: 'production'
   });
@@ -241,7 +241,7 @@ export const AdminApiConfiguration: React.FC = () => {
               required
               value={creds.email}
               onChange={(e) => setCreds({ ...creds, email: e.target.value })}
-              placeholder="e.g. sinfoxmedia@gmail.com"
+              placeholder="e.g. name@company.com"
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-medium focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500 transition-all"
             />
             <p className="text-[10px] text-slate-500">Official technical & administrative contact email.</p>

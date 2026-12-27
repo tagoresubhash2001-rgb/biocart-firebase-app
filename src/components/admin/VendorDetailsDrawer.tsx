@@ -61,7 +61,7 @@ export const VendorDetailsDrawer: React.FC<VendorDetailsDrawerProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900">{vendor.storeName}</h2>
+                <h2 className="text-base font-bold text-slate-900">{vendor.storeName || 'Store name not filled yet'}</h2>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                     vendor.status === 'active'
@@ -184,7 +184,7 @@ export const VendorDetailsDrawer: React.FC<VendorDetailsDrawerProps> = ({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div>
                 <span className="text-slate-500 block">Platform Commission:</span>
-                <span className="font-bold text-emerald-700 text-sm">{(vendor.commission?.baseRateBps ?? 1000) / 100}%</span>
+                <span className="font-bold text-emerald-700 text-sm">{vendor.commission?.baseRateBps !== undefined ? `${vendor.commission.baseRateBps / 100}%` : 'Not set'}</span>
               </div>
               <div>
                 <span className="text-slate-500 block">Settlement Bank:</span>

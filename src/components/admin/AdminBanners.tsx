@@ -132,7 +132,7 @@ export const AdminBanners: React.FC = () => {
             <div className="flex-grow space-y-2 text-left w-full">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 text-[10px] font-bold rounded uppercase">
+                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded uppercase">
                     {banner.promotionalLabel || 'PROMO'}
                   </span>
                   <h3 className="font-bold text-slate-900 text-base">{banner.title}</h3>

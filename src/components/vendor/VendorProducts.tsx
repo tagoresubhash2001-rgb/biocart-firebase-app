@@ -333,12 +333,12 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                     <td className="p-3 font-mono text-[11px] text-[#777777]">{p.sku}</td>
                     <td className="p-3 text-[#777777]">{p.category}</td>
                     <td className="p-3">
-                      <span className="font-bold text-emerald-400">₹{p.price}</span>
+                      <span className="font-bold text-emerald-800">₹{p.price}</span>
                       <span className="text-[10px] text-[#777777] line-through ml-1.5">₹{p.mrp}</span>
                     </td>
                     <td className="p-3">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                        p.inStock ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                        p.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                       }`}>
                         {p.stockStatus}
                       </span>
@@ -499,6 +499,21 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                   />
                 </div>
               </div>
+
+              {!editingProduct.id && (
+                <label className="block text-[#777777]">
+                  Stock now (how many packs you have) *
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={editingProduct.stockQuantity ?? ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, stockQuantity: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    className="mt-1 w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+              )}
 
               <QuantityFields
                 value={editingProduct as any}

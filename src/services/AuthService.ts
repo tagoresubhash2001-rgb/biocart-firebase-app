@@ -1,7 +1,10 @@
 import { 
   auth, 
+  functions,
   googleProvider 
 } from '../config/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { isOwnerEmail } from '../utils/ownerAccounts';
 import { 
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -345,16 +348,13 @@ export class AuthService {
 
   static async provisionVerifiedOwner(): Promise<void> {
     const user = auth.currentUser;
-    const allowedAdmins = ['sinfoxmedia@gmail.com', 'tagoresubhash2001@gmail.com'];
-    const email = user?.email?.toLowerCase();
-    if (!user || !email || !allowedAdmins.includes(email) || !user.emailVerified) return;
+    if (!user?.emailVerified || !(await isOwnerEmail(user.email))) return;
     // Refresh the ID token so the callable sees the latest email_verified claim.
     await user.getIdToken(true);
     const { httpsCallable } = await import('firebase/functions');
     const { functions } = await import('../config/firebase');
     const provision = httpsCallable(functions, 'provisionBioCartOwner');
-    const defaultName = email === 'tagoresubhash2001@gmail.com' ? 'Subhash Tagore' : 'BioCart Administrator';
-    await provision({ displayName: user.displayName || defaultName });
+    await provision({ displayName: user.displayName || 'BioCart Administrator' });
   }
 
   /**
@@ -504,8 +504,12 @@ export class AuthService {
    * Password reset request trigger
    */
   static async resetPassword(email: string): Promise<void> {
+    const address = email.trim().toLowerCase();
     try {
-      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+      // A seller who joined with Google has no password yet, and Firebase sends such an account no reset email.
+      // The server first gives the account a password sign-in; if that fails the normal reset still goes out.
+      await httpsCallable(functions, 'prepareVendorPasswordReset')({ email: address }).catch(() => undefined);
+      await sendPasswordResetEmail(auth, address);
     } catch (err) {
       throw normalizeError(err);
     }

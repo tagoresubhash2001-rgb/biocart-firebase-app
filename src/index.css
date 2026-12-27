@@ -717,8 +717,8 @@ html:not(.dark) .bg-white {
 [data-staff="true"] [data-need="owner"] { display: none !important; }
 [data-access="view"] [data-lock="edit"] { pointer-events: none; cursor: default; }
 
-/* Admin and vendor tables on a phone: every row is a card with its column names (set by PhoneTables.tsx). */
-@media screen and (max-width: 767px) {
+/* Admin and vendor tables on a phone or small screen: every row is a card with its column names (set by PhoneTables.tsx). */
+@media screen and (max-width: 1279px) {
   .panel table:not([data-keep-table]) { display: block; width: 100%; min-width: 0 !important; }
   .panel table:not([data-keep-table]) > thead { display: none; }
   .panel table:not([data-keep-table]) > :is(tbody, tfoot) { display: block; }
@@ -749,6 +749,15 @@ html:not(.dark) .bg-white {
   }
   .panel table:not([data-keep-table]) > tbody > tr > td :is(.justify-end, .justify-center) { justify-content: flex-start; }
 }
+
+/* More room than a phone: four values side by side. */
+@media screen and (min-width: 768px) and (max-width: 1279px) {
+  .panel table:not([data-keep-table]) > :is(tbody, tfoot) > tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* A dark header inside a white window: the white window's dark text rules above must not reach it. */
+html .bg-white :is(.bg-slate-900, .bg-slate-950, .bg-emerald-950, .bg-emerald-900) p:not(:is(.bg-slate-900, .bg-slate-950, .bg-emerald-950, .bg-emerald-900) .bg-white p) { color: #e2e8f0 !important; }
+html:not(.dark) .bg-white .bg-slate-900 .text-slate-400:not(.bg-slate-900 .bg-white *) { color: #cbd5e1; }
 
 /* Small buttons get a bigger touch area on touch screens. */
 @media (pointer: coarse) {

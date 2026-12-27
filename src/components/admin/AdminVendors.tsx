@@ -25,11 +25,13 @@ import {
 } from 'lucide-react';
 
 import { VendorOnboardingModal } from './VendorOnboardingModal';
-import { VendorCatalogueAssignmentModal } from './VendorCatalogueAssignmentModal';
+import { VendorProductsModal } from './VendorProductsModal';
 import { VendorDetailsDrawer } from './VendorDetailsDrawer';
 import { VendorIndividualDashboardModal } from './VendorIndividualDashboardModal';
 import { VendorReviewModal } from './VendorReviewModal';
 import { resolveVendorLifecycle, VendorLifecycleStatus } from '../../utils/authz';
+import { VendorPasswordModal } from './VendorPasswordModal';
+import { DEFAULT_COMMISSION_BPS } from '../../config/businessConfig';
 import { BioCartLoading } from '../ui/BioCartLoading';
 
 const functions = getFunctions(app, 'asia-southeast1');
@@ -38,6 +40,9 @@ const updateVendorEmailCF = httpsCallable(functions, 'updateVendorEmail');
 const reconcileVendorAccountCF = httpsCallable(functions, 'reconcileVendorAccount');
 const updateVendorCommercialsCF = httpsCallable(functions, 'updateVendorCommercials');
 const registerEkartPickupCF = httpsCallable(functions, 'registerEkartPickupAddress');
+
+/** An approved store (selling or paused). Applicants and removed sellers have no store tools yet. */
+const isStore = (v: VendorItem) => ['active', 'approved', 'suspended'].includes(String(v.status));
 
 export const AdminVendors: React.FC = () => {
   const { userProfile } = useAuth();
@@ -74,7 +79,7 @@ export const AdminVendors: React.FC = () => {
       phone: '',
       logo: '',
       status: 'active',
-      commission: { baseRateBps: 1000 }
+      commission: { baseRateBps: DEFAULT_COMMISSION_BPS }
     });
     setIsModalOpen(true);
   };
@@ -100,7 +105,7 @@ export const AdminVendors: React.FC = () => {
           ownerName: vendorData.ownerName || '',
           email: vendorData.email,
           phone: vendorData.phone || '',
-          commissionRate: vendorData.commission?.baseRateBps ? vendorData.commission.baseRateBps / 100 : 10,
+          commissionRate: (vendorData.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS) / 100,
           description: vendorData.description || '',
           website: vendorData.website || '',
           legal: vendorData.legal || {},
@@ -244,10 +249,9 @@ export const AdminVendors: React.FC = () => {
 
   const [reconcilingId, setReconcilingId] = useState<string | null>(null);
 
-  const handleReconcileVendor = async (v: VendorItem, resetPassword = false) => {
-    if (resetPassword && !window.confirm(`Set a new temporary password for ${v.storeName || v.email}? Their old password stops working. Share the new one with the vendor.`)) {
-      return;
-    }
+  const [passwordVendor, setPasswordVendor] = useState<VendorItem | null>(null);
+
+  const handleReconcileVendor = async (v: VendorItem, resetPassword = false, chosenPassword = '') => {
     if (!v.email) {
       addToast('Cannot reconcile vendor: Missing email address. Edit vendor to add an email first.', 'warning');
       return;
@@ -258,8 +262,10 @@ export const AdminVendors: React.FC = () => {
         vendorId: v.id,
         targetEmail: v.email,
         createAuthIfMissing: true,
-        ...(resetPassword ? { resetPassword: true } : {})
+        ...(resetPassword ? { resetPassword: true } : {}),
+        ...(chosenPassword ? { newPassword: chosenPassword } : {})
       });
+      setPasswordVendor(null);
       if (res?.data?.tempPassword) {
         setNewVendorCreds({
           email: res.data.email,
@@ -268,6 +274,8 @@ export const AdminVendors: React.FC = () => {
         addToast(resetPassword
           ? `New temporary password ready. Vendor can also sign in with mobile OTP${res.data.phoneLinked ? ' (mobile linked)' : ''}.`
           : `Vendor login created & linked! Auth account provisioned with temporary password.`, 'success');
+      } else if (resetPassword) {
+        addToast(`New password saved for ${v.email}. Share it with the vendor; they can change it in Settings.`, 'success');
       } else {
         addToast(`Vendor "${v.storeName}" successfully linked to existing account ${v.email}`, 'success');
       }
@@ -312,7 +320,7 @@ export const AdminVendors: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Store className="w-5 h-5 text-amber-400" />
+            <Store className="w-5 h-5 text-amber-600" />
             Vendor Marketplace &amp; Approval Management
             {pendingCount > 0 && (
               <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
@@ -320,7 +328,7 @@ export const AdminVendors: React.FC = () => {
               </span>
             )}
           </h1>
-          <p className="text-xs text-[#777777]">Review pending onboarding applications &amp; MSME documents, approve vendor accounts, manage commissions, and assign multi-vendor catalogs.</p>
+          <p className="text-xs text-[#777777]">Review pending onboarding applications &amp; MSME documents, approve vendor accounts, manage commissions, and see each seller's products.</p>
         </div>
 
         <button
@@ -377,7 +385,7 @@ export const AdminVendors: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filteredVendors.map((v) => (
           <div key={v.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 hover:border-slate-300 transition-all">
             <div className="flex items-start justify-between">
@@ -385,21 +393,21 @@ export const AdminVendors: React.FC = () => {
                 {v.logo ? (
                   <img src={v.logo} alt={v.storeName} className="w-12 h-12 rounded-xl object-cover bg-slate-800 border border-slate-200" />
                 ) : (
-                  <div className="w-12 h-12 rounded-xl bg-amber-950/60 border border-amber-800/60 text-amber-400 flex items-center justify-center font-bold text-sm">
-                    {v.storeName.slice(0, 2).toUpperCase()}
+                  <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex items-center justify-center font-bold text-sm">
+                    {(v.storeName || v.ownerName || v.email || '?').slice(0, 2).toUpperCase()}
                   </div>
                 )}
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">{v.storeName}</h3>
-                  <p className="text-[11px] text-[#777777]">Owner: {v.ownerName}</p>
+                  <h3 className="font-bold text-slate-900 text-sm">{v.storeName || <span className="italic text-slate-500">Store name not filled yet</span>}</h3>
+                  <p className="text-[11px] text-[#777777]">Owner: {v.ownerName || '—'}</p>
                 </div>
               </div>
 
               <div className="flex flex-col items-end gap-1.5">
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                  v.status === 'active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                  v.status === 'pending' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
-                  'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                  v.status === 'active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                  v.status === 'pending' ? 'bg-amber-100 text-amber-900 border border-amber-300' :
+                  'bg-rose-100 text-rose-800 border border-rose-300'
                 }`}>
                   {v.status}
                 </span>
@@ -418,7 +426,7 @@ export const AdminVendors: React.FC = () => {
             <div className="text-xs text-slate-600 space-y-1 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <p><strong className="text-[#777777]">Email:</strong> {v.email || <span className="text-rose-500 italic">No email set</span>}</p>
               <p><strong className="text-[#777777]">Phone:</strong> {v.phone || '—'}</p>
-              <p><strong className="text-[#777777]">Platform Commission:</strong> <span className="text-emerald-400 font-bold">{['pending', 'rejected'].includes(String(v.status)) ? 'set at approval' : `${(v.commission?.baseRateBps || 0) / 100}%`}</span></p>
+              <p><strong className="text-[#777777]">Platform Commission:</strong> <span className="text-emerald-800 font-bold">{!isStore(v) ? 'set at approval' : v.commission?.baseRateBps !== undefined ? `${v.commission.baseRateBps / 100}%` : 'not set'}</span></p>
               {(v as any).legal?.gstin || (v as any).legal?.udyam ? (
                 <p><strong className="text-[#777777]">{(v as any).legal?.gstin ? 'GSTIN' : 'Udyam'}:</strong> <span className="font-mono">{(v as any).legal?.gstin || (v as any).legal?.udyam}</span></p>
               ) : null}
@@ -434,7 +442,7 @@ export const AdminVendors: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+            <div className="flex items-end justify-between gap-2 pt-3 border-t border-slate-100">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {(!v.ownerUid || v.ownerUid === 'system' || v.ownerUid === 'biocart') && (
                   <button
@@ -448,13 +456,13 @@ export const AdminVendors: React.FC = () => {
                 )}
                 {v.ownerUid && v.ownerUid !== 'system' && v.ownerUid !== 'biocart' && v.email && (
                   <button
-                    onClick={() => handleReconcileVendor(v, true)}
+                    onClick={() => setPasswordVendor(v)}
                     disabled={reconcilingId === v.id}
                     className="px-2.5 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     data-need="owner"
-                    title="Vendor can't log in? Set a new temporary password and link their mobile for OTP login"
+                    title="Vendor can't log in? Set a new password for them"
                   >
-                    <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Working...' : 'Reset Login'}
+                    <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Working...' : 'Set password'}
                   </button>
                 )}
 
@@ -486,7 +494,7 @@ export const AdminVendors: React.FC = () => {
                     <Trash2 className="w-3.5 h-3.5" /> Delete
                   </button>
                 )}
-                {['pending', 'rejected'].includes(String(v.status)) ? null : v.status === 'active' ? (
+                {!isStore(v) || v.id === 'biocart' ? null : v.status !== 'suspended' ? (
                   <button
                     data-need="edit" onClick={() => handleStatusChange(v.id, 'suspended')}
                     className="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
@@ -502,15 +510,15 @@ export const AdminVendors: React.FC = () => {
                   </button>
                 )}
 
-                <button
+                {isStore(v) && <button
                   data-need="edit" onClick={() => setAssignmentVendor(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Assign official catalogue products to this vendor"
+                  title="See this seller's products and drafts"
                 >
                   <PackagePlus className="w-3.5 h-3.5 text-emerald-600" /> Products
-                </button>
+                </button>}
 
-                {can('finance', 'view') && <button
+                {isStore(v) && can('finance', 'view') && <button
                   onClick={() => setDashboardVendor(v)}
                   className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
                   title="View individual revenue, order analytics & wallet drill-down"
@@ -518,28 +526,28 @@ export const AdminVendors: React.FC = () => {
                   <LayoutDashboard className="w-3.5 h-3.5 text-emerald-700" /> Dashboard
                 </button>}
 
-                <button
+                {isStore(v) && <button
                   data-need="owner" onClick={() => handleSetCommission(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                   title="Set the commission % agreed with this vendor"
                 >
                   Commission {(v as any).commission?.baseRateBps !== undefined ? `${(v as any).commission.baseRateBps / 100}%` : ((v as any).commissionRate !== undefined ? `${(v as any).commissionRate}%` : '— not set')}
-                </button>
+                </button>}
 
-                <button
+                {isStore(v) && <button
                   data-need="edit" onClick={() => handleRegisterEkart(v)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                   title="Register this vendor's pickup address with EKART (needed before they can ship)"
                 >
                   {(v as any).ekartPickupAlias ? 'EKART pickup ✓' : 'Register EKART pickup'}
-                </button>
+                </button>}
 
                 <button
                   onClick={() => setReviewVendor(v)}
                   className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                   data-testid={`review-application-${v.id}`}
                 >
-                  Review Application
+                  {isStore(v) ? 'Business details' : 'Review Application'}
                 </button>
               </div>
 
@@ -576,9 +584,18 @@ export const AdminVendors: React.FC = () => {
         isSaving={isSaving}
       />
 
-      {/* Catalogue Products Assignment Modal */}
+      {passwordVendor && (
+        <VendorPasswordModal
+          vendor={passwordVendor}
+          busy={reconcilingId === passwordVendor.id}
+          onClose={() => setPasswordVendor(null)}
+          onSave={(password) => void handleReconcileVendor(passwordVendor, true, password)}
+        />
+      )}
+
+      {/* This seller's products */}
       {assignmentVendor && (
-        <VendorCatalogueAssignmentModal
+        <VendorProductsModal
           isOpen={!!assignmentVendor}
           onClose={() => setAssignmentVendor(null)}
           vendor={assignmentVendor}

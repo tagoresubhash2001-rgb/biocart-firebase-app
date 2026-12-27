@@ -33,9 +33,18 @@ const badge: Record<string, string> = {
   RECEIVED: 'bg-amber-100 text-amber-800 border border-amber-200',
 };
 
+const missingInDraft = (d: any) => {
+  const missing = [
+    !(Number(d.price) > 0) && 'selling price', !(Number(d.mrp) > 0) && 'MRP', !d.weight && 'weight', !(Number(d.stockQuantity) > 0) && 'stock',
+  ].filter(Boolean);
+  return missing.length ? `Missing: ${missing.join(', ')}` : 'Ready to submit';
+};
+
 export const VendorCatalogApprovals: React.FC = () => {
   const { can } = useStaffAccess();
   const [rows, setRows] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const [showDrafts, setShowDrafts] = useState(false);
   const [applications, setApplications] = useState<any[]>([]);
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(MASTER_CATEGORIES);
   const [selected, setSelected] = useState<any>(null);
@@ -59,12 +68,11 @@ export const VendorCatalogApprovals: React.FC = () => {
   useEffect(() => {
     const a = onSnapshot(
       query(collection(db, 'vendor_catalog_submissions'), orderBy('updatedAt', 'desc')),
-      (s) =>
-        setRows(
-          s.docs
-            .map((d) => ({ id: d.id, ...d.data() } as any))
-            .filter((row) => row.status && row.status !== 'DRAFT')
-        ),
+      (s) => {
+        const all = s.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((row) => row.status);
+        setRows(all.filter((row) => row.status !== 'DRAFT'));
+        setDrafts(all.filter((row) => row.status === 'DRAFT'));
+      },
       () => setNotice('Could not load product submissions.')
     );
     const b = onSnapshot(
@@ -312,7 +320,7 @@ export const VendorCatalogApprovals: React.FC = () => {
   const provisionApprovedApplicant = async (app: any) => {
     const rateInput = window.prompt(
       `Commission % for "${app.storeName}" (${app.email}). Confirm agreed commission before activating vendor account:`,
-      '10'
+      '20'
     );
     if (rateInput === null) return;
     const commissionRate = Number(rateInput);
@@ -369,7 +377,7 @@ export const VendorCatalogApprovals: React.FC = () => {
         >
           Product submissions ({rows.length})
         </button>
-        <button
+        {applications.length > 0 && <button
           type="button"
           onClick={() => setSection('applications')}
           className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer ${
@@ -377,7 +385,7 @@ export const VendorCatalogApprovals: React.FC = () => {
           }`}
         >
           Vendor applications ({applications.length})
-        </button>
+        </button>}
       </div>
 
       {section === 'products' && (
@@ -439,6 +447,33 @@ export const VendorCatalogApprovals: React.FC = () => {
               <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={filterStyle} />
             </label>
           </div>
+
+          {drafts.length > 0 && (
+            <div className="bg-white border border-amber-300 rounded-2xl p-4" data-testid="seller-drafts">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">{drafts.length} draft{drafts.length === 1 ? '' : 's'} with sellers</p>
+                  <p className="text-xs text-slate-600">Not sent for approval yet. The seller must fill in the missing details and submit.</p>
+                </div>
+                <button type="button" onClick={() => setShowDrafts(!showDrafts)} className={secondary}>
+                  {showDrafts ? 'Hide drafts' : 'Show drafts'}
+                </button>
+              </div>
+              {showDrafts && (
+                <ul className="mt-3 divide-y divide-slate-200">
+                  {drafts.map((d) => (
+                    <li key={d.id} className="py-3 flex items-center gap-3">
+                      <SecureStorageImage storagePath={d.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-slate-100 border border-slate-200 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">{d.name || 'No name yet'}</p>
+                        <p className="text-xs text-slate-600">{d.vendorName || d.vendorId} · {missingInDraft(d)}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {batches.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-4">
@@ -568,7 +603,7 @@ export const VendorCatalogApprovals: React.FC = () => {
             ))}
             {filtered.length === 0 && (
               <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center text-slate-500">
-                No matching catalog submissions.
+                {rows.length ? 'No product matches these filters.' : 'Nothing is waiting for approval. Products appear here when a seller submits them.'}
               </div>
             )}
           </div>

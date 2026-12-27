@@ -212,7 +212,7 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
                   <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" />
                 ) : typeof item.badge === 'number' && item.badge > 0 ? (
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                    activeSection === item.id ? 'bg-white text-emerald-700' : 'bg-emerald-100 text-emerald-700'
+                    activeSection === item.id ? 'bg-white !text-emerald-800' : 'bg-emerald-100 text-emerald-800'
                   }`}>
                     {item.badge}
                   </span>

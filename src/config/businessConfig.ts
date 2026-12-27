@@ -80,3 +80,6 @@ export const BUSINESS_CONFIG: BusinessConfig = {
   gstRegistered: false,
   gstNote: 'Micro enterprise operating within statutory turnover limits under GST Act, 2017'
 };
+
+/** Commission for a new seller unless the owner agrees another rate (same as functions/src/vendorOnboarding.ts). */
+export const DEFAULT_COMMISSION_BPS = 2000;

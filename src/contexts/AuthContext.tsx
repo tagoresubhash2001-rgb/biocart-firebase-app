@@ -4,6 +4,7 @@ import { doc, getDoc, collection, query, where, limit, getDocs } from 'firebase/
 import { db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types/backend';
 import { AuthService, ConfirmationResult } from '../services/AuthService';
+import { isOwnerEmail } from '../utils/ownerAccounts';
 import { UserService } from '../services/UserService';
 import { allocateNextCustomerId, ensureCustomerIdForProfile, isValidCustomerId } from '../services/CustomerIdService';
 import { useLoading } from './LoadingContext';
@@ -139,10 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const run = (async (): Promise<UserProfile | null> => {
       await AuthService.waitPendingRegistration();
 
-      const userEmail = user.email?.toLowerCase();
-      const isAuthorizedAdmin = user.emailVerified && (
-        userEmail === 'sinfoxmedia@gmail.com' || userEmail === 'tagoresubhash2001@gmail.com'
-      );
+      const isAuthorizedAdmin = user.emailVerified && (await isOwnerEmail(user.email));
 
       // Fast-path existing provisioned identities directly from Firestore (~10ms)
       try {
@@ -334,7 +332,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (user) {
         try {
-          if (user.email?.toLowerCase() === 'sinfoxmedia@gmail.com') {
+          if (await isOwnerEmail(user.email)) {
             await user.reload().catch(() => undefined);
           }
           await provisionOrFetchProfile(user);
@@ -477,7 +475,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startLoading('Sending reset link...');
     try {
       await AuthService.resetPassword(email);
-      showNotification('If this email has a BioCart password, a reset link is on its way from noreply@bio-cart.firebaseapp.com (check Spam too). Accounts created with Google have no password — use "Continue with Google".', 'success');
+      showNotification('If this email has a BioCart account, a reset link is on its way from noreply@bio-cart.firebaseapp.com (check Spam too). Shoppers who joined with Google can simply use "Continue with Google".', 'success');
     } catch (err: any) {
       const norm = normalizeError(err);
       showNotification(norm.message, 'error');

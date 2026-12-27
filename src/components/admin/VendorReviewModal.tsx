@@ -43,6 +43,8 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
   if (!vendor) return null;
 
   const lifecycle = resolveVendorLifecycle(vendor);
+  // Once approved, the application is closed: only pausing or re-activating the store is offered.
+  const isStore = lifecycle === 'APPROVED' || lifecycle === 'SUSPENDED';
   const statusMeta = VENDOR_LIFECYCLE_LABELS[lifecycle];
   const addr = vendor.addresses?.pickupAddress || vendor.addresses?.registeredAddress || {};
 
@@ -120,7 +122,7 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-slate-900">
-                Review Vendor Application · {vendor.brandName || vendor.storeName || 'New Vendor'}
+                {isStore ? 'Business Details' : 'Review Vendor Application'} · {vendor.brandName || vendor.storeName || 'Store name not filled yet'}
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-900">
                 {lifecycle.replaceAll('_', ' ')}
@@ -168,7 +170,7 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
                   {vendor.consents.acceptedAt ? new Date(vendor.consents.acceptedAt).toLocaleString('en-IN') : '—'}
                 </p>
               ) : (
-                <p className="text-amber-800 mt-0.5">Consent record not submitted yet (legacy or incomplete draft).</p>
+                <p className="text-amber-800 mt-0.5">{isStore ? 'This store was added by BioCart, so there is no online consent record.' : 'The seller has not submitted the application yet.'}</p>
               )}
             </div>
           </div>
@@ -240,8 +242,8 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
           )}
 
           {/* Review Controls */}
-          <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200">
-            <label data-need="owner" className="block">
+          {(lifecycle !== 'APPROVED' || vendor.id !== 'biocart') && <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200">
+            {lifecycle !== 'APPROVED' && <label data-need="owner" className="block">
               <span className="font-bold text-slate-700 flex items-center gap-1"><Percent className="w-3.5 h-3.5 text-emerald-700" /> Platform Commission % (on Approval)</span>
               <input
                 type="number"
@@ -252,18 +254,18 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
                 onChange={(e) => setCommissionRate(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
-            </label>
+            </label>}
             <label data-need="edit" className="block">
-              <span className="font-bold text-slate-700 flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5 text-emerald-700" /> Review Feedback / Rejection Reason</span>
+              <span className="font-bold text-slate-700 flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5 text-emerald-700" /> {isStore ? 'Reason for the seller' : 'Review Feedback / Rejection Reason'}</span>
               <input
                 type="text"
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
-                placeholder="Required for document requests, rejections, or suspensions"
+                placeholder={isStore ? 'Shown to the seller when the store is suspended' : 'Needed to reject or ask for changes'}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </label>
-          </div>
+          </div>}
         </div>
 
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -271,7 +273,7 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
             Close
           </button>
           <div className="flex flex-wrap items-center gap-2">
-            {lifecycle !== 'SUSPENDED' && (
+            {!isStore && (
               <>
                 <button
                   type="button"
@@ -300,7 +302,7 @@ export const VendorReviewModal: React.FC<VendorReviewModalProps> = ({ vendor, on
               >
                 <CheckCircle2 className="w-3.5 h-3.5" /> Reactivate Vendor
               </button>
-            ) : lifecycle === 'APPROVED' ? (
+            ) : lifecycle === 'APPROVED' ? vendor.id !== 'biocart' && (
               <button
                 type="button"
                 disabled={Boolean(busyAction)}

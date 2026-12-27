@@ -212,8 +212,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                     _state.update {
                         it.copy(
                             authBusy = false,
-                            statusMessage = "If ${email.trim()} has a BioCart password, a reset link is on its way from noreply@bio-cart.firebaseapp.com — check Spam too. " +
-                                "If you joined with Google, there is no password: tap Continue with Google."
+                            statusMessage = "If ${email.trim()} is a BioCart seller login, a reset link is on its way from noreply@bio-cart.firebaseapp.com. Check Spam too."
                         )
                     }
                 }

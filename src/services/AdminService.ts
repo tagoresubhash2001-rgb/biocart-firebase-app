@@ -20,7 +20,8 @@ import { db, app, auth } from '../config/firebase';
 const storage = getStorage(app);
 
 
-import { Product, CategoryItem, BannerItem, VendorItem, Review, StoreSettings, AuditLog, AgentEntity, VendorProductAssignment } from '../types';
+import { Product, CategoryItem, BannerItem, VendorItem, Review, StoreSettings, AuditLog, AgentEntity } from '../types';
+import { DEFAULT_COMMISSION_BPS } from '../config/businessConfig';
 import { SEED_PRODUCTS } from '../data/seedData';
 import { SECTIONS_VERSION } from '../utils/cmsSections';
 import { formatQuantity, normalizeUnit, buildSeoTitle, buildSeoDescription } from '../utils/productText';
@@ -414,10 +415,11 @@ export class AdminService {
               'active',
               'suspended',
               'rejected',
+              'deleted',
             ].includes(String(d.status || '').toLowerCase())
               ? (String(d.status).toLowerCase() as VendorItem['status'])
-              : 'active',
-            commission: d.commission || { baseRateBps: Math.round(Number(d.commissionRate ?? d.commissionPercent ?? 10) * 100) },
+              : 'pending', // an unknown status must never look like an approved store
+            commission: d.commission || (d.commissionRate !== undefined ? { baseRateBps: Math.round(Number(d.commissionRate) * 100) } : undefined),
             ...(d.rejectionReason ? { rejectionReason: d.rejectionReason } : {}),
             createdAt: d.createdAt || new Date().toISOString(),
             updatedAt: d.updatedAt || new Date().toISOString()
@@ -598,6 +600,7 @@ export class AdminService {
   // PRODUCT CRUD OPERATIONS
   // ==========================================
 
+  /** Saves product details. Stock is set here for a new product only; later it is changed in Inventory. */
   static async saveProduct(product: Partial<Product>, actor?: { id: string; email: string }): Promise<string> {
     const activeActor = this.resolveActor(actor);
     const isNew = !product.id;
@@ -656,11 +659,13 @@ export class AdminService {
       ...(isNew ? { createdAt: new Date().toISOString() } : {})
     };
 
+    // An open edit form holds an old stock count; writing it back would undo the sales made meanwhile.
+    const { stockQuantity, inStock, stockStatus, ...details } = payload;
     const batch = writeBatch(db);
-    batch.set(productRef, payload, { merge: true });
+    batch.set(productRef, isNew ? payload : details, { merge: true });
 
-    // New products get their inventory doc here. Existing products: stock is changed through the
-    // setProductStock callable so open checkout reservations are never overwritten.
+    // New products get their inventory doc here. For existing products the Inventory screen calls
+    // setProductStock, so open checkout reservations are never overwritten.
     if (isNew) {
       const invRef = doc(db, 'inventory', docId);
       batch.set(invRef, {
@@ -677,12 +682,6 @@ export class AdminService {
     }
 
     await batch.commit();
-    if (!isNew) {
-      const { httpsCallable } = await import('firebase/functions');
-      const { functions } = await import('../config/firebase');
-      await httpsCallable(functions, 'setProductStock')({ productId: docId, stockOnHand: payload.stockQuantity });
-    }
-
     await this.logAuditAction(
       activeActor.id,
       activeActor.email,
@@ -957,7 +956,7 @@ export class AdminService {
       // Bank details are written only by the updateVendorCommercials / createVendorAccount callables
       // (full details private, masked copy here) — never from the browser.
       status: vendor.status || 'active',
-      ...(byStaff ? {} : { commission: vendor.commission || { baseRateBps: 1000 } }),
+      ...(byStaff ? {} : { commission: vendor.commission || { baseRateBps: DEFAULT_COMMISSION_BPS } }),
       updatedAt: new Date().toISOString(),
       ...(isNew ? { createdAt: new Date().toISOString() } : {})
     };
@@ -1476,78 +1475,6 @@ export class AdminService {
       console.warn('Error fetching agents:', err);
       callback([]);
     });
-  }
-
-  // ==========================================
-  // VENDOR PRODUCT CATALOGUE ASSIGNMENT
-  // ==========================================
-
-  static subscribeToVendorAssignments(vendorId: string, callback: (assignments: VendorProductAssignment[]) => void): () => void {
-    const q = query(collection(db, 'vendor_product_assignments'), where('vendorId', '==', vendorId));
-    return onSnapshot(q, (snapshot) => {
-      const list: VendorProductAssignment[] = [];
-      snapshot.forEach((docSnap) => {
-        list.push({ id: docSnap.id, ...docSnap.data() } as VendorProductAssignment);
-      });
-      callback(list);
-    }, (err) => {
-      console.warn('Error fetching vendor assignments:', err);
-      callback([]);
-    });
-  }
-
-  static async assignProductToVendor(
-    vendor: VendorItem,
-    product: Product,
-    actor?: { id: string; email: string }
-  ): Promise<string> {
-    const activeActor = this.resolveActor(actor);
-    const assignmentId = `${vendor.id}_${product.id}`;
-    const docRef = doc(db, 'vendor_product_assignments', assignmentId);
-
-    const payload: VendorProductAssignment = {
-      id: assignmentId,
-      vendorId: vendor.id,
-      vendorName: vendor.storeName,
-      productId: product.id,
-      productName: product.name,
-      sku: product.sku || '',
-      assignedBy: activeActor.id,
-      assignedByEmail: activeActor.email,
-      status: 'active',
-      assignedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    await setDoc(docRef, payload, { merge: true });
-    await this.logAuditAction(
-      activeActor.id,
-      activeActor.email,
-      `Assigned catalogue product "${product.name}" to vendor "${vendor.storeName}"`,
-      'product',
-      product.id,
-      { vendorId: vendor.id, vendorName: vendor.storeName, assignmentId }
-    );
-    return assignmentId;
-  }
-
-  static async removeProductFromVendor(
-    vendorId: string,
-    productId: string,
-    actor?: { id: string; email: string }
-  ): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const assignmentId = `${vendorId}_${productId}`;
-    const docRef = doc(db, 'vendor_product_assignments', assignmentId);
-    await deleteDoc(docRef);
-    await this.logAuditAction(
-      activeActor.id,
-      activeActor.email,
-      `Removed catalogue product ${productId} assignment from vendor ${vendorId}`,
-      'product',
-      productId,
-      { vendorId, assignmentId }
-    );
   }
 
   // ==========================================

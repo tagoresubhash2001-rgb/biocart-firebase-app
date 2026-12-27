@@ -3,8 +3,10 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   return {
+    // The published site carries no developer messages, comments or readable copy of the source.
+    esbuild: command === 'build' ? { pure: ['console.log', 'console.info', 'console.debug'], drop: ['debugger'], legalComments: 'none' as const } : {},
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -16,6 +18,7 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     build: {
+      sourcemap: false,
       chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {

@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_BPS } from '../../config/businessConfig';
 import React, { useState, useEffect } from 'react';
 import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { VendorItem } from '../../types';
@@ -76,7 +77,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
       sameAsRegistered: vendor?.addresses?.sameAsRegistered ?? true
     },
     commission: {
-      baseRateBps: vendor?.commission?.baseRateBps || 1000
+      baseRateBps: vendor?.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS
     },
     settlement: {
       bankName: vendor?.settlement?.bankName || '',
@@ -139,7 +140,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
           sameAsRegistered: vendor?.addresses?.sameAsRegistered ?? true
         },
         commission: {
-          baseRateBps: vendor?.commission?.baseRateBps || 1000
+          baseRateBps: vendor?.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS
         },
         settlement: {
           bankName: vendor?.settlement?.bankName || '',
@@ -582,14 +583,14 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                     type="number"
                     min="0"
                     max="100"
-                    value={(formData.commission?.baseRateBps || 1000) / 100}
+                    value={(formData.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS) / 100}
                     onChange={(e) => setFormData({
                       ...formData,
                       commission: { baseRateBps: Math.round(Number(e.target.value) * 100) }
                     })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-emerald-700 font-bold text-sm"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">Default marketplace rate is 10% (1000 BPS)</p>
+                  <p className="text-[10px] text-slate-500 mt-1">Default marketplace rate is 20%</p>
                 </div>
 
                 <div>
@@ -780,7 +781,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                 </div>
                 <div data-need="owner" className="flex justify-between border-b border-slate-200 pb-1.5">
                   <span className="text-slate-500">Platform Commission:</span>
-                  <span className="font-bold text-emerald-700">{(formData.commission?.baseRateBps || 1000) / 100}%</span>
+                  <span className="font-bold text-emerald-700">{(formData.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS) / 100}%</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Account Provisioning:</span>

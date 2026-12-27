@@ -44,7 +44,11 @@ class VendorRepository(
     }
 
     suspend fun sendPasswordReset(email: String) {
-        auth.sendPasswordResetEmail(email.trim().lowercase()).await()
+        val address = email.trim().lowercase()
+        // A seller who joined with Google has no password yet, and Firebase sends such an account no reset email.
+        // The server first gives the account a password sign-in; if that fails the normal reset still goes out.
+        runCatching { functions.getHttpsCallable("prepareVendorPasswordReset").call(mapOf("email" to address)).await() }
+        auth.sendPasswordResetEmail(address).await()
     }
 
     suspend fun sendEmailVerification() {

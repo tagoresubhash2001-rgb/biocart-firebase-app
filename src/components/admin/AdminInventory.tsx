@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { InventoryService } from '../../services/EnterpriseServices';
+import { AdminService } from '../../services/AdminService';
 import { InventoryEntity } from '../../types/backend';
+import { Product } from '../../types';
 import { Search, Package, Save, X, Settings2 } from 'lucide-react';
 import { BioCartLoader } from '../ui/BioCartLoader';
 
 export const AdminInventory: React.FC = () => {
   const [inventory, setInventory] = useState<InventoryEntity[]>([]);
+  const [products, setProducts] = useState<Map<string, Product>>(new Map());
+  const [saveError, setSaveError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -13,7 +17,6 @@ export const AdminInventory: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryEntity | null>(null);
   const [newQuantity, setNewQuantity] = useState(0);
-  const [newAvailable, setNewAvailable] = useState(0);
 
   const fetchInventory = async () => {
     setIsLoading(true);
@@ -34,13 +37,14 @@ export const AdminInventory: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
     if (isMounted) fetchInventory();
-    return () => { isMounted = false; };
+    const unsub = AdminService.subscribeToProducts((list) => setProducts(new Map(list.map((p) => [p.id, p]))), undefined, true);
+    return () => { isMounted = false; unsub(); };
   }, []);
 
   const openEditModal = (item: InventoryEntity) => {
     setEditingItem(item);
     setNewQuantity(item.quantity);
-    setNewAvailable(item.availableQuantity);
+    setSaveError('');
     setIsModalOpen(true);
   };
 
@@ -48,18 +52,20 @@ export const AdminInventory: React.FC = () => {
     e.preventDefault();
     if (!editingItem) return;
     try {
-      await InventoryService.updateInventory(editingItem.productId, newQuantity, newAvailable);
+      await InventoryService.updateInventory(editingItem.productId, newQuantity);
       setIsModalOpen(false);
       fetchInventory();
     } catch (err) {
       console.error("Failed to update inventory", err);
-      alert("Failed to update inventory.");
+      setSaveError((err as any)?.message || 'Could not update the stock. Please try again.');
     }
   };
 
-  const filteredInventory = inventory.filter(i => 
-    i.productId.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const search = searchQuery.trim().toLowerCase();
+  const filteredInventory = inventory.filter((i) => {
+    const p = products.get(i.productId);
+    return [i.productId, p?.name, p?.sku, p?.vendorName].some((x) => String(x || '').toLowerCase().includes(search));
+  });
 
   return (
     <div className="flex-1 h-full flex flex-col bg-slate-50 ">
@@ -76,7 +82,7 @@ export const AdminInventory: React.FC = () => {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input 
               type="text" 
-              placeholder="Search by Product ID..." 
+              placeholder="Search by product name, SKU or seller..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2 bg-slate-100  border border-slate-200  rounded-lg text-sm text-slate-900  focus:outline-none focus:border-nature-600 focus:ring-1 focus:ring-nature-600"
@@ -96,7 +102,7 @@ export const AdminInventory: React.FC = () => {
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="bg-slate-50  text-slate-600  border-b border-slate-200 ">
                   <tr>
-                    <th className="px-6 py-4 font-bold">Product ID</th>
+                    <th className="px-6 py-4 font-bold">Product</th>
                     <th className="px-6 py-4 font-bold">Total Qty</th>
                     <th className="px-6 py-4 font-bold">Available</th>
                     <th className="px-6 py-4 font-bold">Reserved</th>
@@ -106,8 +112,20 @@ export const AdminInventory: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 ">
                   {filteredInventory.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50 :bg-white/5 transition-colors group">
-                      <td className="px-6 py-4 font-mono font-bold text-slate-900 ">
-                        {item.productId}
+                      <td className="px-6 py-4 text-slate-900">
+                        <div className="flex items-center gap-3">
+                          {products.get(item.productId)?.image && (
+                            <img src={products.get(item.productId)!.image} alt="" className="w-10 h-10 rounded-lg object-contain bg-slate-100 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <span className="block font-bold whitespace-normal">{products.get(item.productId)?.name || item.productId}</span>
+                            <span className="block text-xs text-slate-500 whitespace-normal">
+                              {products.has(item.productId)
+                                ? `${products.get(item.productId)!.vendorName || 'BioCart Direct'} · ${products.get(item.productId)!.sku || item.productId}`
+                                : 'Not in the product list any more'}
+                            </span>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-6 py-4 font-bold text-slate-900 ">
                         {item.quantity}
@@ -146,7 +164,7 @@ export const AdminInventory: React.FC = () => {
       </div>
 
       {isModalOpen && editingItem && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
           <div className="bg-white  rounded-2xl w-full max-w-sm max-h-[90vh] overflow-hidden flex flex-col shadow-2xl">
             <div className="p-6 border-b border-slate-200  flex items-center justify-between">
               <h2 className="text-xl font-bold text-slate-900 ">Adjust Stock</h2>
@@ -158,17 +176,18 @@ export const AdminInventory: React.FC = () => {
             <div className="p-6 overflow-y-auto flex-1">
               <form id="inventory-form" onSubmit={handleSave} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-bold text-slate-700  mb-1">Product ID</label>
-                  <input type="text" disabled value={editingItem.productId} className="w-full px-4 py-2 bg-slate-100  border border-slate-200  rounded-lg text-slate-500 cursor-not-allowed" />
+                  <label className="block text-sm font-bold text-slate-700  mb-1">Product</label>
+                  <input type="text" disabled value={products.get(editingItem.productId)?.name || editingItem.productId} className="w-full px-4 py-2 bg-slate-100  border border-slate-200  rounded-lg text-slate-500 cursor-not-allowed" />
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700  mb-1">Total Quantity</label>
                   <input required type="number" min={0} value={newQuantity} onChange={e => setNewQuantity(parseInt(e.target.value))} className="w-full px-4 py-2 bg-slate-50  border border-slate-200  rounded-lg text-slate-900  focus:outline-none focus:border-nature-600" />
                 </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700  mb-1">Available Quantity</label>
-                  <input required type="number" min={0} value={newAvailable} onChange={e => setNewAvailable(parseInt(e.target.value))} className="w-full px-4 py-2 bg-slate-50  border border-slate-200  rounded-lg text-slate-900  focus:outline-none focus:border-nature-600" />
-                </div>
+                <p className="text-xs text-slate-600">
+                  Available for customers: {Math.max(0, (Number.isFinite(newQuantity) ? newQuantity : 0) - (editingItem.reservedQuantity || 0))}
+                  {editingItem.reservedQuantity ? ` (${editingItem.reservedQuantity} held for open checkouts)` : ''}
+                </p>
+                {saveError && <p role="alert" className="text-xs text-rose-700">{saveError}</p>}
               </form>
             </div>
             

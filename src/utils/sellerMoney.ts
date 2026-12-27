@@ -6,7 +6,7 @@
 const paise = (v: unknown) => Math.round(Number(v) || 0);
 
 export const formatPaise = (v: unknown) =>
-  `₹${(paise(v) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${paise(v) < 0 ? '-' : ''}₹${(Math.abs(paise(v)) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export interface SellerOrderMoney {
   /** Products at selling price. */
