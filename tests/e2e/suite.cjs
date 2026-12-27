@@ -33,6 +33,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Staff roles', await node('staff-roles.cjs', [base])]);
     console.log('\n===== Page management =====');
     summary.push(['Page management', await node('page-editor.cjs', [base])]);
+    console.log('\n===== Order items checklist and order slip =====');
+    summary.push(['Order items', await node('order-items.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

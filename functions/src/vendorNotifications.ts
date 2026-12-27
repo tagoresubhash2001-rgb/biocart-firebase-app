@@ -124,6 +124,18 @@ export async function createCustomerOrderNotification(orderId: string, vendorId:
   }
 }
 
+/** Tells the customer which items the seller could not supply, and what happens to their money. */
+export async function createItemsRejectedNotification(orderId: string, vendorId: string, customerUid: string, itemNames: string[], amount: number, cod: boolean) {
+  if (!customerUid) return;
+  const money = amount <= 0 ? '' : cod ? ` You pay ₹${amount} less on delivery.` : ` ₹${amount} will be refunded to your original payment method.`;
+  await db().collection('notifications').doc(`customer_${key(`customer:${orderId}:${vendorId}:items_rejected`)}`).set({
+    userId: customerUid, audience: 'customer', orderId, sellerVendorId: vendorId, type: 'customer_order_items_rejected',
+    title: 'Some items are not available',
+    message: `${itemNames.join(', ')} from order ${orderId} could not be supplied.${money} The other items are on their way to being packed.`,
+    createdAt: new Date().toISOString(), read: false,
+  });
+}
+
 function customerEventFor(beforeData: any, afterData: any): string | null {
   const before = String(beforeData.status || ''), after = String(afterData.status || '');
   if (before !== after) {

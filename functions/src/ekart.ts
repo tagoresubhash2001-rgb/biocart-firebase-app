@@ -16,6 +16,7 @@ import {
   listAddresses,
 } from './ekartApi';
 import { bookCourierCharge, EarningsState, shareAfterCourierPaise } from './ledger';
+import { BIOCART_SUPPORT_PHONE, identityAddress, loadShippingIdentity, parcelReference, sellerFreeLabel, ShippingIdentity } from './shippingLabel';
 
 /**
  * Books the EKART courier charge (vendor's cost) on the sub-order and the vendor wallet, once per kind.
@@ -163,18 +164,25 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   }
 
   const parent = (await db().collection('orders').doc(orderId).get()).data() || {};
+  // Everything EKART prints comes from here, so the sender and the return address are BioCart's, never the seller's.
+  // Only pickup_location is the seller's: the courier has to know where to collect the parcel.
+  const biocart = await loadShippingIdentity();
+  const returnAlias = await biocartReturnAlias(biocart);
+  const reference = parcelReference(orderId, vendorId);
+  // The customer's own second number, else BioCart's. The seller's number is used only when the customer's number
+  // is BioCart's (EKART refuses two equal numbers); getEkartLabel then prints BioCart's own label.
+  const alternate = alternatePhone(dropPhone, [parent.billingAddress?.phone, parent.shippingAddress?.alternatePhone, biocart.phone, BIOCART_SUPPORT_PHONE])
+    || alternatePhone(dropPhone, [pickup.phone, sellerAddr.phone, vendor.phone]);
   const payload = {
-    seller_name: vendor.storeName || vendor.businessName || 'BioCart Seller',
-    seller_address: ([sellerAddr.addressLine1 || sellerAddr.line1 || sellerAddr.address || sellerAddr.street, sellerAddr.city, sellerAddr.state, sellerAddr.pinCode || sellerAddr.pincode || sellerAddr.zip].filter(Boolean).join(', ') || 'India') + (!vendor.legal?.gstin && vendor.legal?.udyam ? ` (Udyam: ${vendor.legal.udyam})` : ''),
-    seller_gst_tin: vendor.legal?.gstin || '',
+    seller_name: biocart.name,
+    seller_address: `${identityAddress(biocart)}. Customer care: ${biocart.phone}, ${biocart.email}`,
+    seller_gst_tin: '',
     consignee_gst_amount: 0,
-    order_number: `${orderId}-${vendorId.slice(0, 8)}`,
-    invoice_number: `${orderId}-${vendorId.slice(0, 8)}`,
+    order_number: reference,
+    invoice_number: reference,
     invoice_date: today,
     consignee_name: f.name,
-    // EKART requires this field and rejects it when it equals the delivery phone
-    // ("Phone and Alternate Phone cannot be same").
-    consignee_alternate_phone: alternatePhone(dropPhone, [parent.billingAddress?.phone, parent.shippingAddress?.alternatePhone, pickup.phone, sellerAddr.phone, vendor.phone, BIOCART_SUPPORT_PHONE]),
+    consignee_alternate_phone: alternate,
     payment_mode: f.paymentMode === 'COD' ? 'COD' : 'Prepaid',
     category_of_goods: 'Organic products',
     products_desc: (so.items || []).map((i: any) => `${i.name} x${i.quantity}`).join(', ').slice(0, 200),
@@ -188,7 +196,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     return_reason: '',
     drop_location: { name: f.name, phone: Number(dropPhone), address: f.address, city: f.city, state: f.state, country: 'India', pin: Number(f.zip) },
     pickup_location: { name: alias },
-    return_location: { name: alias },
+    return_location: { name: returnAlias || alias },
   };
 
   let booked;
@@ -244,7 +252,7 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const ts = nowIso();
   const trackingUrl = `https://app.elite.ekartlogistics.in/track/${booked.trackingId}`;
   await sRef.set({
-    awb: booked.trackingId, waybill: booked.trackingId, trackingNumber: booked.trackingId, vendorWaybill: booked.wbn || null, courierPartner: booked.vendor || null,
+    awb: booked.trackingId, waybill: booked.trackingId, trackingNumber: booked.trackingId, vendorWaybill: booked.barcodes.wbn || null, barcodes: booked.barcodes, parcelReference: reference, returnsTo: returnAlias ? 'biocart' : 'seller', courierPartner: booked.vendor || null,
     status: 'pickup_pending', trackingUrl, weightGrams: weight, lengthCm: L, widthCm: W, heightCm: H,
     earningsReleased: false, events: [], lastEventAt: 0, bookedBy: caller.uid, dispatchedAt: ts, updatedAt: ts,
     // an earlier failed attempt is no longer relevant once EKART has accepted the parcel
@@ -375,27 +383,36 @@ export const trackEkartShipment = onCall({ region: REGION, secrets: EKART_SECRET
   };
 });
 
-export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS }, async (request) => {
+/** Labels stored before 27 Dec 2026 showed the seller's details; this mark in the file name keeps them from being reused. */
+const LABEL_VERSION = 'v2';
+
+export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS, memory: '512MiB' }, async (request) => {
   const awb = String(request.data?.waybill || '').trim();
   const doc = await findShipmentByAwb(awb);
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
-  await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'view');
+  const { so } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'view');
   // Only this parcel's own label: after a cancelled booking the record may still hold the old one.
-  if (s.labelUrl && s.labelPath === `labels/${s.vendorId}/${awb}.pdf`) return { success: true, labelUrl: s.labelUrl };
-  let pdf: Buffer;
-  try { pdf = await downloadLabelPdf([awb]); } catch (e: any) {
+  const path = `labels/${s.vendorId}/${awb}-${LABEL_VERSION}.pdf`;
+  if (s.labelUrl && s.labelPath === path) return { success: true, labelUrl: s.labelUrl };
+  let label;
+  try {
+    const [pdf, vendor, identity] = await Promise.all([
+      downloadLabelPdf([awb]), db().collection('vendors').doc(s.vendorId).get(), loadShippingIdentity(),
+    ]);
+    label = await sellerFreeLabel(pdf, { orderId: s.parentOrderId, vendorId: s.vendorId, awb, shipment: s, subOrder: so, vendor: vendor.data() || {}, identity });
+  } catch (e: any) {
     const msg = friendly(e);
     console.error('[EKART] label failed', JSON.stringify({ awb, error: msg }));
     await doc.ref.set({ lastLabelError: msg, lastLabelErrorAt: nowIso() }, { merge: true });
     throw new HttpsError('unavailable', `EKART label not ready: ${msg}`);
   }
+  console.log('[EKART] label ready', JSON.stringify({ awb, source: label.source, reason: label.reason }));
   const bucket = getStorage().bucket();
-  const path = `labels/${s.vendorId}/${awb}.pdf`;
   const token = crypto.randomUUID();
-  await bucket.file(path).save(pdf, { resumable: false, metadata: { contentType: 'application/pdf', metadata: { firebaseStorageDownloadTokens: token } } });
+  await bucket.file(path).save(label.pdf, { resumable: false, metadata: { contentType: 'application/pdf', metadata: { firebaseStorageDownloadTokens: token } } });
   const labelUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
-  await doc.ref.set({ labelUrl, labelPath: path }, { merge: true });
+  await doc.ref.set({ labelUrl, labelPath: path, labelSource: label.source, labelReason: label.reason }, { merge: true });
   return { success: true, labelUrl };
 });
 
@@ -449,8 +466,6 @@ export const pollEkartShipments = onSchedule({ schedule: 'every 3 hours', region
 });
 
 /** Normalised vendor pickup address fields across legacy and current shapes. */
-const BIOCART_SUPPORT_PHONE = '9494080479';
-
 /** First valid 10-digit number that differs from the delivery phone (EKART refuses equal numbers). */
 export function alternatePhone(dropPhone: string, candidates: any[]): string {
   for (const c of candidates) {
@@ -492,11 +507,35 @@ async function findSavedEkartAlias(v: any): Promise<string | null> {
   const { pin, line1 } = vendorPickupDetails(v);
   if (!pin) return null;
   const list = await listAddresses();
-  const same = list.filter((x: any) => String(x?.pincode ?? x?.pin ?? x?.pinCode ?? '') === pin && (x?.alias || x?.name));
+  // BioCart's return address may share the seller's PIN, but parcels are never collected there.
+  const same = list.filter((x: any) => String(x?.pincode ?? x?.pin ?? x?.pinCode ?? '') === pin && (x?.alias || x?.name) && x.alias !== RETURN_ALIAS);
   if (!same.length) return null;
   const line = line1.toLowerCase().slice(0, 12);
   const best = (line && same.find((x: any) => String(x.address_line1 || '').toLowerCase().includes(line))) || same[0];
   return String(best.alias || best.name);
+}
+
+const RETURN_ALIAS = 'BIOCART_RETURNS';
+
+/**
+ * BioCart's own address in EKART, where undelivered parcels go back to. Saved in EKART once, then remembered.
+ * Null when EKART does not accept it: the booking still goes through with the seller as the return address.
+ */
+async function biocartReturnAlias(b: ShippingIdentity): Promise<string | null> {
+  const ref = db().collection('settings').doc('ekart');
+  const saved = (await ref.get()).data()?.returnAlias;
+  if (saved) return String(saved);
+  try {
+    if (!(await listAddresses()).some((x: any) => x?.alias === RETURN_ALIAS)) {
+      const r = await addAddress({ alias: RETURN_ALIAS, phone: Number(b.phone), address_line1: `${b.name}, ${b.line1}`, address_line2: b.line2, pincode: Number(b.pin), city: b.city, state: b.state, country: 'India' });
+      if (r?.status === false) throw new EkartApiError(200, r);
+    }
+    await ref.set({ returnAlias: RETURN_ALIAS, returnAliasSavedAt: nowIso() }, { merge: true });
+    return RETURN_ALIAS;
+  } catch (e: any) {
+    console.error('[EKART] BioCart return address could not be saved; the seller stays the return address for this parcel', friendly(e));
+    return null;
+  }
 }
 
 export const registerEkartPickupAddress = onCall({ region: REGION, secrets: EKART_SECRETS }, async (request) => {

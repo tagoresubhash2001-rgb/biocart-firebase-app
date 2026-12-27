@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { SellerMoneyLines } from '../ui/SellerMoneyLines';
+import { OrderItemsChecklist, ItemsDecision } from '../ui/OrderItemsChecklist';
 import { collectionGroup, query, where, orderBy, onSnapshot, doc, getDoc, arrayUnion } from 'firebase/firestore';
 import { db, functions } from '../../config/firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -25,6 +26,7 @@ interface VendorOrderSlice {
   vendorId: string;
   orderNumber: string;
   items: { productId: string; name: string; sku?: string; price: number; quantity: number; total: number }[];
+  rejectedItems?: { productId: string; name: string; quantity: number; reason?: string }[];
   subtotal: number;
   commissionPercent: number;
   commissionAmount: number;
@@ -70,7 +72,7 @@ const ORDER_STAGES: { key: OrderWorkflowStatus; label: string; color: string }[]
 ];
 
 export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'all' }) => {
-  const { vendorId, vendorData } = useVendor();
+  const { vendorId } = useVendor();
   const { addToast } = useApp();
 
   const [orders, setOrders] = useState<VendorOrderSlice[]>([]);
@@ -86,6 +88,9 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7days' | '30days'>('all');
 
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
+
+  // New order with several items: the accept / reject checklist
+  const [checklistOrder, setChecklistOrder] = useState<VendorOrderSlice | null>(null);
 
   // Packing Slip Modal State
   const [activePackingSlipOrder, setActivePackingSlipOrder] = useState<VendorOrderSlice | null>(null);
@@ -270,6 +275,19 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
     } catch (err: any) {
       console.error('Failed to update status:', err);
       addToast(err?.message || 'Failed to update order status', 'error');
+    }
+  };
+
+  const handleItemsDecision = async (order: VendorOrderSlice, decision: ItemsDecision): Promise<boolean> => {
+    try {
+      const res: any = await httpsCallable(functions, 'updateVendorOrderStatus')({ orderId: order.orderNumber, vendorId: order.vendorId || vendorId || '', ...decision });
+      const refund = res.data?.refund;
+      const refused = decision.newStatus === 'rejected' ? 'Order rejected.' : decision.rejectedItems ? `Order accepted without ${decision.rejectedItems.length} item(s).` : 'Order accepted.';
+      addToast(refund?.amountPaise > 0 && refund.status !== 'not_required' ? `${refused} ₹${refund.amountPaise / 100} is being refunded to the customer.` : refused, 'success');
+      return true;
+    } catch (err: any) {
+      addToast(err?.message || 'Could not save. Please try again.', 'error');
+      return false;
     }
   };
 
@@ -660,10 +678,15 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                             <span className="font-bold text-slate-900">×{it.quantity}</span>
                           </div>
                         ))}
+                        {(o.rejectedItems || []).map((it, i) => (
+                          <div key={`r${i}`} className="text-red-700 py-0.5 truncate" title={it.reason}>
+                            <span className="line-through">{it.name} ×{it.quantity}</span> · Rejected
+                          </div>
+                        ))}
                       </td>
 
                       {/* Financials & Courier Breakdown */}
-                      <td className="p-3 font-mono">
+                      <td className="p-3 font-mono col-span-full">
                         <SellerMoneyLines order={o} />
                       </td>
 
@@ -674,7 +697,19 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                         </span>
 
                         {/* Order Advancement Actions */}
-                        {currentStatus === 'new' && (
+                        {currentStatus === 'new' && (o.items || []).length > 1 && (
+                          <div className="pt-1">
+                            <button
+                              onClick={() => setChecklistOrder(o)}
+                              data-testid="open-items-checklist"
+                              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                            >
+                              <CheckSquare className="w-3.5 h-3.5" />
+                              Accept / reject {o.items.length} items
+                            </button>
+                          </div>
+                        )}
+                        {currentStatus === 'new' && (o.items || []).length <= 1 && (
                           <div className="flex items-center gap-1.5 pt-1">
                             <button
                               onClick={() => handleTransitionStatus(o, 'accepted')}
@@ -792,6 +827,10 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
         </div>
       </div>
 
+      {checklistOrder && (
+        <OrderItemsChecklist order={checklistOrder} onClose={() => setChecklistOrder(null)} onSubmit={(d) => handleItemsDecision(checklistOrder, d)} />
+      )}
+
       {/* 4. Packing Slip Modal Component (Phase 3) */}
       {activePackingSlipOrder && (() => {
         const parent = parentOrdersCache[activePackingSlipOrder.orderNumber] || {};
@@ -812,15 +851,6 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
             orderNumber={activePackingSlipOrder.orderNumber}
             orderDate={activePackingSlipOrder.createdAt}
             invoiceNumber={parent.invoiceNumber || `INV-${activePackingSlipOrder.orderNumber}`}
-            vendor={{
-              storeName: vendorData?.storeName || vendorData?.businessName || 'BioCart Official Vendor',
-              businessName: vendorData?.businessName,
-              ownerName: vendorData?.ownerName,
-              phone: vendorData?.phone || vendorData?.contact?.phone,
-              email: vendorData?.email || vendorData?.contact?.email,
-              gstin: vendorData?.legal?.gstin,
-              address: vendorData?.addresses?.registeredAddress?.addressLine1 || vendorData?.addresses?.pickupAddress?.addressLine1,
-            }}
             customer={{
               name: shippingAddr.name || shippingAddr.fullName || 'Customer',
               phone: shippingAddr.phoneNumber || shippingAddr.phone || 'N/A',

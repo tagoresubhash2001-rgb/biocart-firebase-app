@@ -110,6 +110,8 @@ data class VendorOrder(
     val createdAtMillis: Long = 0L,
     val updatedAt: String = "",
     val items: List<VendorOrderItem> = emptyList(),
+    /** Items the seller could not supply; the customer got their money back. */
+    val rejectedItems: List<VendorOrderItem> = emptyList(),
     val fulfilment: FulfilmentInfo = FulfilmentInfo()
 )
 

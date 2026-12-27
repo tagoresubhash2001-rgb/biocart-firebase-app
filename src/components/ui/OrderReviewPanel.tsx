@@ -125,7 +125,7 @@ export const OrderReviewPanel: React.FC<{ order: any; uid: string; toast: (m: st
       () => setMine([]));
   }, [uid, order?.id]);
 
-  const items: Item[] = Array.from(new Map((order?.items || []).map((it: any) => [String(it.productId || it.id), it])).values()) as Item[];
+  const items: Item[] = Array.from(new Map((order?.items || []).filter((it: any) => !it.rejected).map((it: any) => [String(it.productId || it.id), it])).values()) as Item[];
   const find = (pid: string | null) => mine.find((r) => (r.productId || null) === pid);
 
   return (

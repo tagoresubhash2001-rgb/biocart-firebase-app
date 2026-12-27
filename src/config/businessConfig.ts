@@ -24,6 +24,8 @@ export interface BusinessConfig {
     pincode: string;
     fullAddress: string;
   };
+  /** Sender and return address on parcels; the same address is in functions/src/shippingLabel.ts. */
+  returnAddress: { street: string; city: string; state: string; pincode: string };
   contact: {
     supportPhone: string;
     supportPhoneDisplay: string;
@@ -58,6 +60,12 @@ export const BUSINESS_CONFIG: BusinessConfig = {
     state: 'Andhra Pradesh',
     pincode: '517507',
     fullAddress: 'Fulfillment & Logistics Facility, Tirupati, Andhra Pradesh – 517507, India'
+  },
+  returnAddress: {
+    street: 'D.No. 21-4-28, Amarasudha Nilayam, Shiv Jyoti Nagar, near Govinda',
+    city: 'Tirupati',
+    state: 'Andhra Pradesh',
+    pincode: '517507'
   },
   contact: {
     supportPhone: '+919494080479',

@@ -283,14 +283,15 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // ---------------- Orders & Shipping ----------------
-    fun transitionOrder(orderNumber: String, nextStatus: String, rejectionReason: String? = null) {
+    fun transitionOrder(orderNumber: String, nextStatus: String, rejectionReason: String? = null, rejectedItems: List<Int> = emptyList()) {
         val vendorId = _state.value.vendor?.id ?: return
         viewModelScope.launch {
             _state.update { it.copy(actionBusy = true) }
-            runCatching { repo.updateOrderStatus(orderNumber, vendorId, nextStatus, rejectionReason) }
+            runCatching { repo.updateOrderStatus(orderNumber, vendorId, nextStatus, rejectionReason, rejectedItems) }
                 .onSuccess {
                     _state.update {
-                        it.copy(actionBusy = false, statusMessage = "Order $orderNumber updated to ${nextStatus.uppercase()}.")
+                        it.copy(actionBusy = false, statusMessage = if (rejectedItems.isEmpty()) "Order $orderNumber updated to ${nextStatus.uppercase()}."
+                            else "Order $orderNumber accepted without ${rejectedItems.size} item(s).")
                     }
                 }
                 .onFailure { err ->
