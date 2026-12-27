@@ -108,6 +108,13 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
     { id: 'store', label: 'Store (Coming Soon)', icon: Store },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
+  // A rejected seller sees only what they need to apply again: no orders, shipping, wallet or products.
+  const visibleNavItems = lifecycle === 'REJECTED'
+    ? [
+        { id: 'onboarding' as VendorSection, label: 'Apply Again', icon: ClipboardCheck },
+        { id: 'notifications' as VendorSection, label: 'Notifications', icon: Bell, badge: unreadNotifications },
+      ]
+    : navItems;
 
   return (
     <div className="panel min-h-screen bg-slate-50 flex flex-col md:flex-row">
@@ -181,7 +188,7 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
           </span>
         </div>
         <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => {
+          {visibleNavItems.map((item: any) => {
             const locked = Boolean(item.requiresApproval && !sellingUnlocked);
             return (
               <button

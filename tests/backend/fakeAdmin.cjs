@@ -118,7 +118,7 @@ const auth = {
   async createUser(u) { const uid = 'uid_' + (++autoId); users.set(uid, { uid, ...u, metadata: {} }); return users.get(uid); },
   async getUser(uid) { if (!users.has(uid)) { const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; } return users.get(uid); },
   async getUserByEmail(email) { for (const u of users.values()) if (u.email === email) return u; const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; },
-  async setCustomUserClaims() {}, async updateUser(uid, d) { Object.assign(users.get(uid), d); },
+  async setCustomUserClaims(uid, c) { if (users.has(uid)) users.get(uid).customClaims = c; }, async updateUser(uid, d) { Object.assign(users.get(uid), d); },
   async deleteUser(uid) { users.delete(uid); },
   async getUserByPhoneNumber(phone) { for (const u of users.values()) if (u.phoneNumber === phone) return u; const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; },
 };

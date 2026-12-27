@@ -1175,7 +1175,7 @@ export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch
 export { sendVendorPushNotification, notifyVendorNewOrder, notifyVendorOrderStatus, notifyVendorShipmentUpdate, notifyVendorStockChange, notifyVendorInventoryChange, notifyCustomerOrderUpdate } from './vendorNotifications';
 export { reviewProductChange } from './productChanges';
 export { vendorOnboardingFee } from './onboardingFee';
-export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, verifyVendorDocument } from './vendorOnboarding';
+export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, verifyVendorDocument, adminDeleteVendor } from './vendorOnboarding';
 export { resolveAuthenticatedIdentity } from './authIdentity';
 export { submitProductReview, onReviewWritten } from './reviews';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';
