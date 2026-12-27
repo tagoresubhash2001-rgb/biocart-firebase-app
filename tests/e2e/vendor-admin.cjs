@@ -166,11 +166,14 @@ const googleUser = (uid, email) => auth.importUsers([{ uid, email, emailVerified
     await visitor.getByRole('button', { name: /Forgot password/i }).click();
     await visitor.locator('input[type="email"]').filter({ visible: true }).first().fill(G.email);
     await visitor.locator('button[type="submit"]').filter({ visible: true }).first().click();
-    await visitor.waitForTimeout(3500); await visitor.screenshot({ path: path.join(SHOTS, 'forgot.png') });
-    const mails = await resetMails(G.email); expect(mails.length === 1, `${mails.length} reset mails`);
+    let mails = [];
+    for (let i = 0; i < 40 && !mails.length; i++) { await visitor.waitForTimeout(1000); mails = await resetMails(G.email); }
+    await visitor.screenshot({ path: path.join(SHOTS, 'forgot.png') });
+    expect(mails.length === 1, `${mails.length} reset mails`);
     const chosen = 'Chosen@2468';
     expect((await fetch(`${mails[0].oobLink}&newPassword=${encodeURIComponent(chosen)}`)).ok, 'the link did not work');
     await signIn(visitor, '/vendor-login', G.email, chosen);
+    await visitor.waitForURL((u) => !/login/.test(u.pathname), { timeout: 30000 }).catch(() => {});
     expect(/\/vendor/.test(visitor.url()) && !/login/.test(visitor.url()), `landed on ${visitor.url()}`);
     // Firebase unlinks Google when a reset link is used; the next Google sign-in must open the same account again.
     const idToken = JSON.stringify({ sub: `g-${G.uid}`, email: G.email, email_verified: true });

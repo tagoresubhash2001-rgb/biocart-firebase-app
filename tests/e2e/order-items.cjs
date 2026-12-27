@@ -117,10 +117,12 @@ async function seedOrder(id, lines) {
 
   const customer = await open(ACCOUNTS.customer, { width: 390, height: 844 }, '/dashboard');
   await step('ITEMS-05', 'The customer sees which item is not available and the refund', async () => {
-    await customer.goto(`${base}/dashboard?tab=orders`, { waitUntil: 'domcontentloaded' }); await customer.waitForTimeout(3500);
+    await customer.goto(`${base}/dashboard?tab=orders`, { waitUntil: 'domcontentloaded' }); await customer.getByRole('button', { name: /orders/i }).filter({ visible: true }).first().waitFor({ timeout: 40000 }).catch(() => {}); await customer.waitForTimeout(2000);
     const tab = customer.getByRole('button', { name: /orders/i }).filter({ visible: true });
     if (!/BC-ITEMS-1/.test(await customer.locator('body').innerText()) && await tab.count()) { await tab.first().click(); await customer.waitForTimeout(1500); }
-    expect(/A2 Cow Ghee x1\s*· Not available/.test(await customer.locator('body').innerText()), 'item is not marked');
+    // Wait for the order list instead of a fixed time: a slow computer needs longer to load it.
+    const marked = await customer.waitForFunction(() => /A2 Cow Ghee x1\s*· Not available/.test(document.body.innerText), null, { timeout: 40000 }).then(() => true, () => false);
+    expect(marked, 'item is not marked');
     await customer.locator('div').filter({ hasText: 'BC-ITEMS-1' }).filter({ has: customer.getByText('View Full Invoice & Snapshot') }).last().getByText('View Full Invoice & Snapshot').click();
     await customer.getByText('Refund for items not available').waitFor({ timeout: 8000 });
     await customer.getByText('Refund for items not available').scrollIntoViewIfNeeded(); await shot('4-customer');
