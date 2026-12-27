@@ -167,7 +167,9 @@ const googleUser = (uid, email) => auth.importUsers([{ uid, email, emailVerified
     await visitor.locator('input[type="email"]').filter({ visible: true }).first().fill(G.email);
     await visitor.locator('button[type="submit"]').filter({ visible: true }).first().click();
     await visitor.waitForTimeout(3500); await visitor.screenshot({ path: path.join(SHOTS, 'forgot.png') });
-    const mails = await resetMails(G.email); expect(mails.length === 1, `${mails.length} reset mails`);
+    let mails = [];
+    for (let i = 0; i < 15 && !mails.length; i++) { mails = await resetMails(G.email); if (!mails.length) await visitor.waitForTimeout(1000); }
+    expect(mails.length === 1, `${mails.length} reset mails`);
     const chosen = 'Chosen@2468';
     expect((await fetch(`${mails[0].oobLink}&newPassword=${encodeURIComponent(chosen)}`)).ok, 'the link did not work');
     await signIn(visitor, '/vendor-login', G.email, chosen);

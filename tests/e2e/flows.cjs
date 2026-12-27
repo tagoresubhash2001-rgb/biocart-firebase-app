@@ -108,7 +108,12 @@ const addProduct = async (page, id) => {
 /** Waits until the cart summary shows a total (i.e. the backend quote has arrived) and returns the drawer text. */
 const cartText = async (page, mustInclude) => {
   const drawer = page.locator('#checkout-drawer');
-  await page.waitForFunction((needle) => { const t = (document.querySelector('#checkout-drawer')?.innerText || '').replace(/,/g, ''); return t.includes(needle); }, mustInclude, { timeout: 20000 });
+  try {
+    await page.waitForFunction((needle) => { const t = (document.querySelector('#checkout-drawer')?.innerText || '').replace(/,/g, ''); return t.includes(needle); }, mustInclude, { timeout: 60000 });
+  } catch (e) {
+    const seen = (await drawer.innerText().catch(() => '(no drawer)')).replace(/\s+/g, ' ').slice(0, 400);
+    throw new Error(`cart never showed ${mustInclude}; it shows: ${seen}`);
+  }
   return money(await drawer.innerText());
 };
 
