@@ -73,7 +73,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     const unsubProducts = AdminService.subscribeToProducts((list) => {
       setProducts(list);
       checkLoaded();
-    });
+    }, undefined, true);
     const unsubCategories = AdminService.subscribeToCategories((list) => {
       setCategories(list);
       checkLoaded();
@@ -524,7 +524,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <p className="text-[10px] text-slate-500 font-mono">{log.actorEmail}</p>
                   </div>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {log.timestamp ? new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                   </span>
                 </div>
               ))

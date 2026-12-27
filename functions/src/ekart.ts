@@ -290,6 +290,23 @@ export const createEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
 });
 
 /** Applies authoritative Ekart tracking data to the shipment + sub-order. */
+/** A cancelled EKART booking: the parcel goes back to "packed" so the seller can book the courier again. */
+async function returnToPacked(sRef: FirebaseFirestore.DocumentReference, s: any, awb: string, by: string, role: string) {
+  const ts = nowIso();
+  await sRef.set({
+    status: 'cancelled', cancelledAt: ts, cancelledBy: by, awb: FieldValue.delete(), cancelledAwb: awb,
+    labelUrl: FieldValue.delete(), labelPath: FieldValue.delete(), history: FieldValue.arrayUnion({ awb, cancelledAt: ts }), updatedAt: ts,
+  }, { merge: true });
+  const ref = db().collection('orders').doc(s.parentOrderId).collection('vendor_orders').doc(s.vendorId);
+  const so = (await ref.get()).data();
+  if (!so || (so.awbNumber && so.awbNumber !== awb) || ['cancelled', 'rejected', 'delivered', 'rto'].includes(String(so.status))) return;
+  await ref.update({
+    status: 'packed', orderStatus: 'packed', shipmentStatus: 'packed', awbNumber: null, trackingNumber: null, updatedAt: ts,
+    statusHistory: FieldValue.arrayUnion({ status: 'packed', at: ts, by, role, reason: `EKART booking ${awb} cancelled` }),
+  });
+  await recomputeParentStatus(s.parentOrderId);
+}
+
 async function applyTracking(sRef: FirebaseFirestore.DocumentReference, track: any) {
   const t = track?.track || track || {};
   const details: any[] = Array.isArray(t.details) && t.details.length ? t.details : [{ status: t.status, ctime: t.ctime, desc: t.desc, location: t.location }];
@@ -312,7 +329,10 @@ async function applyTracking(sRef: FirebaseFirestore.DocumentReference, track: a
   const st = update.status || s.status;
   if (s.parentOrderId && s.vendorId) {
     const soRef = db().collection('orders').doc(s.parentOrderId).collection('vendor_orders').doc(s.vendorId);
-    if (st === 'delivered') {
+    if (st === 'cancelled') {
+      // EKART (or the seller in EKART's own panel) cancelled the booking.
+      if (s.awb) await returnToPacked(sRef, s, s.awb, 'ekart', 'system');
+    } else if (st === 'delivered') {
       await markSubOrderDelivered(s.parentOrderId, s.vendorId, update.deliveredAt || nowIso(), 'ekart');
       await sRef.set({ earningsReleased: true }, { merge: true });
     } else if (st) {
@@ -361,7 +381,8 @@ export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS }, 
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
   await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'view');
-  if (s.labelUrl) return { success: true, labelUrl: s.labelUrl };
+  // Only this parcel's own label: after a cancelled booking the record may still hold the old one.
+  if (s.labelUrl && s.labelPath === `labels/${s.vendorId}/${awb}.pdf`) return { success: true, labelUrl: s.labelUrl };
   let pdf: Buffer;
   try { pdf = await downloadLabelPdf([awb]); } catch (e: any) {
     const msg = friendly(e);
@@ -383,7 +404,7 @@ export const cancelEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
   const doc = await findShipmentByAwb(awb);
   if (!doc) throw new HttpsError('not-found', 'No shipment with this tracking number.');
   const s = doc.data();
-  const { caller, ref } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'full');
+  const { caller } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'full');
   if (!['pickup_pending', 'booking_failed'].includes(String(s.status))) throw new HttpsError('failed-precondition', 'The courier has already picked up this parcel; it cannot be cancelled here.');
   try { await cancelShipment(awb); } catch (e: any) {
     const msg = friendly(e);
@@ -391,14 +412,7 @@ export const cancelEkartShipment = onCall({ region: REGION, secrets: EKART_SECRE
     await doc.ref.set({ lastCancelError: msg, lastCancelErrorAt: nowIso() }, { merge: true });
     throw new HttpsError('unavailable', `EKART could not cancel: ${msg}`);
   }
-  const ts = nowIso();
-  await doc.ref.set({ status: 'cancelled', cancelledAt: ts, cancelledBy: caller.uid, awb: FieldValue.delete(), cancelledAwb: awb, updatedAt: ts }, { merge: true });
-  await doc.ref.set({ history: FieldValue.arrayUnion({ awb, cancelledAt: ts }) }, { merge: true });
-  await ref.update({
-    status: 'packed', orderStatus: 'packed', shipmentStatus: 'packed', awbNumber: null, trackingNumber: null, updatedAt: ts,
-    statusHistory: FieldValue.arrayUnion({ status: 'packed', at: ts, by: caller.uid, role: 'vendor', reason: `EKART booking ${awb} cancelled` }),
-  });
-  await recomputeParentStatus(s.parentOrderId);
+  await returnToPacked(doc.ref, s, awb, caller.uid, 'vendor');
   return { success: true, waybill: awb, status: 'cancelled', carrier: 'ekart' };
 });
 

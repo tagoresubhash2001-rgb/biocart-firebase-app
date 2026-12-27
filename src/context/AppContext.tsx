@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { WishlistService } from '../services/WishlistService';
 import { AdminService } from '../services/AdminService';
 import { isPubliclyVisible } from '../utils/productVisibility';
+import { cartLineKey, sellableSizes, toCartLine } from '../utils/productSizes';
 import { opensAdminConsole } from '../utils/authz';
 
 export interface ToastMessage {
@@ -44,9 +45,10 @@ interface AppContextType {
   setActiveBlogSlug: (slug: string | null) => void;
 
   toggleTheme: () => void;
-  addToCart: (product: Product, quantity?: number) => void;
-  updateCartQuantity: (productId: string, quantity: number) => void;
-  removeFromCart: (productId: string) => void;
+  addToCart: (product: Product, quantity?: number, size?: string) => void;
+  /** lineKey: cartLineKey(item), so two sizes of one product are two lines. */
+  updateCartQuantity: (lineKey: string, quantity: number) => void;
+  removeFromCart: (lineKey: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
   login: (email: string, name?: string, password?: string) => void;
@@ -204,17 +206,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const refresh = (item: Product): Product | null => {
         const live = byId.get(item.id);
         if (!live || !isPubliclyVisible(live)) return null;
-        const suffix = /\s\(([^()]+)\)$/.exec(item.name || '')?.[0] || '';
-        const name = suffix && !live.name.endsWith(suffix) ? `${live.name}${suffix}` : live.name;
-        return { ...item, name, price: live.price, mrp: live.mrp, discount: live.discount, image: live.image, images: live.images,
-          inStock: live.inStock, stockQuantity: live.stockQuantity, stockStatus: live.stockStatus, vendorId: live.vendorId, vendorName: live.vendorName };
+        // A size that is no longer sold leaves the cart. (Carts saved before sizes had prices get the main size.)
+        if (item.cartSize && !sellableSizes(live).includes(item.cartSize)) return null;
+        return toCartLine(live, item.quantityInCart || 1, item.cartSize);
       };
       setCart((prev) => {
         if (!prev.length) return prev;
         const removed: string[] = [];
-        const next = prev.flatMap((item) => { const r = refresh(item); if (!r) { removed.push(item.name); return []; } return [r]; });
+        const next = prev.flatMap((item) => { const r = refresh(item); if (!r) { removed.push(item.name); return []; } return [r]; })
+          .reduce<Product[]>((lines, line) => {
+            const same = lines.findIndex((l) => cartLineKey(l) === cartLineKey(line));
+            if (same < 0) return [...lines, line];
+            return lines.map((l, i) => (i === same ? { ...l, quantityInCart: (l.quantityInCart || 0) + (line.quantityInCart || 0) } : l));
+          }, []);
         if (removed.length) setTimeout(() => addToast(`${removed.join(', ')} is no longer available and was removed from your cart.`, 'warning'), 0);
-        const changed = removed.length > 0 || next.some((n, i) => n.price !== prev[i]?.price || n.inStock !== prev[i]?.inStock || n.name !== prev[i]?.name || n.image !== prev[i]?.image);
+        const changed = removed.length > 0 || next.length !== prev.length || next.some((n, i) => n.price !== prev[i]?.price || n.inStock !== prev[i]?.inStock || n.name !== prev[i]?.name || n.cartSize !== prev[i]?.cartSize || n.image !== prev[i]?.image);
         return changed ? next : prev;
       });
       setActiveProductDetails((cur) => {
@@ -364,47 +370,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme('light');
   };
 
-  const addToCart = (product: Product, quantity: number = 1) => {
+  const addToCart = (product: Product, quantity: number = 1, size?: string) => {
+    const line = toCartLine(product, quantity, size);
+    const key = cartLineKey(line);
     let isExisting = false;
     let newQty = quantity;
     setCart((prevCart) => {
-      const existingItem = prevCart.find((item) => item.id === product.id);
+      const existingItem = prevCart.find((item) => cartLineKey(item) === key);
       if (existingItem) {
         isExisting = true;
         newQty = (existingItem.quantityInCart || 0) + quantity;
         return prevCart.map((item) =>
-          item.id === product.id
+          cartLineKey(item) === key
             ? { ...item, quantityInCart: newQty }
             : item
         );
       }
-      return [...prevCart, { ...product, quantityInCart: quantity }];
+      return [...prevCart, line];
     });
     if (isExisting) {
-      addToast(`Updated quantity of ${product.name} to ${newQty}`, 'success');
+      addToast(`Updated quantity of ${line.name} to ${newQty}`, 'success');
     } else {
-      addToast(`Added ${product.name} to your cart`, 'success');
+      addToast(`Added ${line.name} to your cart`, 'success');
     }
   };
 
-  const updateCartQuantity = (productId: string, quantity: number) => {
+  const updateCartQuantity = (lineKey: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(lineKey);
       return;
     }
     setCart((prevCart) =>
       prevCart.map((item) =>
-        item.id === productId ? { ...item, quantityInCart: quantity } : item
+        cartLineKey(item) === lineKey ? { ...item, quantityInCart: quantity } : item
       )
     );
   };
 
-  const removeFromCart = (productId: string) => {
-    const item = cart.find((i) => i.id === productId);
+  const removeFromCart = (lineKey: string) => {
+    const item = cart.find((i) => cartLineKey(i) === lineKey);
     if (item) {
       addToast(`Removed ${item.name} from cart`, 'info');
     }
-    setCart((prevCart) => prevCart.filter((item) => item.id !== productId));
+    setCart((prevCart) => prevCart.filter((item) => cartLineKey(item) !== lineKey));
   };
 
   const clearCart = () => {

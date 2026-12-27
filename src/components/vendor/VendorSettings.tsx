@@ -543,8 +543,8 @@ export const VendorSettings: React.FC = () => {
                     </div>
                   )}
 
-                  <label className="absolute inset-0 bg-slate-950/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center cursor-pointer transition-opacity text-white">
-                    <Upload className="w-5 h-5 mb-1" />
+                  <label className="absolute inset-x-0 bottom-0 h-1/3 pointer-fine:h-full bg-slate-950/60 pointer-fine:opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex flex-col items-center justify-center cursor-pointer transition-opacity text-white">
+                    <Upload className="w-4 h-4" />
                     <span className="text-[10px] font-bold">Change</span>
                     <input
                       type="file"

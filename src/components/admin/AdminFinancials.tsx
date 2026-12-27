@@ -86,7 +86,7 @@ export const AdminFinancials: React.FC = () => {
 
     const unsubProducts = AdminService.subscribeToProducts((list) => {
       setProducts(list);
-    });
+    }, undefined, true);
 
     return () => {
       unsubOrders();

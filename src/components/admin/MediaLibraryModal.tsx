@@ -290,7 +290,7 @@ export const MediaLibraryModal: React.FC<MediaLibraryModalProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                       />
-                      <div className="absolute inset-0 bg-emerald-600/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <div className="absolute inset-0 pointer-fine:bg-emerald-600/20 pointer-fine:opacity-0 group-hover:opacity-100 transition-opacity flex items-end pointer-fine:items-center justify-center p-2">
                         <span className="px-3 py-1 bg-emerald-600 text-white text-xs font-bold rounded-lg shadow-md flex items-center gap-1">
                           <Check className="w-3.5 h-3.5" />
                           Select

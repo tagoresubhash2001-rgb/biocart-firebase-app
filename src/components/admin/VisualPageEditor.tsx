@@ -1,524 +1,334 @@
-import React, { useState } from 'react';
-import { 
-  CMSPage, PageSection, SectionType 
-} from '../../types/cms';
-import { 
-  Save, Eye, Globe, ArrowLeft, Plus, Trash2, ArrowUp, ArrowDown, 
-  EyeOff, CheckCircle2, AlertCircle, Smartphone, Tablet, Monitor,
-  Layout, Sparkles, Megaphone, HelpCircle, Mail, MessageSquare, 
-  Copy, Undo, ChevronDown, ChevronRight, Layers, Sliders
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle, ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, Eye, EyeOff, Globe, Layers, Monitor, Plus,
+  Save, Settings2, Sliders, Smartphone, Tablet, Trash2, X,
 } from 'lucide-react';
-import { SectionEditor } from './SectionEditor';
+import type { CMSPage, PageSection, SectionType } from '../../types/cms';
 import { AdminService } from '../../services/AdminService';
 import { useApp } from '../../context/AppContext';
+import {
+  BLOCK_TYPES, DESIGNED_PAGES, PREVIEW_PARAM, blockLabel, newSection, normalizeSections, writePreview,
+} from '../../utils/cmsSections';
+import { SectionEditor } from './SectionEditor';
 
 interface VisualPageEditorProps {
+  /** The page with its saved draft, if there is one, already in place. */
   page: CMSPage;
+  /** Its own sections have been published before. */
+  customised: boolean;
   onBack: () => void;
   onPageUpdated: (page: CMSPage) => void;
 }
 
-export const VisualPageEditor: React.FC<VisualPageEditorProps> = ({
-  page,
-  onBack,
-  onPageUpdated
-}) => {
+type View = 'sections' | 'edit' | 'settings' | 'preview';
+const DEVICES = { desktop: 1280, tablet: 820, mobile: 390 } as const;
+type Device = keyof typeof DEVICES;
+
+const iconButton = 'w-10 h-10 lg:w-8 lg:h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 disabled:opacity-25 disabled:pointer-events-none';
+const field = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600';
+
+/** The real site in a frame of the chosen width, showing the page as it is in the editor now. */
+const SitePreview: React.FC<{ page: CMSPage; device: Device }> = ({ page, device }) => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState(0);
+  const [frameKey, setFrameKey] = useState(0);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const watch = new ResizeObserver(() => setBoxWidth(box.clientWidth));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
+  useEffect(() => {
+    writePreview(page);
+    setFrameKey((k) => k + 1);
+  }, [page]);
+  const width = DEVICES[device];
+  const scale = boxWidth ? Math.min(1, boxWidth / width) : 1;
+  const height = 720;
+  const path = page.id === 'home' ? '/' : `/${page.slug}`;
+  return (
+    <div ref={boxRef} className="w-full overflow-hidden" id="page-preview">
+      {boxWidth > 0 && frameKey > 0 && (
+        <div className="mx-auto rounded-xl overflow-hidden border border-slate-300 shadow-lg bg-white" style={{ width: width * scale, height }}>
+          <iframe
+            key={frameKey}
+            src={`${path}?${PREVIEW_PARAM}=${encodeURIComponent(page.id)}`}
+            title={`Preview of ${page.title}`}
+            style={{ width, height: height / scale, transform: `scale(${scale})`, transformOrigin: '0 0', border: 0 }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const VisualPageEditor: React.FC<VisualPageEditorProps> = ({ page, customised, onBack, onPageUpdated }) => {
   const { addToast } = useApp();
-  
-  // Working state uses draft sections if present, otherwise live published sections
-  const [sections, setSections] = useState<PageSection[]>(
-    page.draftSections && page.draftSections.length > 0 
-      ? page.draftSections 
-      : [...page.sections]
-  );
-  const [activeSectionId, setActiveSectionId] = useState<string | null>(
-    sections[0]?.id || null
-  );
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-  const [previewMode, setPreviewMode] = useState<boolean>(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
-  const [seo, setSeo] = useState(page.seo || {});
+  const [sections, setSections] = useState<PageSection[]>(() => normalizeSections(page.sections));
+  const [title, setTitle] = useState(page.title);
+  const [description, setDescription] = useState(page.description || '');
+  const [seo, setSeo] = useState<NonNullable<CMSPage['seo']>>(page.seo || {});
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [view, setView] = useState<View>('sections');
+  const [device, setDevice] = useState<Device>(() => (window.innerWidth < 768 ? 'mobile' : 'desktop'));
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState<'' | 'draft' | 'publish'>('');
+  const [changed, setChanged] = useState(false);
+  const [previewPage, setPreviewPage] = useState<CMSPage | null>(null);
+  const active = sections.find((s) => s.id === activeId) || sections[0];
 
-  const handleUpdateSection = (updated: PageSection) => {
-    setSections(prev => prev.map(s => s.id === updated.id ? updated : s));
-    setHasUnsavedChanges(true);
+  // Closing the tab with unsaved work asks first.
+  useEffect(() => {
+    if (!changed) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [changed]);
+
+  const current = (): CMSPage => ({ ...page, title: title.trim() || page.title, description, seo, sections });
+
+  const change = (next: PageSection[]) => {
+    setSections(next.map((s, i) => ({ ...s, order: i + 1 })));
+    setChanged(true);
   };
 
-  const handleToggleSectionVisibility = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setSections(prev => prev.map(s => s.id === id ? { ...s, enabled: !s.enabled } : s));
-    setHasUnsavedChanges(true);
+  const open = (next: View) => {
+    if (next === 'preview') setPreviewPage(current());
+    setView(next);
   };
 
-  const handleMoveSection = (idx: number, direction: 'up' | 'down', e: React.MouseEvent) => {
-    e.stopPropagation();
-    if ((direction === 'up' && idx === 0) || (direction === 'down' && idx === sections.length - 1)) return;
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    const newSecs = [...sections];
-    const [moved] = newSecs.splice(idx, 1);
-    newSecs.splice(targetIdx, 0, moved);
-    // re-index order
-    const ordered = newSecs.map((s, i) => ({ ...s, order: i + 1 }));
-    setSections(ordered);
-    setHasUnsavedChanges(true);
+  const move = (index: number, by: number) => {
+    const next = [...sections];
+    const [moved] = next.splice(index, 1);
+    next.splice(index + by, 0, moved);
+    change(next);
   };
 
-  const handleDuplicateSection = (sec: PageSection, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const cloned: PageSection = {
-      ...sec,
-      id: `${sec.type}-${Date.now()}`,
-      title: `${sec.title} (Copy)`,
-      order: sec.order + 1,
-      data: JSON.parse(JSON.stringify(sec.data))
-    };
-    const newSecs = [...sections, cloned].map((s, i) => ({ ...s, order: i + 1 }));
-    setSections(newSecs);
-    setActiveSectionId(cloned.id);
-    setHasUnsavedChanges(true);
-    addToast('Section duplicated', 'info');
+  const add = (type: SectionType) => {
+    const section = newSection(type, sections.length + 1, title);
+    change([...sections, section]);
+    setActiveId(section.id);
+    setAdding(false);
+    setView('edit');
   };
 
-  const handleDeleteSection = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const duplicate = (index: number) => {
+    const copy: PageSection = JSON.parse(JSON.stringify(sections[index]));
+    copy.id = `${copy.type}-${Date.now()}`;
+    copy.title = `${copy.title || blockLabel(copy.type)} (Copy)`;
+    change([...sections.slice(0, index + 1), copy, ...sections.slice(index + 1)]);
+    setActiveId(copy.id);
+  };
+
+  const remove = (section: PageSection) => {
     if (sections.length <= 1) {
-      addToast('Pages must contain at least one section', 'warning');
+      addToast('A page needs at least one section. Hide it instead.', 'warning');
       return;
     }
-    const filtered = sections.filter(s => s.id !== id).map((s, i) => ({ ...s, order: i + 1 }));
-    setSections(filtered);
-    if (activeSectionId === id) {
-      setActiveSectionId(filtered[0]?.id || null);
-    }
-    setHasUnsavedChanges(true);
-    addToast('Section removed', 'info');
+    if (!window.confirm(`Remove "${section.title || blockLabel(section.type)}" from this page?`)) return;
+    change(sections.filter((s) => s.id !== section.id));
   };
 
-  const handleAddSection = (type: SectionType) => {
-    const newSection: PageSection = {
-      id: `${type}-${Date.now()}`,
-      type,
-      title: `New ${type.replace(/_/g, ' ')} Section`,
-      enabled: true,
-      order: sections.length + 1,
-      data: {
-        title: `Heading for ${type.replace(/_/g, ' ')}`,
-        content: 'Enter your custom block content here...'
-      }
-    };
-    setSections([...sections, newSection]);
-    setActiveSectionId(newSection.id);
-    setHasUnsavedChanges(true);
-    addToast('Added new section block', 'success');
-  };
-
-  const handleSaveDraft = async () => {
-    setIsSaving(true);
+  const saveDraft = async () => {
+    setBusy('draft');
     try {
-      await AdminService.savePageDraft(page.id, sections);
-      const updatedPage: CMSPage = {
-        ...page,
-        draftSections: sections,
-        hasDraft: true,
-        updatedAt: new Date().toISOString()
-      };
-      onPageUpdated(updatedPage);
-      setHasUnsavedChanges(false);
-      addToast('Draft saved successfully! (Not live yet)', 'success');
-    } catch (err) {
-      console.error(err);
-      addToast('Failed to save draft', 'warning');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handlePublish = async () => {
-    if (isPublishing) return;
-    
-    // 1. Validate content
-    if (!sections || sections.length === 0) {
-      addToast('Cannot publish an empty page. Please add at least one section.', 'warning');
-      return;
-    }
-
-    setIsPublishing(true);
-    try {
-      const payload: Partial<CMSPage> = {
-        ...page,
-        sections,
-        draftSections: [],
-        hasDraft: false,
-        seo,
-        status: 'published'
-      };
-
-      await AdminService.publishPageCMS(page.id, payload);
-      
-      // If home page, also sync legacy fields to ensure backwards compatibility
-      if (page.id === 'home') {
-        const heroSec = sections.find(s => s.type === 'hero');
-        const ribbonSec = sections.find(s => s.type === 'promotional_ribbon');
-        if (heroSec || ribbonSec) {
-          try {
-            await AdminService.saveHomepageCMS({
-              ...(heroSec ? { hero: heroSec.data } : {}),
-              ...(ribbonSec ? { promotionalRibbon: { enabled: ribbonSec.enabled, ...ribbonSec.data } } : {})
-            });
-          } catch (syncErr) {
-            console.warn('Non-critical legacy homepage sync warning:', syncErr);
-          }
-        }
-      }
-
-      const updatedPage: CMSPage = {
-        ...page,
-        sections,
-        draftSections: [],
-        hasDraft: false,
-        status: 'published',
-        publishedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      
-      onPageUpdated(updatedPage);
-      setHasUnsavedChanges(false);
-      addToast(`Page "${page.title}" published live to storefront!`, 'success');
+      const next = current();
+      await AdminService.savePageDraft(page.id, { title: next.title, description, sections, seo });
+      onPageUpdated({ ...next, hasDraft: true });
+      setChanged(false);
+      addToast('Draft saved. The live site has not changed.', 'success');
     } catch (err: any) {
-      console.error('[VisualPageEditor] Publish failed:', err);
-      const msg = err?.message || 'Publishing failed. Your draft has been preserved locally.';
-      addToast(msg, 'error');
+      console.error('Page draft was not saved:', err);
+      addToast(err?.message || 'The draft was not saved. Please try again.', 'error');
     } finally {
-      setIsPublishing(false);
+      setBusy('');
     }
   };
 
-  const activeSection = sections.find(s => s.id === activeSectionId) || sections[0];
+  const publish = async () => {
+    if (!sections.some((s) => s.enabled)) {
+      addToast('Every section is hidden, so the page would be empty. Show at least one.', 'warning');
+      return;
+    }
+    setBusy('publish');
+    try {
+      const next = current();
+      await AdminService.publishPageCMS(page.id, next);
+      onPageUpdated({ ...next, hasDraft: false, status: 'published' });
+      setChanged(false);
+      addToast(`"${next.title}" is live now.`, 'success');
+    } catch (err: any) {
+      console.error('Page was not published:', err);
+      addToast(err?.message || 'The page was not published. Please try again.', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const tab = (id: View, label: string, Icon: React.ElementType, extra = '') => (
+    <button
+      type="button"
+      onClick={() => open(id)}
+      aria-pressed={view === id}
+      className={`${extra} flex-1 lg:flex-none min-h-11 px-2 sm:px-4 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+        view === id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+    >
+      <Icon className="w-4 h-4 hidden sm:block" />{label}
+    </button>
+  );
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] bg-slate-100 dark:bg-charcoal-950 -m-6 animate-fade-in">
-      {/* Top WordPress-style Editor Bar */}
-      <header className="h-16 bg-white dark:bg-charcoal-900 border-b border-slate-200 dark:border-white/10 px-4 md:px-6 flex items-center justify-between z-30">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              if (hasUnsavedChanges && !confirm('You have unsaved changes. Leave anyway?')) return;
-              onBack();
-            }}
-            className="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-charcoal-800 transition-colors"
-            title="Return to Page Management"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-1.5">
-                {page.title}
-              </h2>
-              <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                page.status === 'published' 
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400' 
-                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400'
-              }`}>
-                {page.status}
-              </span>
-              {page.hasDraft && (
-                <span className="text-[10px] bg-blue-100 text-blue-700 font-bold px-2 py-0.5 rounded-full">
-                  Draft Pending
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 font-mono">Slug: /{page.slug}</p>
-          </div>
+    <div className="space-y-4 animate-fade-in" id="page-editor">
+      <header className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 md:p-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => { if (!changed || window.confirm('Your changes are not saved. Leave anyway?')) onBack(); }}
+          className="w-11 h-11 inline-flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0"
+          aria-label="Back to all pages"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-bold text-slate-900 text-base truncate">{title}</h2>
+          <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
+            <a href={page.id === 'home' ? '/' : `/${page.slug}`} target="_blank" rel="noopener noreferrer" className="font-mono hover:text-emerald-700 inline-flex items-center gap-1">
+              /{page.id === 'home' ? '' : page.slug}<ExternalLink className="w-3 h-3" />
+            </a>
+            <span className={page.status === 'published' ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
+              {page.status === 'published' ? 'Live' : 'Not on the site'}
+            </span>
+            {changed ? <span className="text-rose-600 font-bold">Unsaved changes</span>
+              : page.hasDraft && <span className="text-blue-700 font-bold">Draft saved, not published</span>}
+          </p>
         </div>
-
-        {/* Device Switcher & Preview Controls */}
-        <div className="hidden lg:flex items-center gap-1 bg-slate-100 dark:bg-charcoal-800 p-1 rounded-xl">
+        <div className="flex gap-2 w-full sm:w-auto">
           <button
-            onClick={() => setPreviewDevice('desktop')}
-            className={`p-1.5 rounded-lg transition-colors ${previewDevice === 'desktop' ? 'bg-white dark:bg-charcoal-900 shadow-sm text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`}
-            title="Desktop Resolution"
+            type="button" data-need="edit" onClick={saveDraft} disabled={busy !== ''} id="page-save-draft"
+            className="flex-1 sm:flex-none min-h-11 px-4 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            <Monitor className="w-4 h-4" />
+            <Save className="w-4 h-4" />{busy === 'draft' ? 'Saving...' : 'Save draft'}
           </button>
           <button
-            onClick={() => setPreviewDevice('tablet')}
-            className={`p-1.5 rounded-lg transition-colors ${previewDevice === 'tablet' ? 'bg-white dark:bg-charcoal-900 shadow-sm text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`}
-            title="Tablet Viewport"
+            type="button" data-need="edit" onClick={publish} disabled={busy !== ''} id="page-publish"
+            className="flex-1 sm:flex-none min-h-11 px-4 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            <Tablet className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setPreviewDevice('mobile')}
-            className={`p-1.5 rounded-lg transition-colors ${previewDevice === 'mobile' ? 'bg-white dark:bg-charcoal-900 shadow-sm text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`}
-            title="Mobile Screen"
-          >
-            <Smartphone className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => setPreviewMode(!previewMode)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 ${
-              previewMode 
-                ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' 
-                : 'border-slate-300 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>{previewMode ? 'Exit Preview' : 'Live Preview'}</span>
-          </button>
-
-          <button
-            data-need="edit" onClick={handleSaveDraft}
-            disabled={isSaving}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-charcoal-700 dark:hover:bg-charcoal-600 text-slate-800 dark:text-white transition-all disabled:opacity-50"
-          >
-            {isSaving ? 'Saving Draft...' : 'Save Draft'}
-          </button>
-
-          <button
-            data-need="edit" onClick={handlePublish}
-            disabled={isPublishing}
-            className="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{isPublishing ? 'Publishing...' : 'Publish Live'}</span>
+            <Globe className="w-4 h-4" />{busy === 'publish' ? 'Publishing...' : 'Publish'}
           </button>
         </div>
       </header>
 
-      {/* Main Workspace Layout */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Section Navigation Panel */}
-        {!previewMode && (
-          <aside className="w-80 bg-white dark:bg-charcoal-900 border-r border-slate-200 dark:border-white/10 flex flex-col shrink-0">
-            <div className="p-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-charcoal-800">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-emerald-600" />
-                Page Sections ({sections.length})
-              </span>
-              
-              {/* Add Section dropdown */}
-              <div className="relative group">
+      {DESIGNED_PAGES[page.id] && !customised && (
+        <p className="flex gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+          <AlertCircle className="w-4 h-4 shrink-0" />{DESIGNED_PAGES[page.id]}
+        </p>
+      )}
+
+      <nav className="flex gap-1 bg-slate-200/70 p-1 rounded-xl lg:w-fit" aria-label="Page editor">
+        {tab('sections', 'Sections', Layers, 'lg:hidden')}
+        {tab('edit', 'Edit', Sliders)}
+        {tab('settings', 'Page settings', Settings2)}
+        {tab('preview', 'Preview', Eye)}
+      </nav>
+
+      <div className="lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-4 lg:items-start">
+        <aside className={`${view === 'sections' ? '' : 'hidden'} lg:block bg-white rounded-2xl border border-slate-200 shadow-sm p-3 space-y-2`} id="page-sections">
+          <button
+            type="button" data-need="edit" onClick={() => setAdding((v) => !v)} aria-expanded={adding} id="page-add-block"
+            className="w-full min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5"
+          >
+            {adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{adding ? 'Close' : 'Add block'}
+          </button>
+          {adding && (
+            <div className="grid grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200" id="page-block-list">
+              {BLOCK_TYPES.map((b) => (
                 <button
-                  className="p-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors flex items-center gap-1 text-xs font-semibold px-2 cursor-pointer"
+                  key={b.type} type="button" onClick={() => add(b.type)}
+                  className="min-h-11 px-2 text-left text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:border-emerald-500 hover:text-emerald-700"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Block</span>
+                  {b.label}
                 </button>
-                <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-charcoal-800 border border-slate-200 dark:border-white/10 rounded-xl shadow-xl py-1.5 hidden group-hover:block z-40">
-                  {[
-                    { type: 'hero', label: 'Hero Carousel' },
-                    { type: 'promotional_ribbon', label: 'Promotional Ribbon' },
-                    { type: 'stats', label: 'Trust Statistics' },
-                    { type: 'product_carousel', label: 'Product Carousel' },
-                    { type: 'brand_philosophy', label: 'Brand Philosophy' },
-                    { type: 'lifestyle_bento', label: 'Modern Homes Bento' },
-                    { type: 'faq', label: 'FAQ Accordions' },
-                    { type: 'newsletter', label: 'Newsletter Circular' },
-                    { type: 'rich_text', label: 'Rich Text Article' }
-                  ].map(b => (
+              ))}
+            </div>
+          )}
+          {sections.map((sec, index) => {
+            const isActive = active?.id === sec.id;
+            return (
+              <div key={sec.id} className={`rounded-xl border ${isActive ? 'border-emerald-500 bg-emerald-50/50' : 'border-slate-200 bg-slate-50'}`}>
+                <button type="button" onClick={() => { setActiveId(sec.id); setView('edit'); }} className={`w-full min-h-11 px-3 pt-2 text-left flex items-center gap-2.5 ${sec.enabled ? '' : 'opacity-50'}`}>
+                  <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">{index + 1}</span>
+                  <span className="min-w-0">
+                    <span className={`block text-xs font-bold truncate ${isActive ? 'text-emerald-800' : 'text-slate-800'}`}>{sec.title || blockLabel(sec.type)}</span>
+                    <span className="block text-[11px] text-slate-500">{blockLabel(sec.type)}{sec.enabled ? '' : ' (hidden)'}</span>
+                  </span>
+                </button>
+                <div className="flex items-center justify-between lg:justify-end lg:gap-1 px-1 pb-1" data-need="edit">
+                  <button type="button" className={iconButton} onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up" title="Move up"><ArrowUp className="w-4 h-4" /></button>
+                  <button type="button" className={iconButton} onClick={() => move(index, 1)} disabled={index === sections.length - 1} aria-label="Move down" title="Move down"><ArrowDown className="w-4 h-4" /></button>
+                  <button
+                    type="button" className={iconButton} aria-label={sec.enabled ? 'Hide section' : 'Show section'} title={sec.enabled ? 'Hide section' : 'Show section'}
+                    onClick={() => change(sections.map((s) => (s.id === sec.id ? { ...s, enabled: !s.enabled } : s)))}
+                  >
+                    {sec.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-amber-600" />}
+                  </button>
+                  <button type="button" className={iconButton} onClick={() => duplicate(index)} aria-label="Duplicate section" title="Duplicate section"><Copy className="w-4 h-4" /></button>
+                  <button type="button" className={`${iconButton} hover:text-rose-600 hover:bg-rose-50`} onClick={() => remove(sec)} aria-label="Remove section" title="Remove section"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              </div>
+            );
+          })}
+        </aside>
+
+        <main className={`${view === 'sections' ? 'hidden' : ''} lg:block min-w-0`}>
+          {view === 'preview' && previewPage ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex gap-1 bg-slate-200/70 p-1 rounded-xl">
+                  {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([id, Icon]) => (
                     <button
-                      key={b.type}
-                      onClick={() => handleAddSection(b.type as SectionType)}
-                      className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 flex items-center gap-2"
+                      key={id} type="button" onClick={() => setDevice(id)} aria-pressed={device === id} aria-label={`${id} preview`}
+                      className={`w-11 h-11 inline-flex items-center justify-center rounded-lg ${device === id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'}`}
                     >
-                      <Plus className="w-3 h-3 text-emerald-500" />
-                      <span>{b.label}</span>
+                      <Icon className="w-4 h-4" />
                     </button>
                   ))}
                 </div>
+                <p className="text-xs text-slate-500">Your changes on the real page. Visitors do not see them until you publish.</p>
               </div>
+              <SitePreview page={previewPage} device={device} />
             </div>
-
-            {/* List of sections with Reorder, Hide, Duplicate & Delete buttons */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {sections.map((sec, idx) => {
-                const isActive = activeSectionId === sec.id;
-                return (
-                  <div
-                    key={sec.id}
-                    onClick={() => setActiveSectionId(sec.id)}
-                    className={`p-3 rounded-xl border text-xs transition-all cursor-pointer flex items-center justify-between group ${
-                      isActive 
-                        ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-sm' 
-                        : 'border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-charcoal-800/40 hover:bg-white'
-                    } ${!sec.enabled ? 'opacity-50' : ''}`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                      <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-charcoal-700 text-slate-600 dark:text-slate-300 font-bold text-[10px] flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <div className="truncate">
-                        <p className={`font-bold truncate ${isActive ? 'text-emerald-800 dark:text-emerald-400' : 'text-slate-800 dark:text-white'}`}>
-                          {sec.title || sec.type}
-                        </p>
-                        <p className="text-[10px] text-slate-400 capitalize">{sec.type.replace(/_/g, ' ')}</p>
-                      </div>
-                    </div>
-
-                    {/* Quick action bar */}
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={(e) => handleMoveSection(idx, 'up', e)}
-                        disabled={idx === 0}
-                        className="p-1 hover:text-emerald-600 disabled:opacity-20"
-                        title="Move Up"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={(e) => handleMoveSection(idx, 'down', e)}
-                        disabled={idx === sections.length - 1}
-                        className="p-1 hover:text-emerald-600 disabled:opacity-20"
-                        title="Move Down"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={(e) => handleToggleSectionVisibility(sec.id, e)}
-                        className={`p-1 ${sec.enabled ? 'text-slate-400 hover:text-slate-600' : 'text-amber-500'}`}
-                        title={sec.enabled ? 'Hide Section' : 'Show Section'}
-                      >
-                        {sec.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                      </button>
-                      <button
-                        onClick={(e) => handleDuplicateSection(sec, e)}
-                        className="p-1 text-slate-400 hover:text-emerald-600"
-                        title="Duplicate Block"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={(e) => handleDeleteSection(sec.id, e)}
-                        className="p-1 text-slate-400 hover:text-rose-600"
-                        title="Delete Block"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+          ) : view === 'settings' ? (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 md:p-6 space-y-4" id="page-settings">
+              <h3 className="text-lg font-bold text-slate-900">Page settings</h3>
+              {([
+                ['Page title', title, setTitle, 'Shown in the page list and as the page name.'],
+                ['Short description', description, setDescription, 'A note about what this page is for.'],
+                ['Google title', seo.title || '', (v: string) => setSeo({ ...seo, title: v }), 'The blue link text in Google. Leave empty to use the page title.'],
+                ['Google description', seo.description || '', (v: string) => setSeo({ ...seo, description: v }), 'The text under the link in Google. About 150 letters works best.'],
+              ] as [string, string, (v: string) => void, string][]).map(([label, value, set, help]) => (
+                <label key={label} className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">{label}</span>
+                  <input type="text" value={value} onChange={(e) => { set(e.target.value); setChanged(true); }} className={field} />
+                  <span className="block text-[11px] text-slate-500">{help}</span>
+                </label>
+              ))}
             </div>
-          </aside>
-        )}
-
-        {/* Center Canvas / Preview or Active Configuration Panel */}
-        <main className="flex-1 overflow-y-auto p-6 flex flex-col items-center">
-          {previewMode ? (
-            /* Responsive Viewport Simulator */
-            <div className={`transition-all duration-300 w-full bg-white dark:bg-charcoal-900 rounded-2xl shadow-xl overflow-hidden border border-slate-300 dark:border-white/10 ${
-              previewDevice === 'mobile' 
-                ? 'max-w-sm min-h-[700px]' 
-                : previewDevice === 'tablet' 
-                  ? 'max-w-2xl min-h-[800px]' 
-                  : 'max-w-6xl min-h-screen'
-            }`}>
-              <div className="p-3 bg-slate-800 text-white text-xs flex justify-between items-center font-mono">
-                <span>SIMULATED {previewDevice.toUpperCase()} VIEWPORT</span>
-                <span>STATUS: {page.status.toUpperCase()}</span>
-              </div>
-              <div className="p-6 space-y-12">
-                {sections.filter(s => s.enabled).map(sec => (
-                  <div key={sec.id} className="border-b border-slate-100 pb-8 last:border-b-0">
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-[10px] font-mono uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
-                        Block: {sec.type}
-                      </span>
-                      {sec.type === 'hero' && sec.data.banners && (
-                        <span className="text-[10px] bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded">
-                          {sec.data.banners.length} Active Banners
-                        </span>
-                      )}
-                      {sec.type === 'promotional_ribbon' && sec.data.ads && (
-                        <span className="text-[10px] bg-purple-100 text-purple-700 font-semibold px-2 py-0.5 rounded">
-                          {sec.data.ads.length} Promo Ads
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="text-xl font-bold mt-2 text-slate-900 dark:text-white">
-                      {sec.data.title || sec.data.titleLine1 || sec.title}
-                    </h3>
-                    {sec.data.subtitle && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{sec.data.subtitle}</p>
-                    )}
-
-                    {/* Rich preview for hero multi-banners */}
-                    {sec.type === 'hero' && sec.data.banners && sec.data.banners.length > 0 ? (
-                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                        {sec.data.banners.map((b: any, bIdx: number) => (
-                          <div key={b.id || bIdx} className="relative rounded-lg overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm bg-slate-900 text-white p-3 flex flex-col justify-end min-h-[140px]">
-                            {b.imageUrl && (
-                              <img src={b.imageUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-50" />
-                            )}
-                            <div className="relative z-10">
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-500/80 rounded uppercase tracking-wider text-white">
-                                {b.badgeText || `Banner #${bIdx + 1}`}
-                              </span>
-                              <p className="font-bold text-xs mt-1 truncate">{b.titleLine1 || b.title || 'Banner Slide'}</p>
-                              {b.subtitle && <p className="text-[10px] text-slate-300 truncate">{b.subtitle}</p>}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : sec.data.imageUrl ? (
-                      <img src={sec.data.imageUrl} alt="" className="mt-3 rounded-xl max-h-64 w-full object-cover shadow" />
-                    ) : null}
-
-                    {/* Rich preview for promotional ribbon ads */}
-                    {sec.type === 'promotional_ribbon' && sec.data.ads && sec.data.ads.length > 0 && (
-                      <div className="mt-3 bg-emerald-900 text-emerald-100 rounded-lg p-2.5 flex flex-wrap gap-2 text-xs">
-                        {sec.data.ads.map((ad: any, aIdx: number) => (
-                          <div key={ad.id || aIdx} className="inline-flex items-center gap-1.5 bg-emerald-800/80 px-2.5 py-1 rounded-full border border-emerald-700/60 text-[11px]">
-                            <span className="font-bold uppercase tracking-wider text-emerald-300">{ad.campaignLabel || 'PROMO'}</span>
-                            <span className="text-white/90">{ad.text}</span>
-                            {ad.ctaText && <span className="underline text-emerald-300 ml-1">{ad.ctaText} →</span>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {sec.data.content && (
-                      <div className="prose text-xs text-slate-600 dark:text-slate-300 mt-3" dangerouslySetInnerHTML={{ __html: sec.data.content }} />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            /* Section Customizer Panel */
-            <div className="w-full max-w-3xl bg-white dark:bg-charcoal-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm p-6 space-y-6">
-              <div className="border-b border-slate-200 dark:border-white/10 pb-4 flex justify-between items-center">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Sliders className="w-5 h-5 text-emerald-600" />
-                    {activeSection?.title || 'Section Editor'}
-                  </h3>
-                  <p className="text-xs text-slate-400 capitalize">
-                    Configuring type: {activeSection?.type.replace(/_/g, ' ')}
-                  </p>
+          ) : active && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 md:p-6 space-y-6 min-w-0" id="section-editor">
+              <div className="border-b border-slate-200 pb-4 flex justify-between items-start gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-lg font-bold text-slate-900 truncate">{active.title || blockLabel(active.type)}</h3>
+                  <p className="text-xs text-slate-500">{blockLabel(active.type)}</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${activeSection?.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                    {activeSection?.enabled ? 'Visible' : 'Hidden'}
-                  </span>
-                </div>
+                <span className={`text-xs px-2.5 py-1 rounded-full font-bold shrink-0 ${active.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                  {active.enabled ? 'Visible' : 'Hidden'}
+                </span>
               </div>
-
-              {activeSection && (
-                <SectionEditor
-                  section={activeSection}
-                  onChange={handleUpdateSection}
-                />
-              )}
+              <SectionEditor
+                key={active.id}
+                section={active}
+                onChange={(updated) => { setSections((list) => list.map((s) => (s.id === updated.id ? updated : s))); setChanged(true); }}
+              />
             </div>
           )}
         </main>

@@ -242,7 +242,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
             {/* Vendor Specific Line Items Table */}
             <div className="pt-2">
               <div className="overflow-hidden border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs border-collapse">
+                <table data-keep-table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
                     <tr>
                       <th className="p-3 w-12 text-center">#</th>

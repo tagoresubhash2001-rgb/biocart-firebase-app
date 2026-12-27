@@ -206,21 +206,33 @@ service cloud.firestore {
       // Staff with the customers feature see customers only, never admin, vendor or staff profiles.
       allow list: if isAdmin() || (resource.data.role == 'customer' && staffCan('customers', canView()));
       allow create: if isSignedIn() && isOwner(userId) && isValidUser(incoming()) &&
-                    incoming().role in ['customer', 'guest'];
+                    incoming().role in ['customer', 'guest'] &&
+                    // Store, staff role and seller links are set only by the server.
+                    !incoming().keys().hasAny(['vendorId', 'staffRoleId', 'commissionRateBps']);
       allow update: if isSignedIn() && isValidUser(incoming()) && (
         (isOwner(userId) && incoming().role == existing().role &&
          !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'vendorId', 'staffRoleId']) &&
          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneNumber', 'location', 'photoURL', 'lastLoginAt', 'updatedAt', 'customerId'])) ||
         // Staff logins are created and changed only through the manageStaff function.
         (existing().role != 'staff' && incoming().role != 'staff' && (isSuperAdmin() ||
-        (isAdmin() && (incoming().role == existing().role || (!(incoming().role in ['admin', 'super_admin']) && !(existing().role in ['admin', 'super_admin']))))))
+        // An admin manages customers and sellers; other admins and the owner are changed only by the owner.
+        (isAdmin() && !(incoming().role in ['admin', 'super_admin']) && !(existing().role in ['admin', 'super_admin']))))
       );
-      allow delete: if isAdmin();
+      allow delete: if !isOwner(userId) && (isSuperAdmin() || (isAdmin() && !(existing().role in ['admin', 'super_admin', 'staff'])));
     }
 
     // 2. Products Catalog
+    function seesAllProducts() {
+      return isAdmin() || (isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active');
+    }
     match /products/{productId} {
-      allow read: if true;
+      // Shoppers see products that are on sale. Drafts and products waiting for approval stay private.
+      allow get: if resource == null || resource.data.active == true || seesAllProducts() ||
+        (isSignedIn() && isVendorAccount(resource.data.vendorId));
+      allow list: if resource.data.active == true || seesAllProducts() ||
+        (isSignedIn() && isVendorAccount(resource.data.vendorId));
       allow create: if isAdmin() || (
         isVendorOwner(incoming().vendorId) &&
         incoming().approvalStatus == 'pending' &&
@@ -244,7 +256,7 @@ service cloud.firestore {
         // Vendor update keys restricted to explicit content allow-list
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 
-          'weightVariants', 'selectedVariant', 'category', 'categoryId', 'sku', 
+          'weightVariants', 'selectedVariant', 'sizePrices', 'category', 'categoryId', 'sku', 
           'features', 'benefits', 'usageInstructions', 'ingredients', 'materials', 
           'dimensions', 'badge', 'stockStatus', 'inStock', 'stockQuantity', 'faqs', 
           'approvalStatus', 'approvalRequestedAt', 'source', 'updatedAt', 'codAllowed', 'minOrderQuantity', 'maxOrderQuantity', 'hsnCode',
@@ -494,9 +506,17 @@ service cloud.firestore {
 
     // 19b. CMS Pages
     match /pages/{pageId} {
-      allow read: if true;
+      // A page that is off the site ('draft') is only for admins and content staff.
+      allow get: if resource == null || resource.data.get('status', 'published') != 'draft' || isAdmin() || staffCan('content', canView());
+      allow list: if resource.data.status == 'published' || isAdmin() || staffCan('content', canView());
       allow create, update: if (isAdmin() || staffCan('content', canEdit()));
       allow delete: if isAdmin() || staffCan('content', canDelete());
+    }
+
+    // 19b-2. Saved page changes that are not published yet
+    match /page_drafts/{pageId} {
+      allow read: if isAdmin() || staffCan('content', canView());
+      allow create, update, delete: if isAdmin() || staffCan('content', canEdit());
     }
 
     // 19c. Frequently Asked Questions (CMS)
@@ -528,8 +548,17 @@ service cloud.firestore {
     }
 
     // 20. Customer Support Contact Messages
+    function shortText(field) {
+      return incoming().get(field, '') is string && incoming().get(field, '').size() <= 200;
+    }
     match /contact_messages/{msgId} {
-      allow create: if true; // Public contact form
+      // Public contact form: only its own fields, of a sensible size, and always new.
+      allow create: if incoming().keys().hasOnly(['id', 'name', 'email', 'phone', 'message', 'type', 'companyName', 'city', 'volumeEstimate', 'status', 'createdAt']) &&
+        incoming().status == 'unread' && incoming().id == msgId &&
+        incoming().name is string && incoming().name.size() <= 200 &&
+        incoming().message is string && incoming().message.size() > 0 && incoming().message.size() <= 5000 &&
+        shortText('email') && shortText('phone') && shortText('type') && shortText('companyName') && shortText('city') &&
+        shortText('volumeEstimate') && shortText('createdAt');
       allow read: if isAdmin() || staffCan('messages', canView());
       allow update: if isAdmin() || staffCan('messages', canEdit());
       allow delete: if isAdmin() || staffCan('messages', canDelete());
@@ -543,7 +572,8 @@ service cloud.firestore {
 
     // 21b. Platform Usage Analytics Logs
     match /analytics/{logId} {
-      allow create: if true; // Public analytics collector
+      // Nothing on the site writes here from a browser.
+      allow create: if false;
       allow read, update, delete: if isAdmin();
     }
 
@@ -611,7 +641,10 @@ service cloud.firestore {
 
     // 23. Audit Logs
     match /audit_logs/{logId} {
-      allow read, write: if isAdmin();
+      // The log can only grow: nobody, not even an admin, can edit or remove a line.
+      allow read: if isAdmin();
+      allow update, delete: if false;
+      allow create: if isAdmin() && incoming().actorId == request.auth.uid;
       // Staff changes are logged under their own login; they cannot read, edit or remove the log.
       allow create: if isSignedIn() && incoming().actorId == request.auth.uid &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff' &&

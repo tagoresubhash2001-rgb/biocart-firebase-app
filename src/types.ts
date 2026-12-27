@@ -9,8 +9,10 @@ export interface Review {
   date: string;
   comment: string;
   avatar?: string;
-  status?: 'approved' | 'pending' | 'rejected' | 'hidden';
+  status?: 'published' | 'approved' | 'pending' | 'rejected' | 'hidden';
 }
+
+export interface SizePrice { size: string; price: number; mrp?: number }
 
 export interface Product {
   id: string;
@@ -37,6 +39,10 @@ export interface Product {
   ingredients?: string[];
   weightVariants: string[];
   selectedVariant?: string;
+  /** Price of each pack size. Without it, a product with several weight sizes sells only its main size. */
+  sizePrices?: SizePrice[];
+  /** Only on a cart line: the size the shopper chose. */
+  cartSize?: string;
   /** Packed weight of one unit in grams, and its box size in cm (used for the EKART courier charge). */
   weightGrams?: number;
   lengthCm?: number;
@@ -366,7 +372,7 @@ export interface AuditLog {
   actorId: string;
   actorEmail: string;
   action: string;
-  entityType: 'product' | 'category' | 'banner' | 'vendor' | 'review' | 'settings' | 'user' | 'order' | 'homepage' | 'faq' | 'page' | 'shipment' | 'blog';
+  entityType: 'product' | 'category' | 'banner' | 'vendor' | 'review' | 'settings' | 'user' | 'order' | 'homepage' | 'faq' | 'page' | 'shipment' | 'blog' | 'system';
   entityId: string;
   timestamp: string;
   details?: Record<string, any>;

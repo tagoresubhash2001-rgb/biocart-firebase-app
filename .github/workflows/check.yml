@@ -1,9 +1,7 @@
 name: Check BioCart builds
 
 # This workflow only CHECKS that the code builds and the backend tests pass.
-# It never deploys anything. Deploys are done by hand, functions only, from main
-# (see README.md). The live website code is not in this repository yet, so
-# hosting must never be deployed from here (see docs/WEBSITE_CODE_MISSING.md).
+# It never deploys anything. Deploys are done by hand from the owner's computer.
 
 on:
   push:
@@ -32,7 +30,9 @@ jobs:
           npm run build
           npm test
 
-      - name: Build frontend (old copy kept in git)
+      - name: Type-check, backend money tests and website build
         run: |
           npm ci
+          npm run lint
+          npm test
           npm run build

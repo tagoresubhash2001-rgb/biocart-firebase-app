@@ -26,6 +26,7 @@ import {
 import { cashfreeRequest, CashfreeApiError } from './cashfreeApi';
 import { checkServiceability } from './ekartApi';
 import { unitWeightGrams } from './weight';
+import { sellableSizes, defaultSize, priceForSize } from './sizes';
 import { stockFlags } from './policyAdmin';
 import { buildCourierEstimate, productBoxCm, CourierRates } from './courierRates';
 
@@ -43,7 +44,8 @@ function parseItems(raw: any): CartItem[] {
   if (items.some((it) => !/^[A-Za-z0-9_-]{1,128}$/.test(it.productId) || !Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 99)) {
     throw new HttpsError('invalid-argument', 'Some cart items are invalid. Please refresh your cart.');
   }
-  if (new Set(items.map((i) => i.productId)).size !== items.length) throw new HttpsError('invalid-argument', 'Cart contains duplicate products.');
+  // The same product may appear once per size.
+  if (new Set(items.map((i) => `${i.productId}|${i.variant || ''}`)).size !== items.length) throw new HttpsError('invalid-argument', 'Cart contains duplicate products.');
   return items;
 }
 
@@ -81,6 +83,8 @@ function buildPlan(
   const lines: PricingLineInput[] = [];
   const vendors: Record<string, any> = {};
   const commission: Record<string, number> = {};
+  // Stock and quantity limits are per product, so all sizes of one product count together.
+  const totalOf = (productId: string) => items.reduce((n, x) => n + (x.productId === productId ? x.quantity : 0), 0);
   items.forEach((it, i) => {
     const pd = productDocs[i];
     const p = pd.exists ? pd.data() : null;
@@ -100,28 +104,28 @@ function buildPlan(
     if (checkStock) {
       const inv = inventoryDocs[i].exists ? inventoryDocs[i].data()! : null;
       const avail = Number(inv?.availableQuantity ?? 0);
-      if (!inv || avail < it.quantity) {
+      if (!inv || avail < totalOf(it.productId)) {
         throw new HttpsError('out-of-range', avail > 0 ? `Only ${avail} left of "${p.name}".` : `"${p.name}" is out of stock.`, { productId: it.productId });
       }
     }
     const min = Number(p.minOrderQuantity) || 1;
     const max = Number(p.maxOrderQuantity) || 99;
-    if (it.quantity < min || it.quantity > max) throw new HttpsError('out-of-range', `"${p.name}" can be ordered in quantities ${min}–${max}.`);
+    if (totalOf(it.productId) < min || totalOf(it.productId) > max) throw new HttpsError('out-of-range', `"${p.name}" can be ordered in quantities ${min}–${max}.`);
     // Size / weight option: must be one the seller listed; defaults to the first one.
-    const options: string[] = Array.isArray(p.weightVariants) ? p.weightVariants.map((x: any) => String(x)) : [];
+    const options = sellableSizes(p);
     let variant: string | null = it.variant;
     if (variant && options.length && !options.includes(variant)) {
       throw new HttpsError('failed-precondition', `The size "${variant}" of "${p.name}" is no longer available. Please choose the size again.`, { productId: it.productId });
     }
-    // A size the seller never listed is not a real option (the storefront shows a placeholder "1kg"
-    // for products without sizes): ignore it, so the product's own weight is used for the parcel.
+    // A size the seller never listed is not a real option: ignore it, so the product's own weight is used for the parcel.
     if (variant && !options.length) variant = null;
-    if (!variant && options.length) variant = String(p.selectedVariant && options.includes(p.selectedVariant) ? p.selectedVariant : options[0]);
+    if (!variant && options.length) variant = defaultSize(p, options);
+    const sizePrice = priceForSize(p, variant) ?? price;
     lines.push({
       productId: pd.id, name: variant ? `${String(p.name || 'Product')} (${variant})` : String(p.name || 'Product'), vendorId, category: String(p.category || ''),
       variant: variant || undefined, unitWeightGrams: unitWeightGrams(p, variant) ?? undefined,
       ...(productBoxCm(p) || {}),
-      pricePaise: Math.round(price * 100), quantity: it.quantity, hsnCode: p.hsnCode || '', codAllowed: p.codAllowed !== false, // owner rule 21 Dec 2026: COD on by default; a vendor can switch it off per product
+      pricePaise: Math.round(sizePrice * 100), quantity: it.quantity, hsnCode: p.hsnCode || '', codAllowed: p.codAllowed !== false, // owner rule 21 Dec 2026: COD on by default; a vendor can switch it off per product
     });
   });
 
@@ -237,9 +241,8 @@ function cleanAddress(a: any) {
 export const createOrder = onCall({ region: REGION, secrets: [...EKART_SECRETS] }, async (request) => {
   const caller = await getCaller(request.auth);
   const token = request.auth!.token;
-  if (token.email_verified !== true && typeof token.phone_number !== 'string') {
-    throw new HttpsError('permission-denied', 'Please verify your email or phone number before placing an order.');
-  }
+  // Owner rule (26 Dec 2026): shoppers only need to be signed in; verification mails were not arriving.
+  // The delivery phone number is still required and checked below.
   if (caller.status === 'suspended' || caller.status === 'blocked') throw new HttpsError('permission-denied', 'Your account cannot place orders. Please contact support.');
   await rateLimit(`create_${caller.uid}`, 10, 300);
 
@@ -399,6 +402,15 @@ export async function allocateOrderFinancials(orderId: string, proof: PaymentPro
     const invDocs = invRefs.length ? await t.getAll(...invRefs) : [];
     const couponSnap = order.couponCode ? await t.get(db().collection('coupons').where('code', '==', order.couponCode).limit(1)) : null;
     const ts = nowIso();
+
+    // The order was cancelled before it was paid, and the money arrived anyway: always refund, never revive the order.
+    if (order.reservationReleased === true && order.status === ORDER_STATUS.CANCELLED) {
+      t.update(orderRef, {
+        paymentStatus: 'paid', paymentReference: proof.paymentRef || null, paidAt: ts, latePaymentRefundRequired: true, updatedAt: ts,
+        statusHistory: FieldValue.arrayUnion({ status: ORDER_STATUS.CANCELLED, at: ts, by: 'system', role: 'system', reason: 'Payment arrived after the order was cancelled — full refund issued' }),
+      });
+      return { allocated: false, reason: 'paid_after_cancel', refundRequired: true };
+    }
 
     // Late payment after the reservation was released: re-take stock if possible, else refund.
     if (order.reservationReleased === true) {
@@ -658,13 +670,14 @@ export async function initiateRefund(req: RefundRequest): Promise<{ refundId: st
     }
     restockItems.forEach((it) => t.update(db().collection('inventory').doc(it.productId), { availableQuantity: FieldValue.increment(it.quantity), quantity: FieldValue.increment(it.quantity), updatedAt: ts }));
     if (includeShipping && order.financialsAllocated) bookShippingReversal(t, refundId, orderId, order.shippingAmountPaise || 0);
-    if (onlinePaid && amountPaise > 0) bookCustomerRefund(t, refundId, orderId, amountPaise);
+    if (onlinePaid && amountPaise > 0) bookCustomerRefund(t, refundId, orderId, amountPaise, order.financialsAllocated === true);
 
     const fullyClosed = remainingAfter.length === 0;
     const orderUpdate: Record<string, any> = { updatedAt: ts, refundIds: FieldValue.arrayUnion(refundId) };
     if (onlinePaid && amountPaise > 0) orderUpdate.refundedAmountPaise = FieldValue.increment(amountPaise);
     if (includeShipping) orderUpdate.shippingRefunded = true;
-    if (onlinePaid) orderUpdate.paymentStatus = fullyClosed ? 'refunded' : 'partially_refunded';
+    // "refunded" is shown only after Cashfree confirms the money went back (setRefundStatus).
+    if (onlinePaid) orderUpdate.paymentStatus = !fullyClosed ? 'partially_refunded' : (order.refundedAmountPaise || 0) + amountPaise > 0 ? 'refund_pending' : 'refunded';
     if (fullyClosed) {
       orderUpdate.status = ORDER_STATUS.CANCELLED; orderUpdate.orderStatus = ORDER_STATUS.CANCELLED;
       orderUpdate.cancelledAt = ts; orderUpdate.cancellationReason = req.reason;
@@ -702,17 +715,31 @@ export async function callCashfreeRefund(refundId: string) {
     const res = await cashfreeRequest('POST', `/orders/${encodeURIComponent(r.orderId)}/refunds`, {
       refund_amount: rupees(r.amountPaise), refund_id: refundId, refund_note: String(r.reason || 'BioCart refund').slice(0, 100),
     }, refundId);
-    await ref.update({ status: mapRefundStatus(res?.refund_status), cfRefundId: res?.cf_refund_id || null, gatewayResponse: { status: res?.refund_status || null, arn: res?.refund_arn || null }, updatedAt: nowIso() });
+    await setRefundStatus(refundId, mapRefundStatus(res?.refund_status), { cfRefundId: res?.cf_refund_id || null, gatewayResponse: { status: res?.refund_status || null, arn: res?.refund_arn || null } });
   } catch (e: any) {
     // Cashfree returns 409 when the refund_id already exists → fetch its real status.
     if (e instanceof CashfreeApiError && e.status === 409) {
       const res = await cashfreeRequest('GET', `/orders/${encodeURIComponent(r.orderId)}/refunds/${encodeURIComponent(refundId)}`).catch(() => null);
-      if (res) { await ref.update({ status: mapRefundStatus(res.refund_status), cfRefundId: res.cf_refund_id || null, updatedAt: nowIso() }); return; }
+      if (res) { await setRefundStatus(refundId, mapRefundStatus(res.refund_status), { cfRefundId: res.cf_refund_id || null }); return; }
     }
     const msg = e instanceof CashfreeApiError ? JSON.stringify(e.body).slice(0, 300) : String(e?.message || e).slice(0, 300);
     await ref.update({ status: 'initiation_failed', lastError: msg, attempts: FieldValue.increment(1), updatedAt: nowIso() });
     console.error(`[refund] ${refundId} failed:`, msg);
   }
+}
+
+/** Stores a refund's real status, and marks the cancelled order "refunded" once all its refunds have succeeded. */
+export async function setRefundStatus(refundId: string, status: string, extra: Record<string, any> = {}) {
+  const ref = db().collection('refunds').doc(refundId);
+  await ref.set({ ...extra, status, updatedAt: nowIso() }, { merge: true });
+  if (status !== 'success') return;
+  const orderId = (await ref.get()).data()?.orderId;
+  if (!orderId) return;
+  const all = await db().collection('refunds').where('orderId', '==', orderId).get();
+  if (all.docs.some((d) => !['success', 'not_required'].includes(String(d.data().status)))) return;
+  const orderRef = db().collection('orders').doc(orderId);
+  const o = (await orderRef.get()).data();
+  if (o?.paymentStatus === 'refund_pending') await orderRef.update({ paymentStatus: 'refunded', updatedAt: nowIso() });
 }
 
 export function mapRefundStatus(s: any): string {
@@ -736,6 +763,19 @@ export const cancelOrder = onCall({ region: REGION, secrets: [...CASHFREE_SECRET
   const admin = await isAdminOrStaff(caller, 'orders', 'full');
   if (order.userId !== caller.uid && !admin) throw new HttpsError('permission-denied', 'You cannot cancel this order.');
   if (order.status === ORDER_STATUS.AWAITING_PAYMENT) {
+    if (order.paymentMethod === 'cashfree' && order.cashfreeOrderCreated) {
+      // Close the payment page first, so nobody can pay for a cancelled order.
+      const cf = await cashfreeRequest('GET', `/orders/${encodeURIComponent(orderId)}`).catch((e) => { console.warn(`[cancel] Cashfree status for ${orderId}`, e?.message); return null; });
+      if (cf?.order_status === 'PAID') {
+        throw new HttpsError('failed-precondition', 'Your payment has just arrived. Please refresh, then cancel the order to get a refund.');
+      }
+      if (cf?.order_status === 'ACTIVE') {
+        await cashfreeRequest('PATCH', `/orders/${encodeURIComponent(orderId)}`, { order_status: 'TERMINATED' }).catch((e) => {
+          // A payment that still gets through is refunded automatically (allocateOrderFinancials).
+          console.warn(`[cancel] could not terminate Cashfree order ${orderId}`, e?.message);
+        });
+      }
+    }
     await releaseReservation(orderId, ORDER_STATUS.CANCELLED, reason, caller.uid);
     return { success: true, orderId, status: ORDER_STATUS.CANCELLED, refund: null };
   }
@@ -896,7 +936,13 @@ export const markCodRemitted = onCall({ region: REGION }, async (request) => {
   await db().runTransaction(async (t) => {
     const os = await t.get(orderRef);
     if (!os.exists || os.data()!.paymentMethod !== 'cod') throw new HttpsError('failed-precondition', 'Not a COD order.');
+    if (os.data()!.codRemitted === true) throw new HttpsError('failed-precondition', 'COD money for this order is already marked as received.');
     const subs = await t.get(orderRef.collection('vendor_orders'));
+    // EKART pays out COD cash only for delivered parcels, so nothing may still be on its way.
+    const states = subs.docs.map((d) => String(d.data().status));
+    if (!states.includes('delivered') || states.some((x) => !['delivered', 'cancelled', 'rto'].includes(x))) {
+      throw new HttpsError('failed-precondition', 'COD money can be marked as received only after the order is delivered.');
+    }
     const ts = nowIso();
     for (const d of subs.docs) {
       const so = d.data();

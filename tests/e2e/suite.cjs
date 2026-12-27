@@ -31,6 +31,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Product photo theme', await node('photo-theme.cjs', [base])]);
     console.log('\n===== Staff roles, logins and attendance =====');
     summary.push(['Staff roles', await node('staff-roles.cjs', [base])]);
+    console.log('\n===== Page management =====');
+    summary.push(['Page management', await node('page-editor.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

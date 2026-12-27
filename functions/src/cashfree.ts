@@ -10,9 +10,9 @@
  */
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, REGION, CASHFREE_SECRETS, getCaller, nowIso, rupees, ORDER_STATUS } from './core';
+import { db, REGION, CASHFREE_SECRETS, getCaller, audit, nowIso, rupees, ORDER_STATUS } from './core';
 import { cashfreeConfig, cashfreeRequest, CashfreeApiError, verifyCashfreeSignature } from './cashfreeApi';
-import { allocateOrderFinancials, mapRefundStatus } from './orders';
+import { allocateOrderFinancials, mapRefundStatus, setRefundStatus } from './orders';
 import { bookGatewayFee } from './ledger';
 import { isFeeOrderId, reconcileFeePayment, syncFeePayment } from './onboardingFee';
 
@@ -169,7 +169,7 @@ export const cashfreePaymentWebhook = onRequest({ region: REGION, secrets: CASHF
     } else if (type.startsWith('REFUND')) {
       const refundId = String(body?.data?.refund?.refund_id || '');
       if (refundId) {
-        await db().collection('refunds').doc(refundId).set({ status: mapRefundStatus(body?.data?.refund?.refund_status), cfRefundId: body?.data?.refund?.cf_refund_id || null, updatedAt: nowIso() }, { merge: true });
+        await setRefundStatus(refundId, mapRefundStatus(body?.data?.refund?.refund_status), { cfRefundId: body?.data?.refund?.cf_refund_id || null });
       }
     }
     await eventRef.set({ status: 'processed', processedAt: nowIso() }, { merge: true });
@@ -191,7 +191,7 @@ export const syncPendingRefunds = onSchedule({ schedule: 'every 60 minutes', reg
         continue;
       }
       const res = await cashfreeRequest('GET', `/orders/${encodeURIComponent(r.orderId)}/refunds/${encodeURIComponent(d.id)}`);
-      await d.ref.update({ status: mapRefundStatus(res?.refund_status), updatedAt: nowIso() });
+      await setRefundStatus(d.id, mapRefundStatus(res?.refund_status));
     } catch (e: any) {
       console.warn(`[refund sync] ${d.id}`, e instanceof CashfreeApiError ? e.body : e?.message);
     }
@@ -215,6 +215,8 @@ export const reconcileGatewayFees = onSchedule({ schedule: '30 6 * * *', timeZon
       });
     } catch (e: any) {
       console.error('[fee recon] Cashfree recon API failed', e instanceof CashfreeApiError ? e.body : e?.message);
+      // Admin → Audit Logs shows it, so a day without fee matching does not go unnoticed.
+      await audit('system', 'gateway_fee_matching_failed', 'settings', 'cashfree', { reason: String(e?.message || 'Cashfree did not answer').slice(0, 300) });
       return;
     }
     const rows: any[] = Array.isArray(res?.data) ? res.data : [];

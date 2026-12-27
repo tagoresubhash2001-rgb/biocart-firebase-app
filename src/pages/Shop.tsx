@@ -6,6 +6,8 @@ import { ProductCard } from '../components/ui/ProductCard';
 import { ProductCardSkeleton } from '../components/ui/ProductCardSkeleton';
 import { Product, CategoryItem } from '../types';
 import { usePageCMS } from '../hooks/usePageCMS';
+import { CMSSectionBlock } from './GenericCMSPage';
+import type { PageSection } from '../types/cms';
 import { AdminService } from '../services/AdminService';
 import { SEED_PRODUCTS } from '../data/seedData';
 import { matchesCategoryFilter, MASTER_CATEGORIES } from '../data/categoryCatalog';
@@ -40,7 +42,12 @@ export const Shop: React.FC = () => {
   const [sortBy, setSortBy] = useState<string>('default');
   const [colsLayout, setColsLayout] = useState<2 | 3 | 4>(4);
   
-  const { cmsData } = usePageCMS('shop-catalog');
+  const { cmsData, customised } = usePageCMS('shop-catalog');
+  const shopSections = customised ? ((cmsData?.sections || []) as PageSection[]).filter((s) => s.enabled) : [];
+  const heroSection = shopSections.find((s) => s.type === 'hero');
+  // The editor keeps its slides in `banners`.
+  const hero: Record<string, any> = heroSection?.data.banners?.find((b: any) => b.active !== false) || heroSection?.data || {};
+  const heroTitle = [hero.titleLine1, hero.titleLine2, hero.titleLine3].filter(Boolean).join(' ');
 
   // Firestore Real-Time State
   const [realtimeProducts, setRealtimeProducts] = useState<Product[]>([]);
@@ -149,7 +156,7 @@ export const Shop: React.FC = () => {
             className="w-full h-full"
           >
             <img 
-              src="https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1920&q=80" 
+              src={hero.imageUrl || 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1920&q=80'} 
               alt="Premium BioCart product showcase" 
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
@@ -167,7 +174,7 @@ export const Shop: React.FC = () => {
             transition={{ duration: 0.6 }}
             className="text-xs font-bold uppercase tracking-[0.25em] text-emerald-400"
           >
-            The BioCart Registry
+            {hero.badgeText || 'The BioCart Registry'}
           </motion.span>
           <motion.h1 
             initial={{ opacity: 0, y: 25 }}
@@ -175,8 +182,12 @@ export const Shop: React.FC = () => {
             transition={{ duration: 0.8, delay: 0.1 }}
             className="font-serif font-bold text-4xl md:text-6xl text-white leading-[1.15] tracking-tight"
           >
-            Sustainable <br />
-            <span className="gradient-text-green font-sans font-extrabold italic drop-shadow-[0_2px_15px_rgba(34,197,94,0.3)]">Biodegradable Materials</span>
+            {heroTitle || (
+              <>
+                Sustainable <br />
+                <span className="gradient-text-green font-sans font-extrabold italic drop-shadow-[0_2px_15px_rgba(34,197,94,0.3)]">Biodegradable Materials</span>
+              </>
+            )}
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
@@ -184,7 +195,7 @@ export const Shop: React.FC = () => {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="text-sm md:text-lg text-slate-200 max-w-xl mx-auto leading-relaxed tracking-wide"
           >
-            {cmsData?.heroSubtitle ? cmsData.heroSubtitle : 'Browse our professionally curated collection of organic-certified gardening materials and plastic-free plant supplies.'}
+            {hero.subtitle || 'Browse our professionally curated collection of organic-certified gardening materials and plastic-free plant supplies.'}
           </motion.p>
 
           <motion.div
@@ -202,7 +213,7 @@ export const Shop: React.FC = () => {
               }}
               className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full text-xs font-bold transition-all hover:scale-105 cursor-pointer shadow-lg shadow-emerald-600/20"
             >
-              Start Exploring Products
+              {hero.primaryButtonText || 'Start Exploring Products'}
             </button>
           </motion.div>
         </div>
@@ -387,6 +398,9 @@ export const Shop: React.FC = () => {
         </section>
       )}
 
+
+      {/* Sections the admin added to the Shop page */}
+      {shopSections.filter((s) => s !== heroSection).map((s) => <CMSSectionBlock key={s.id} section={s} />)}
     </div>
   );
 };

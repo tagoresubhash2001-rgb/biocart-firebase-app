@@ -96,6 +96,7 @@ export interface CMSPage {
   sections: PageSection[];
   draftSections?: PageSection[];
   hasDraft?: boolean;
+  sectionsVersion?: number;
   seo?: SEOMetadata;
   publishedAt?: string;
   updatedAt: string;

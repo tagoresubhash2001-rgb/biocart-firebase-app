@@ -1,0 +1,9 @@
+{
+  "name": "BioCart",
+  "short_name": "BioCart",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#004643",
+  "icons": [{ "src": "/assets/biocart_logo_official.png", "sizes": "any", "type": "image/png" }]
+}

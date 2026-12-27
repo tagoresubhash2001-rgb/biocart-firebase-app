@@ -3,6 +3,7 @@ import { linkWithPopup, linkWithCredential, EmailAuthProvider, updatePassword } 
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useApp } from '../context/AppContext';
+import { useDeliveryText } from '../hooks/useDeliveryText';
 import { useAuth } from '../contexts/AuthContext';
 import { 
   User, 
@@ -59,6 +60,7 @@ type DashboardTab = 'overview' | 'profile' | 'orders' | 'track' | 'wishlist' | '
 const orderStatusLabel = parentOrderStatusLabel;
 
 export const Dashboard: React.FC = () => {
+  const deliveryText = useDeliveryText();
   const {
     user,
     logout,
@@ -119,6 +121,8 @@ export const Dashboard: React.FC = () => {
   };
 
   // Orders State
+  // A seller can also shop: this opens their own orders and addresses.
+  const [ownShopping, setOwnShopping] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any | null>(null);
@@ -616,7 +620,7 @@ export const Dashboard: React.FC = () => {
     );
   }
 
-  if (userRole === 'vendor') {
+  if (userRole === 'vendor' && !ownShopping) {
     return (
       <div className="max-w-md mx-auto pt-32 pb-16 px-8 text-center bg-white rounded-3xl border border-emerald-200 shadow-xl my-8" id="vendor-account-portal-redirect">
         <div className="w-16 h-16 bg-emerald-50 text-emerald-700 rounded-full mx-auto flex items-center justify-center mb-4">
@@ -624,7 +628,7 @@ export const Dashboard: React.FC = () => {
         </div>
         <h3 className="font-display font-bold text-xl text-slate-900">BioCart Vendor Account</h3>
         <p className="text-sm text-slate-600 my-4 leading-relaxed">
-          This account is registered as a <strong>BioCart Vendor</strong> and is isolated from Customer accounts. Continue to your Vendor Portal.
+          This account is registered as a <strong>BioCart Vendor</strong>. Continue to your Vendor Portal, or see the orders you placed yourself.
         </p>
         <div className="flex flex-col gap-3">
           <button
@@ -632,6 +636,13 @@ export const Dashboard: React.FC = () => {
             className="w-full py-3 bg-[#004643] hover:bg-[#003532] text-white rounded-xl text-sm font-bold cursor-pointer"
           >
             Open Vendor Portal
+          </button>
+          <button
+            onClick={() => setOwnShopping(true)}
+            id="vendor-own-orders-btn"
+            className="w-full py-3 border border-emerald-300 text-emerald-800 rounded-xl text-sm font-semibold cursor-pointer"
+          >
+            My own shopping orders
           </button>
           <button
             onClick={() => {
@@ -1292,7 +1303,7 @@ export const Dashboard: React.FC = () => {
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex gap-3 text-xs text-emerald-800">
                 <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-700" />
                 <p className="leading-relaxed">
-                  Your BioCart Eco Membership is currently active. Enjoy free carbon-neutral shipping on any purchase of ₹1,499 and above and priority dispatch from our Guntur processing units.
+                  Your BioCart account is active. {deliveryText}
                 </p>
               </div>
 

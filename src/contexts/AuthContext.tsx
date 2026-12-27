@@ -184,8 +184,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return fastExisting;
             }
             // Fall through to backend callable if vendor doc needs reconciliation
-          } else if (role === 'customer' && activeIntent !== 'vendor' && isValidCustomerId(fastExisting.customerId)) {
-            // (On the vendor portal a shopper falls through to the server, which makes them a seller applicant.)
+          } else if (role === 'customer' && isValidCustomerId(fastExisting.customerId)) {
+            // (Also on the vendor portal: a shopper becomes a seller applicant only by pressing the button there.)
             setAuthConflict(null);
             updateAndCacheProfile(fastExisting, null, 'NONE');
             return fastExisting;

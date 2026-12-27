@@ -6,6 +6,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
 import { QuantityFields } from '../ui/QuantityFields';
+import { SizePriceFields } from '../ui/SizePriceFields';
+import { withSizeFields } from '../../utils/productSizes';
 import { formatQuantity, buildSeoTitle, buildSeoDescription } from '../../utils/productText';
 import { 
   Package, 
@@ -58,7 +60,8 @@ export const AdminProducts: React.FC = () => {
         console.error('AdminProducts subscription error:', err);
         setError(err.message || 'Failed to load products');
         setLoading(false);
-      }
+      },
+      true
     );
     const unsubCategories = AdminService.subscribeToCategories((list) => setCategories(list));
     const unsubVendors = AdminService.subscribeToVendors((list) => setVendors(list));
@@ -95,8 +98,8 @@ export const AdminProducts: React.FC = () => {
       benefits: ['Promotes root health'],
       usageInstructions: ['Apply to topsoil once a month'],
       ingredients: ['Organic Biomass'],
-      weightVariants: ['1kg', '5kg'],
-      selectedVariant: '1kg',
+      weightVariants: [],
+      selectedVariant: '',
       stockStatus: 'In Stock',
       inStock: true,
       badge: 'Best Seller',
@@ -137,7 +140,7 @@ export const AdminProducts: React.FC = () => {
       setIsSaving(true);
       const images = await photoThemeRef.current!.finalize();
       await AdminService.saveProduct({
-        ...editingProduct,
+        ...withSizeFields(editingProduct),
         ...(images ? { image: images[0], images } : {}),
         name: editingProduct.name.trim()
       }, actor);
@@ -436,7 +439,7 @@ export const AdminProducts: React.FC = () => {
                         AdminService.subscribeToProducts((list) => {
                           setProducts(list);
                           setLoading(false);
-                        });
+                        }, undefined, true);
                       }}
                       className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs"
                     >
@@ -688,6 +691,8 @@ export const AdminProducts: React.FC = () => {
                   <input
                     type="number"
                     required
+                    disabled={!!editingProduct.sizePrices?.length}
+                    title={editingProduct.sizePrices?.length ? 'Set by the first pack size below' : undefined}
                     value={editingProduct.price || 0}
                     onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
                     className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 font-semibold"
@@ -699,6 +704,8 @@ export const AdminProducts: React.FC = () => {
                   <input
                     type="number"
                     required
+                    disabled={!!editingProduct.sizePrices?.length}
+                    title={editingProduct.sizePrices?.length ? 'Set by the first pack size below' : undefined}
                     value={editingProduct.mrp || 0}
                     onChange={(e) => setEditingProduct({ ...editingProduct, mrp: Number(e.target.value) })}
                     className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500"
@@ -710,6 +717,8 @@ export const AdminProducts: React.FC = () => {
                 value={editingProduct as any}
                 onChange={(patch) => setEditingProduct({ ...editingProduct, ...(patch as any) })}
               />
+
+              <SizePriceFields value={editingProduct} onChange={(patch) => setEditingProduct({ ...editingProduct, ...patch })} />
 
               <ParcelFields
                 value={editingProduct as any}

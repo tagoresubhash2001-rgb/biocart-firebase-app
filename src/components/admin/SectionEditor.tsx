@@ -38,6 +38,20 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
     });
   };
 
+  /** Plain fields of a section: [name in the data, label, long text?]. */
+  const fields = (list: [string, string, boolean?][]) => list.map(([key, label, long]) => (
+    <label key={key} className="block">
+      <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{label}</span>
+      {long ? (
+        <textarea rows={3} value={section.data[key] ?? ''} onChange={(e) => updateData(key, e.target.value)}
+          className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800" />
+      ) : (
+        <input type="text" value={section.data[key] ?? ''} onChange={(e) => updateData(key, e.target.value)}
+          className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800" />
+      )}
+    </label>
+  ));
+
   switch (section.type) {
     case 'hero': {
       // Ensure banners array exists; if legacy single hero, migrate it idempotently
@@ -46,19 +60,19 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
         : [
             {
               id: 'banner-hero-1',
-              title: section.data.titleLine1 || 'BioCart – The Way of Living Earth',
-              titleLine1: (section.data.titleLine1 || 'BioCart – The Way of').replace(/<br\s*\/?>/gi, '').trim(),
-              titleLine2: section.data.titleLine2 || 'Healthy, Organic',
-              titleLine3: section.data.titleLine3 || 'Life',
-              subtitle: section.data.subtitle || 'Indulge in premium organic living with certified zero-chemical formulations.',
-              badgeText: section.data.badgeText || 'BioCart Presents',
-              imageUrl: section.data.imageUrl || 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?auto=format&fit=crop&w=1920&q=80',
+              title: String(section.data.titleLine1 || section.title || 'Banner 1').replace(/<br\s*\/?>/gi, ' ').trim(),
+              titleLine1: String(section.data.titleLine1 || '').replace(/<br\s*\/?>/gi, ' ').trim(),
+              titleLine2: section.data.titleLine2 || '',
+              titleLine3: section.data.titleLine3 || '',
+              subtitle: section.data.subtitle || '',
+              badgeText: section.data.badgeText || '',
+              imageUrl: section.data.imageUrl || '',
               mobileImageUrl: section.data.mobileImageUrl || '',
-              primaryButtonText: section.data.primaryButtonText || 'Explore Premium Collection',
+              primaryButtonText: section.data.primaryButtonText || '',
               primaryButtonUrl: section.data.primaryButtonUrl || '#shop',
-              secondaryButtonText: section.data.secondaryButtonText || 'Our Green Commitments',
+              secondaryButtonText: section.data.secondaryButtonText || '',
               secondaryButtonUrl: section.data.secondaryButtonUrl || '#about',
-              scrollIndicatorText: section.data.scrollIndicatorText || 'Scroll to discover',
+              scrollIndicatorText: section.data.scrollIndicatorText || '',
               active: true,
               order: 1
             }
@@ -417,7 +431,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
       const handleAddAd = () => {
         const newAd: PromoAdItem = {
           id: `ad-${Date.now()}`,
-          text: '🌿 Free Express Dispatch on certified organic inputs over ₹1,499 across India!',
+          text: 'Write your offer here',
           campaignLabel: 'SPECIAL AD',
           ctaText: 'Explore Now',
           ctaLink: '#shop',
@@ -591,7 +605,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Promotional Message Text *
+                  Promotional Message Text * (type {'{delivery}'} to show your current delivery charge)
                 </label>
                 <textarea
                   rows={2}
@@ -637,7 +651,13 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
     case 'stats':
       return (
         <div className="space-y-4">
-          <p className="text-xs text-slate-500">Edit individual trust stat figures and descriptions:</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">Numbers shown to shoppers. Use real figures only.</p>
+            <button type="button" onClick={() => updateData('stats', [...(section.data.stats || []), { value: '100+', label: 'New number', iconName: 'Leaf' }])}
+              className="min-h-10 px-3 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-lg flex items-center gap-1 hover:bg-emerald-100 shrink-0">
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          </div>
           {(section.data.stats || []).map((stat: any, idx: number) => (
             <div key={idx} className="p-3 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-charcoal-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -665,6 +685,10 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
                   }}
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-900"
                 />
+                <button type="button" onClick={() => updateData('stats', section.data.stats.filter((_: any, i: number) => i !== idx))}
+                  className="mt-2 min-h-8 text-xs font-semibold text-rose-600 inline-flex items-center gap-1">
+                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                </button>
               </div>
             </div>
           ))}
@@ -702,18 +726,20 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Filter Type</label>
               <select
-                value={section.data.filterType || 'best_sellers'}
+                value={section.data.filterType === 'all' ? 'recommended' : section.data.filterType || 'best_sellers'}
                 onChange={(e) => updateData('filterType', e.target.value)}
                 className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800"
               >
                 <option value="best_sellers">Best Sellers</option>
                 <option value="new_arrivals">New Harvest Arrivals</option>
                 <option value="trending">Trending Now</option>
-                <option value="all">All Products</option>
+                <option value="featured">Featured (Home Gardening)</option>
+                <option value="category">One category only (name on the right)</option>
+                <option value="recommended">All Products</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category Filter Link</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category opened by "View All"</label>
               <input
                 type="text"
                 value={section.data.categoryFilter || 'All'}
@@ -854,6 +880,11 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
               label="Card 1 Feature Image"
             />
           </div>
+
+          <div className="p-4 border rounded-xl bg-slate-50 dark:bg-charcoal-800 space-y-3">
+            <h5 className="text-xs font-bold text-slate-800 dark:text-white">Card 2</h5>
+            {fields([['card2Title', 'Title'], ['card2Desc', 'Description', true]])}
+          </div>
         </div>
       );
 
@@ -871,9 +902,9 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Rich Content (HTML/Markdown)</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Text (you can use HTML such as &lt;p&gt;, &lt;b&gt;, &lt;ul&gt;)</label>
             <textarea
-              rows={6}
+              rows={12}
               value={section.data.content || ''}
               onChange={(e) => updateData('content', e.target.value)}
               placeholder="Enter rich paragraph content, policy text, or articles..."
@@ -889,30 +920,61 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
         </div>
       );
 
-    case 'faq':
+    case 'faq': {
+      const items: { q?: string; a?: string; question?: string; answer?: string }[] = Array.isArray(section.data.items) ? section.data.items : [];
+      const setItem = (idx: number, next: { q: string; a: string }) => updateData('items', items.map((it, i) => (i === idx ? next : it)));
       return (
         <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">FAQ Section Title</label>
-            <input
-              type="text"
-              value={section.data.title || ''}
-              onChange={(e) => updateData('title', e.target.value)}
-              placeholder="Frequently Asked Questions"
-              className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800"
-            />
+          {fields([['eyebrow', 'Small text above the title'], ['title', 'Title']])}
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              {items.length ? `Questions on this page (${items.length})` : 'No questions here, so the list from the FAQs screen is shown.'}
+            </p>
+            <button type="button" onClick={() => updateData('items', [...items, { q: 'Your question', a: 'Your answer' }])}
+              className="min-h-10 px-3 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-lg flex items-center gap-1 hover:bg-emerald-100 shrink-0">
+              <Plus className="w-3.5 h-3.5" /> Add question
+            </button>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Maximum Questions to Display</label>
-            <input
-              type="number"
-              value={section.data.limit || 6}
-              onChange={(e) => updateData('limit', Number(e.target.value))}
-              className="w-32 px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800"
-            />
-          </div>
+          {items.map((it, idx) => {
+            const q = it.q ?? it.question ?? '';
+            const a = it.a ?? it.answer ?? '';
+            return (
+              <div key={idx} className="p-3 border border-slate-200 rounded-xl bg-slate-50 space-y-2">
+                <input type="text" value={q} aria-label={`Question ${idx + 1}`} onChange={(e) => setItem(idx, { q: e.target.value, a })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded bg-white font-bold" />
+                <textarea rows={3} value={a} aria-label={`Answer ${idx + 1}`} onChange={(e) => setItem(idx, { q, a: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded bg-white" />
+                <button type="button" onClick={() => updateData('items', items.filter((_, i) => i !== idx))}
+                  className="min-h-8 text-xs font-semibold text-rose-600 inline-flex items-center gap-1">
+                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                </button>
+              </div>
+            );
+          })}
         </div>
       );
+    }
+
+    case 'category_grid':
+      return (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">The categories themselves come from the Categories screen.</p>
+          {fields([['eyebrow', 'Small text above the title'], ['title', 'Title'], ['subtitle', 'Description', true]])}
+        </div>
+      );
+
+    case 'testimonials':
+      return (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">The testimonials themselves come from the Testimonials screen.</p>
+          {fields([['eyebrow', 'Small text above the title'], ['title', 'Title'], ['description', 'Description', true], ['emptyText', 'Text when there are none yet']])}
+        </div>
+      );
+
+    case 'order_tracking':
+    case 'soil_consultation':
+    case 'dealer_locator':
+      return <div className="space-y-4">{fields([['title', 'Title'], ['subtitle', 'Description', true]])}</div>;
 
     case 'newsletter':
       return (
@@ -1092,7 +1154,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
                 />
                 <textarea
                   rows={2}
-                  value={feat.desc || ''}
+                  value={feat.desc || feat.description || ''}
                   onChange={(e) => {
                     const next = [...features];
                     next[idx] = { ...next[idx], desc: e.target.value };
@@ -1191,7 +1253,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded bg-white dark:bg-charcoal-900"
                 />
                 <ImageUploader
-                  currentUrl={m.image}
+                  currentUrl={m.image || m.imageUrl}
                   onUploadSuccess={(url) => {
                     const next = [...members];
                     next[idx] = { ...next[idx], image: url };
@@ -1199,7 +1261,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
                   }}
                   onRemove={() => {
                     const next = [...members];
-                    next[idx] = { ...next[idx], image: '' };
+                    next[idx] = { ...next[idx], image: '', imageUrl: '' };
                     updateData('members', next);
                   }}
                   label="Portrait Image"
@@ -1283,7 +1345,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
                 </div>
                 <textarea
                   rows={2}
-                  value={m.desc || ''}
+                  value={m.desc || m.description || ''}
                   onChange={(e) => {
                     const next = [...milestones];
                     next[idx] = { ...next[idx], desc: e.target.value };
@@ -1317,8 +1379,8 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({ section, onChange 
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Section Heading *</label>
             <input
               type="text"
-              value={section.data.heading || section.data.title || ''}
-              onChange={(e) => updateData('heading', e.target.value)}
+              value={section.data.title || ''}
+              onChange={(e) => updateData('title', e.target.value)}
               placeholder="e.g. Building India's Organic Soil Backbone"
               className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-800 font-bold"
             />

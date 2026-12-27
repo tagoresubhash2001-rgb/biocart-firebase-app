@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { INITIAL_CMS_PAGES } from '../../data/initialCMSPages';
+import { usePageCMS } from '../../hooks/usePageCMS';
 import { INITIAL_BLOG_POSTS } from '../../data/initialBlogs';
 import { AdminService } from '../../services/AdminService';
 import { BlogPost } from '../../types/blog';
@@ -8,9 +8,18 @@ import { buildSeoTitle, buildSeoDescription, productQuantityLabel } from '../../
 
 const CANONICAL_DOMAIN = 'https://biocart.in';
 
+/** Tabs whose page record has another name. */
+const PAGE_OF_TAB: Record<string, string> = { about: 'about-us', contact: 'contact-us', shop: 'shop-catalog' };
+const NOT_CMS_PAGES = [
+  'admin', 'vendor', 'dashboard', 'product-details', 'blogs', 'blog', 'vendor-onboarding', 'vendor-login', 'admin-login', 'customer-login', 'distributor-portal', '404',
+];
+
 export const SEOManager: React.FC = () => {
   const { currentTab, subView, activeProductDetails, selectedCategory, activeBlogSlug } = useApp();
   const [currentBlog, setCurrentBlog] = useState<BlogPost | null>(null);
+  // The page as it is on the site now, with the title and description typed in the page editor.
+  const pageKey = subView || NOT_CMS_PAGES.includes(currentTab) ? '' : PAGE_OF_TAB[currentTab] || currentTab;
+  const { cmsData: cmsPage, customised, hidden: pageHidden } = usePageCMS(pageKey);
 
   // Subscribe/Fetch blog metadata if on a blog post page
   useEffect(() => {
@@ -42,8 +51,6 @@ export const SEOManager: React.FC = () => {
     let cleanPath = currentTab === 'home' ? '/' : `/${currentTab}`;
     let noIndex = false;
 
-    const cmsPage = INITIAL_CMS_PAGES.find(p => p.id === currentTab || p.slug === currentTab);
-
     if (activeProductDetails) {
       // 1. Product Detail Page SEO
       const seoInput = { name: activeProductDetails.name, category: activeProductDetails.category, quantityLabel: productQuantityLabel(activeProductDetails), description: activeProductDetails.shortDescription || activeProductDetails.description };
@@ -73,8 +80,8 @@ export const SEOManager: React.FC = () => {
       cleanPath = '/dashboard';
       noIndex = true; // Private user route
     } else if (subView === 'dealer-portal' || currentTab === 'dealer-portal') {
-      title = 'Authorized Dealer Portal | BioCart Solutions';
-      description = 'Access wholesale trade resources, bulk ordering catalogs, and compliance verification certificates for BioCart retailers.';
+      title = (customised && cmsPage?.seo?.title) || 'Authorized Dealer Portal | BioCart Solutions';
+      description = (customised && cmsPage?.seo?.description) || 'Access wholesale trade resources, bulk ordering catalogs, and compliance verification certificates for BioCart retailers.';
       cleanPath = '/dealer-portal';
     } else if (subView === 'distributor-portal' || currentTab === 'distributor-portal') {
       title = 'Industrial Distributor Console | BioCart';
@@ -82,14 +89,17 @@ export const SEOManager: React.FC = () => {
       cleanPath = '/distributor-portal';
     } else if (currentTab === 'shop') {
       const catText = selectedCategory !== 'All' ? ` ${selectedCategory}` : '';
-      title = `Buy Organic${catText} Online India | BioCart Garden Supplies`;
-      description = `Browse our certified ${selectedCategory.toLowerCase() !== 'all' ? selectedCategory.toLowerCase() + ' ' : ''}gardening collection. Soil conditioners, biofertilizers, low-EC cocopeat, and non-toxic pest protection.`;
+      const saved = customised && selectedCategory === 'All' ? cmsPage?.seo : undefined;
+      title = saved?.title || `Buy Organic${catText} Online India | BioCart Garden Supplies`;
+      description = saved?.description || `Browse our certified ${selectedCategory.toLowerCase() !== 'all' ? selectedCategory.toLowerCase() + ' ' : ''}gardening collection. Soil conditioners, biofertilizers, low-EC cocopeat, and non-toxic pest protection.`;
       ogImage = 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?q=80&w=1200&auto=format&fit=crop';
       cleanPath = selectedCategory !== 'All' ? `/shop?category=${encodeURIComponent(selectedCategory)}` : '/shop';
     } else if (cmsPage) {
       title = cmsPage.seo?.title || `${cmsPage.title} | BioCart Organic Horticulture`;
       description = cmsPage.seo?.description || cmsPage.description || description;
-      cleanPath = `/${cmsPage.slug || cmsPage.id}`;
+      cleanPath = cmsPage.id === 'home' ? '/' : `/${cmsPage.slug || cmsPage.id}`;
+      if (cmsPage.seo?.ogImage) ogImage = cmsPage.seo.ogImage;
+      noIndex = pageHidden;
     }
 
     // Apply document title
@@ -372,7 +382,7 @@ export const SEOManager: React.FC = () => {
       removeJsonLd('schema-faq');
     }
 
-  }, [currentTab, subView, activeProductDetails, selectedCategory, activeBlogSlug, currentBlog]);
+  }, [currentTab, subView, activeProductDetails, selectedCategory, activeBlogSlug, currentBlog, cmsPage, customised, pageHidden]);
 
   return null;
 };

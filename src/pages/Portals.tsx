@@ -1,15 +1,25 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { usePageCMS } from '../hooks/usePageCMS';
+import { AdminService } from '../services/AdminService';
+import type { PageSection } from '../types/cms';
+import { safeHtml } from '../utils/sanitizeHtml';
+import { CMSSectionBlock } from './GenericCMSPage';
 import { 
   Building, Landmark, Calculator, FileText, CheckSquare, 
   ArrowRight, ShieldCheck, MapPin, Truck, HelpCircle, AlertCircle
 } from 'lucide-react';
 
+const contactFields = (contact: string) => (contact.includes('@') ? { email: contact.trim(), phone: '' } : { email: '', phone: contact.trim() });
+
 // DEALER PORTAL COMPONENT
 export const DealerPortal: React.FC = () => {
   const { user, addToast } = useApp();
-  const { cmsData } = usePageCMS('dealer-portal');
+  const { cmsData, customised } = usePageCMS('dealer-portal');
+  const pageSections = customised ? ((cmsData?.sections || []) as PageSection[]).filter((s) => s.enabled) : [];
+  const intro = pageSections.find((s) => s.type === 'rich_text');
+  const [contact, setContact] = useState(user?.phone || user?.email || '');
+  const [sending, setSending] = useState(false);
   const [targetUnits, setTargetUnits] = useState<number>(1000);
   const [productType, setProductType] = useState<string>('coir_pots');
   const [nurseryLocation, setNurseryLocation] = useState<string>('');
@@ -24,13 +34,28 @@ export const DealerPortal: React.FC = () => {
   const selected = dealerPrices[productType];
   const totalPrice = selected.discount * (targetUnits / 10); // Pack of 10-12 equivalents
 
-  const handleOrderSubmit = (e: React.FormEvent) => {
+  const handleOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nurseryLocation) {
       addToast('Please confirm your registered nursery location.', 'error');
       return;
     }
-    addToast(`Dealer inquiry for ${targetUnits} units of ${selected.name} logged. Our dispatch center will issue a commercial invoice.`, 'success');
+    setSending(true);
+    try {
+      await AdminService.submitContactMessage({
+        name: user?.name || 'Dealer enquiry',
+        ...contactFields(contact),
+        message: `Dealer order enquiry: ${targetUnits} units of ${selected.name}. Address: ${nurseryLocation}`,
+        type: 'dealer',
+        volumeEstimate: `${targetUnits} units`,
+      });
+      addToast('Your dealer enquiry was sent. Our team will contact you.', 'success');
+      setNurseryLocation('');
+    } catch (err: any) {
+      addToast(err?.message || 'Your enquiry was not sent. Please try again.', 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -41,11 +66,15 @@ export const DealerPortal: React.FC = () => {
           <Building className="w-6 h-6" />
         </div>
         <h1 className="font-serif font-bold text-3xl md:text-4xl text-nature-900 dark:text-nature-400">
-          {cmsData?.heroTitle ? <span dangerouslySetInnerHTML={{ __html: cmsData.heroTitle }} /> : 'Regional Dealer Desk'}
+          {intro?.data.title || 'Regional Dealer Desk'}
         </h1>
-        <p className="text-xs md:text-sm text-charcoal-500 leading-relaxed">
-          {cmsData?.heroSubtitle ? cmsData.heroSubtitle : 'Access factory direct bulk catalogs, configure regional nursery allocations, and log custom sizing orders for Sindulis coir products.'}
-        </p>
+        {intro?.data.content ? (
+          <div className="text-xs md:text-sm text-charcoal-500 leading-relaxed" dangerouslySetInnerHTML={{ __html: safeHtml(intro.data.content) }} />
+        ) : (
+          <p className="text-xs md:text-sm text-charcoal-500 leading-relaxed">
+            Access factory direct bulk catalogs, configure regional nursery allocations, and log custom sizing orders for Sindulis coir products.
+          </p>
+        )}
       </div>
 
       {/* Grid: Prices & Dynamic Calculator */}
@@ -139,8 +168,21 @@ export const DealerPortal: React.FC = () => {
               </div>
             </div>
 
+            <label className="block space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-500">Your phone number or email</span>
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                className="w-full px-4 py-3 bg-slate-50 dark:bg-charcoal-950 border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none text-xs text-charcoal-950 dark:text-white"
+              />
+            </label>
+
             <button
               type="submit"
+              disabled={sending}
               className="px-6 py-4 bg-nature-700 hover:bg-nature-800 text-white rounded-xl text-xs font-bold shadow-md transition-all w-full cursor-pointer flex items-center justify-center gap-2 hover:scale-105 active:scale-95 transition-all duration-300 ease-out shadow-md hover:shadow-nature-700/30"
             >
               <span>Transmit Commercial Invoice Request</span>
@@ -149,6 +191,8 @@ export const DealerPortal: React.FC = () => {
           </form>
         </div>
       </div>
+
+      {pageSections.filter((s) => s !== intro).map((s) => <CMSSectionBlock key={s.id} section={s} />)}
     </div>
   );
 };
@@ -156,7 +200,9 @@ export const DealerPortal: React.FC = () => {
 
 // DISTRIBUTOR PORTAL COMPONENT
 export const DistributorPortal: React.FC = () => {
-  const { addToast } = useApp();
+  const { user, addToast } = useApp();
+  const [contact, setContact] = useState(user?.phone || user?.email || '');
+  const [sending, setSending] = useState(false);
   const [containerCount, setContainerCount] = useState<number>(1);
   const [exportDestination, setExportDestination] = useState<string>('NL_ROT');
   const [requiresPhytoCertificate, setRequiresPhytoCertificate] = useState<boolean>(true);
@@ -171,9 +217,23 @@ export const DistributorPortal: React.FC = () => {
   const selectedDest = destinations[exportDestination];
   const cargoFreightTotal = containerCount * selectedDest.portFee;
 
-  const handleContainerBooking = (e: React.FormEvent) => {
+  const handleContainerBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    addToast(`Distributor export inquiry logged for ${containerCount}x FCL Container bound for ${selectedDest.name}. Director Tagore Subhash Maguluri will dispatch the technical export prospectus.`, 'success');
+    setSending(true);
+    try {
+      await AdminService.submitContactMessage({
+        name: user?.name || 'Distributor enquiry',
+        ...contactFields(contact),
+        message: `Export enquiry: ${containerCount} container(s) to ${selectedDest.name}. Phytosanitary certificate: ${requiresPhytoCertificate ? 'yes' : 'no'}.`,
+        type: 'distributor',
+        volumeEstimate: `${containerCount} container(s)`,
+      });
+      addToast('Your export enquiry was sent. Our team will contact you.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Your enquiry was not sent. Please try again.', 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -291,8 +351,21 @@ export const DistributorPortal: React.FC = () => {
               </div>
             </div>
 
+            <label className="block space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-500">Your phone number or email</span>
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                className="w-full px-4 py-3 bg-slate-50 dark:bg-charcoal-950 border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none text-xs text-charcoal-950 dark:text-white"
+              />
+            </label>
+
             <button
               type="submit"
+              disabled={sending}
               className="px-6 py-4 bg-nature-700 hover:bg-nature-800 text-white rounded-xl text-xs font-bold shadow-md transition-all w-full cursor-pointer flex items-center justify-center gap-2 hover:scale-105 active:scale-95 transition-all duration-300 ease-out shadow-md hover:shadow-nature-700/30"
             >
               <span>Request Pro-Forma Invoice & Technical Specs</span>

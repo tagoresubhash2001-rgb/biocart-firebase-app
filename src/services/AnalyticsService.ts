@@ -436,11 +436,13 @@ export class AnalyticsService {
       byOrder.set(so.orderNumber, { commission: cur.commission + m.commissionPaise, net: cur.net + m.itemsPaise - m.sellerCouponPaise - m.biocartCouponPaise });
     }
 
-    for (const order of orders.filter(isConfirmedOrder)) {
-      const orderDate = order.createdAt?.seconds 
-        ? new Date(order.createdAt.seconds * 1000)
-        : new Date(order.createdAt || 0);
+    // The chart reads left to right in time, so orders are taken oldest first.
+    const timed = orders.filter(isConfirmedOrder)
+      .map((order) => ({ order, orderDate: order.createdAt?.seconds ? new Date(order.createdAt.seconds * 1000) : new Date(order.createdAt || 0) }))
+      .sort((a, b) => a.orderDate.getTime() - b.orderDate.getTime());
+    if (dimension === 'hourly') timed.sort((a, b) => a.orderDate.getHours() - b.orderDate.getHours());
 
+    for (const { order, orderDate } of timed) {
       const time = orderDate.getTime();
       if (time < startTime || time > endTime) continue;
 

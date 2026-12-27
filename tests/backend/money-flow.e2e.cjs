@@ -536,6 +536,41 @@ const ledger = () => [...store.entries()].filter(([k]) => k.startsWith('financia
   const pubNow = await call('reviewVendorCatalogProduct', ADMIN, { submissionId: SUB, action: 'publish' });
   check('FEE-09', 'After payment the fee no longer blocks publishing', pubNow.ok || !/onboarding fee/.test(pubNow.err), pubNow.ok ? 'published' : pubNow.err);
 
+  // ---------- pack sizes ----------
+  const BUYER = tok('cust3');
+  P('compost', 'Vermicompost', 149, vamsi, { weightVariants: ['1 kg', '5 kg'], selectedVariant: '1 kg', sizePrices: [{ size: '1 kg', price: 149, mrp: 199 }, { size: '5 kg', price: 599 }] });
+  P('oldsizes', 'Old Sizes', 149, vamsi, { weightVariants: ['1 kg', '5 kg', '10 kg'], selectedVariant: '1 kg' });
+  const sized = await call('quoteOrder', null, { items: [{ productId: 'compost', quantity: 1, variant: '1 kg' }, { productId: 'compost', quantity: 2, variant: '5 kg' }] });
+  check('SIZE-01', 'Each pack size has its own price: 1 × ₹149 + 2 × ₹599 = ₹1,347', sized.data?.subtotal === 1347, `subtotal=${sized.data?.subtotal} err=${sized.err || ''}`);
+  const tooMany = await call('quoteOrder', null, { items: [{ productId: 'compost', quantity: 3, variant: '1 kg' }, { productId: 'compost', quantity: 3, variant: '5 kg' }] });
+  check('SIZE-02', 'All sizes of a product share its stock (6 wanted, 5 left)', !tooMany.ok || tooMany.data?.items?.some((i) => i.available === false), tooMany.err || JSON.stringify(tooMany.data));
+  const oldBig = await call('createOrder', BUYER, { items: [{ productId: 'oldsizes', quantity: 1, variant: '10 kg' }], shippingAddress: ADDR, paymentMethod: 'cashfree', checkoutId: 'chk_size_01' });
+  const oldLine = oldBig.ok ? vendorOrder(oldBig.data.orderId, vamsi)?.items?.[0] : null;
+  check('SIZE-03', 'A 10 kg pack is never sold at the 1 kg price', !oldBig.ok || !/10/.test(String(oldLine?.variant)), oldBig.err || `sold as ${oldLine?.variant}`);
+  if (oldBig.ok) await call('cancelOrder', BUYER, { orderId: oldBig.data.orderId, reason: 'test' });
+
+  // ---------- cancel, late payment, refund status ----------
+  const noMail = await call('createOrder', tok('cust2', { email_verified: false }), { items: [{ productId: 'rice', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cashfree', checkoutId: 'chk_nomail_1' });
+  check('ORDER-EMAIL', 'A shopper whose email is not verified can order', noMail.ok, noMail.err || noMail.data?.orderId);
+  await call('cancelOrder', tok('cust2'), { orderId: noMail.data?.orderId, reason: 'test' });
+  const oLate = await call('createOrder', BUYER, { items: [{ productId: 'rice', quantity: 1 }], shippingAddress: ADDR, paymentMethod: 'cashfree', checkoutId: 'chk_late_001' });
+  const lateId = oLate.data.orderId;
+  await call('createCashfreeOrder', BUYER, { orderId: lateId });
+  await call('cancelOrder', BUYER, { orderId: lateId, reason: 'Changed mind' });
+  const closed = cf.orders[lateId].order_status;
+  const linesBefore = ledger().length;
+  cf.orders[lateId].order_status = 'PAID';
+  await call('verifyCashfreePayment', BUYER, { orderId: lateId });
+  const lateRefunds = Object.values(cf.refunds).filter((x) => get(`refunds/${x.refund_id}`)?.orderId === lateId);
+  check('LATE-PAY', 'Cancelling closes the payment page; money that still arrives is refunded in full and the order stays cancelled',
+    closed === 'TERMINATED' && get(`orders/${lateId}`).status === 'cancelled' && lateRefunds.length === 1 && lateRefunds[0].refund_amount === cf.orders[lateId].order_amount && !ledger().slice(linesBefore).some((e) => e.entryType === 'vendor_sale_credit'),
+    `closed=${closed} status=${get(`orders/${lateId}`).status}/${get(`orders/${lateId}`).paymentStatus} refunds=${lateRefunds.map((r) => r.refund_amount)}`);
+  const cancelledPaid = get(`orders/${o3.data.orderId}`);
+  const rid = refund3.refund_id;
+  const evt3 = { type: 'REFUND_STATUS_WEBHOOK', event_time: 't3', data: { refund: { refund_id: rid, order_id: o3.data.orderId, refund_status: 'SUCCESS', cf_refund_id: 'CFR3' } } };
+  await http('cashfreePaymentWebhook', evt3, signCf(evt3));
+  check('REFUND-STATUS', '"Refunded" is shown only after Cashfree confirms; until then "refund_pending"', cancelledPaid.paymentStatus === 'refund_pending' && get(`orders/${o3.data.orderId}`).paymentStatus === 'refunded', `${cancelledPaid.paymentStatus} → ${get(`orders/${o3.data.orderId}`).paymentStatus}`);
+
   // ---------- screens = server ----------
   // The admin and seller screens calculate from the same documents; their totals must equal the server's books.
   const bundle = require('esbuild').buildSync({ stdin: { contents: "export * from './src/utils/sellerMoney'; export * from './src/services/AnalyticsService';", resolveDir: path.join(__dirname, '..', '..') }, bundle: true, write: false, format: 'cjs', platform: 'node' });

@@ -42,7 +42,7 @@ export const VendorCatalogueAssignmentModal: React.FC<VendorCatalogueAssignmentM
     const unsubProducts = AdminService.subscribeToProducts((prods) => {
       setAllProducts(prods);
       setLoading(false);
-    });
+    }, undefined, true);
 
     const unsubAssignments = AdminService.subscribeToVendorAssignments(vendor.id, (list) => {
       setAssignments(list);

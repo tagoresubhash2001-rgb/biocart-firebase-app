@@ -213,8 +213,9 @@ export function bookShippingReversal(t: Transaction, refundId: string, orderId: 
   t.set(companyRef(), { shippingIncomePaise: FieldValue.increment(-shippingPaise), updatedAt: nowIso() }, { merge: true });
 }
 
-export function bookCustomerRefund(t: Transaction, refundId: string, orderId: string, amountPaise: number) {
-  t.set(companyRef(), {
+export function bookCustomerRefund(t: Transaction, refundId: string, orderId: string, amountPaise: number, saleBooked: boolean) {
+  // Money for an order that was already closed was never booked as a sale, so sending it back is no loss in the totals.
+  if (saleBooked) t.set(companyRef(), {
     customerRefundsPaise: FieldValue.increment(amountPaise),
     updatedAt: nowIso(),
   }, { merge: true });

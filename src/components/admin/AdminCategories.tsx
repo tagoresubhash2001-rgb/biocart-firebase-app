@@ -65,7 +65,7 @@ export const AdminCategories: React.FC = () => {
 
     const unsubProd = AdminService.subscribeToProducts((list) => {
       setProducts(list);
-    });
+    }, undefined, true);
 
     return () => {
       unsubCat();

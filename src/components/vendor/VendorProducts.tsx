@@ -9,6 +9,8 @@ import { useVendor } from '../../hooks/useVendor';
 import { useApp } from '../../context/AppContext';
 import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
 import { QuantityFields } from '../ui/QuantityFields';
+import { SizePriceFields } from '../ui/SizePriceFields';
+import { withSizeFields } from '../../utils/productSizes';
 import { formatQuantity } from '../../utils/productText';
 import { 
   Package, 
@@ -103,8 +105,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
       benefits: ['Promotes root health'],
       usageInstructions: ['Apply to topsoil once a month'],
       ingredients: ['Organic Biomass'],
-      weightVariants: ['1kg', '5kg'],
-      selectedVariant: '1kg',
+      weightVariants: [],
+      selectedVariant: '',
       stockStatus: 'In Stock',
       inStock: true,
       badge: 'Best Seller',
@@ -152,7 +154,7 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
       const resolvedVendorId = vendorId || userProfile?.uid || firebaseUser?.uid || editingProduct.vendorId || 'biocart';
       const isNew = !editingProduct.id;
       const productPayload = {
-        ...editingProduct,
+        ...withSizeFields(editingProduct),
         ...(images ? { image: images[0], images } : {}),
         vendorId: resolvedVendorId,
         name: editingProduct.name.trim(),
@@ -476,6 +478,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                   <input
                     type="number"
                     required
+                    disabled={!!editingProduct.sizePrices?.length}
+                    title={editingProduct.sizePrices?.length ? 'Set by the first pack size below' : undefined}
                     value={editingProduct.price || 0}
                     onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
                     className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 font-semibold"
@@ -487,6 +491,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                   <input
                     type="number"
                     required
+                    disabled={!!editingProduct.sizePrices?.length}
+                    title={editingProduct.sizePrices?.length ? 'Set by the first pack size below' : undefined}
                     value={editingProduct.mrp || 0}
                     onChange={(e) => setEditingProduct({ ...editingProduct, mrp: Number(e.target.value) })}
                     className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500"
@@ -499,6 +505,8 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                 onChange={(patch) => setEditingProduct({ ...editingProduct, ...(patch as any) })}
                 required={!editingProduct.id}
               />
+
+              <SizePriceFields value={editingProduct} onChange={(patch) => setEditingProduct({ ...editingProduct, ...patch })} />
 
               <ParcelFields
                 value={editingProduct as any}

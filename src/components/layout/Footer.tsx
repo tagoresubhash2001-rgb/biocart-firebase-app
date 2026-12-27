@@ -28,11 +28,18 @@ export const Footer: React.FC = () => {
     return () => unsub();
   }, []);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const [subscribeState, setSubscribeState] = useState<'' | 'busy' | 'failed'>('');
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newsletterEmail.trim()) {
+    if (!newsletterEmail.trim()) return;
+    setSubscribeState('busy');
+    try {
+      await AdminService.subscribeNewsletter(newsletterEmail);
       setIsSubscribed(true);
       setNewsletterEmail('');
+      setSubscribeState('');
+    } catch {
+      setSubscribeState('failed');
     }
   };
 
@@ -167,7 +174,7 @@ export const Footer: React.FC = () => {
                   className="p-4 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-500/20 text-emerald-800 dark:text-emerald-400 rounded-[16px] text-center font-sans font-bold text-sm animate-fadeIn" 
                   id="newsletter-success"
                 >
-                  🌱 Welcome to the family! Check your inbox for your first guide.
+                  🌱 Welcome to the family! You are on the BioCart newsletter list.
                 </div>
               ) : (
                 <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-3" id="newsletter-form">
@@ -182,6 +189,7 @@ export const Footer: React.FC = () => {
                   />
                   <button
                     type="submit"
+                    disabled={subscribeState === 'busy'}
                     className="px-6 py-3.5 bg-[#004643] hover:bg-[#003532] text-white font-bold text-sm rounded-[16px] transition-all flex items-center justify-center gap-2 shadow-md hover:scale-[1.02] active:scale-95 cursor-pointer !text-white"
                     id="newsletter-submit-btn"
                   >
@@ -189,6 +197,9 @@ export const Footer: React.FC = () => {
                     <Send className="w-4 h-4 text-white" />
                   </button>
                 </form>
+              )}
+              {subscribeState === 'failed' && (
+                <p className="mt-2 text-xs font-semibold text-rose-600" role="alert">Your email could not be saved. Please check the connection and try again.</p>
               )}
               <p className="text-[11px] text-charcoal-400 dark:text-slate-500 mt-3 text-center lg:text-left font-sans font-medium">
                 No spam. Unsubscribe anytime. We respect your digital privacy.

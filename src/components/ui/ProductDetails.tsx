@@ -6,6 +6,7 @@ import { isThemedImage } from '../../utils/imageTheme';
 import { optimizedImage, retryOriginal } from '../../utils/optimizedImage';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { useDeliveryText } from '../../hooks/useDeliveryText';
 import { 
   Heart, Star, ShoppingBag, Leaf, 
   Ruler, Sparkles, BookOpen, MessageSquare, 
@@ -18,8 +19,10 @@ import { Product } from '../../types';
 import { ProductCard } from './ProductCard';
 import { isPubliclyVisible } from '../../utils/productVisibility';
 import { productQuantityLabel } from '../../utils/productText';
+import { defaultSize, sellableSizes, sizePricing } from '../../utils/productSizes';
 
 export const ProductDetails: React.FC = () => {
+  const deliveryText = useDeliveryText();
   const {
     activeProductDetails,
     setActiveProductDetails,
@@ -87,7 +90,7 @@ export const ProductDetails: React.FC = () => {
     if (activeProductDetails) {
       setActiveImageIdx(0);
       setQuantity(1);
-      setSelectedVariant(activeProductDetails.weightVariants?.[0] || '');
+      setSelectedVariant(defaultSize(activeProductDetails));
       setActiveTab('overview');
       setIsHoverZoomed(false);
       setIsLightboxOpen(false);
@@ -95,7 +98,9 @@ export const ProductDetails: React.FC = () => {
       setExpandedFaqIdx(null);
       setDeliveryEstimated(null);
     }
-  }, [activeProductDetails]);
+    // Only when another product opens: a live price or stock update must not undo the shopper's choices.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProductDetails?.id]);
 
   // Gallery image array normalized
   const product = activeProductDetails;
@@ -224,14 +229,13 @@ export const ProductDetails: React.FC = () => {
     setZoomPos({ x, y });
   };
 
+  const sizes = sellableSizes(product);
+  const pricing = sizePricing(product, selectedVariant);
+  const quantityLabel = sizes.length > 1 ? selectedVariant : productQuantityLabel(product);
+
   const handleAddToCart = () => {
-    const productWithVariant = {
-      ...product,
-      name: selectedVariant ? `${product.name} (${selectedVariant})` : product.name
-    };
-    addToCart(productWithVariant, quantity);
+    addToCart(product, quantity, selectedVariant);
     setQuantity(1);
-    addToast(`Added ${quantity} item(s) to your cart`, 'success');
   };
 
   const handleBuyNow = () => {
@@ -346,7 +350,7 @@ export const ProductDetails: React.FC = () => {
                       e.stopPropagation();
                       setActiveImageIdx((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
                     }}
-                    className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 dark:bg-charcoal-900/90 text-charcoal-800 dark:text-white shadow-md hover:bg-white transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 dark:bg-charcoal-900/90 text-charcoal-800 dark:text-white shadow-md hover:bg-white transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
                     aria-label="Previous image"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -357,7 +361,7 @@ export const ProductDetails: React.FC = () => {
                       e.stopPropagation();
                       setActiveImageIdx((prev) => (prev + 1) % galleryImages.length);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 dark:bg-charcoal-900/90 text-charcoal-800 dark:text-white shadow-md hover:bg-white transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 dark:bg-charcoal-900/90 text-charcoal-800 dark:text-white shadow-md hover:bg-white transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
                     aria-label="Next image"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -454,38 +458,38 @@ export const ProductDetails: React.FC = () => {
           <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-charcoal-800/30 border border-slate-100 dark:border-white/5 space-y-1">
             <div className="flex items-baseline gap-3">
               <span className="text-3xl sm:text-4xl font-display font-extrabold text-charcoal-950 dark:text-white">
-                ₹{product.price}
+                ₹{pricing.price}
               </span>
-              {product.mrp && product.mrp > product.price && (
+              {pricing.mrp > pricing.price && (
                 <span className="text-base sm:text-lg text-slate-400 line-through font-medium">
-                  ₹{product.mrp}
+                  ₹{pricing.mrp}
                 </span>
               )}
-              {product.discount ? (
+              {pricing.discount ? (
                 <span className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 text-xs font-bold px-2.5 py-1 rounded-lg">
-                  {product.discount}% OFF
+                  {pricing.discount}% OFF
                 </span>
               ) : null}
             </div>
-            {productQuantityLabel(product) && (
+            {quantityLabel && (
               <p className="text-sm font-semibold text-slate-600 dark:text-slate-300" data-testid="product-quantity">
-                Quantity: {productQuantityLabel(product)}
+                Quantity: {quantityLabel}
               </p>
             )}
             <p className="text-[11px] text-slate-500">
-              Inclusive of all taxes. Free shipping on orders of ₹1,499 and above.
+              Inclusive of all taxes. {deliveryText}
             </p>
           </div>
 
           {/* Pack / Weight Variants */}
-          {product.weightVariants && product.weightVariants.length > 0 && (
+          {sizes.length > 0 && (
             <div className="space-y-2 border-t border-slate-150 dark:border-white/5 pt-4" id="variants-container">
               <div className="flex justify-between items-center text-xs">
                 <span className="font-bold uppercase tracking-wider text-slate-400">Available Pack Size:</span>
                 <span className="font-semibold text-nature-700 dark:text-nature-400">{selectedVariant}</span>
               </div>
               <div className="flex flex-wrap gap-2">
-                {product.weightVariants.map((variant) => (
+                {sizes.map((variant) => (
                   <button
                     key={variant}
                     onClick={() => setSelectedVariant(variant)}
@@ -539,7 +543,7 @@ export const ProductDetails: React.FC = () => {
                 id="details-add-to-cart-cta"
               >
                 <ShoppingBag className="w-4.5 h-4.5" />
-                <span>Add to Cart • ₹{product.price * quantity}</span>
+                <span>Add to Cart • ₹{+(pricing.price * quantity).toFixed(2)}</span>
               </button>
 
               {/* Buy Now Direct Button */}

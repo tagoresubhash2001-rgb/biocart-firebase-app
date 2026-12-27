@@ -99,11 +99,11 @@ export class AuthService {
 
   static async resolveAuthenticatedIdentity(
     portalIntent: PortalIntent,
-    extra?: { name?: string; firmName?: string; source?: string }
+    extra?: { name?: string; firmName?: string; source?: string; becomeSeller?: boolean }
   ): Promise<ResolvedIdentityResponse> {
     const user = auth.currentUser;
     if (!user) throw new Error('User is not authenticated.');
-    const key = `${user.uid}:${portalIntent}`;
+    const key = `${user.uid}:${portalIntent}${extra?.becomeSeller ? ':become' : ''}`;
     const existingPromise = AuthService.inFlightResolve.get(key);
     if (existingPromise) {
       return existingPromise;
@@ -118,6 +118,7 @@ export class AuthService {
         ...(extra?.name ? { name: extra.name } : {}),
         ...(extra?.firmName ? { firmName: extra.firmName } : {}),
         ...(extra?.source ? { source: extra.source } : {}),
+        ...(extra?.becomeSeller ? { becomeSeller: true } : {}),
       });
       return res.data;
     })().finally(() => {

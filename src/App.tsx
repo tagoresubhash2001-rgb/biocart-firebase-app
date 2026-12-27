@@ -17,8 +17,9 @@ import { CheckoutModal } from './components/ui/CheckoutModal';
 import { SEOManager } from './components/ui/SEOManager';
 import { BioCartLogo } from './components/ui/BioCartLogo';
 import { BioCartLoader } from './components/ui/BioCartLoader';
-import { GenericCMSPage } from './pages/GenericCMSPage';
+import { usePageCMS } from './hooks/usePageCMS';
 
+const GenericCMSPage = lazy(() => import('./pages/GenericCMSPage').then(m => ({ default: m.GenericCMSPage })));
 const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })));
 const About = lazy(() => import('./pages/About').then(m => ({ default: m.About })));
 const Shop = lazy(() => import('./pages/Shop').then(m => ({ default: m.Shop })));
@@ -34,6 +35,13 @@ const VendorConsole = lazy(() => import('./components/vendor/VendorConsole'));
 const Blogs = lazy(() => import('./pages/Blogs').then(m => ({ default: m.BlogsPage })));
 const VendorOnboarding = lazy(() => import('./pages/VendorOnboarding').then(m => ({ default: m.VendorOnboarding })));
 const PortalLoginPage = lazy(() => import('./pages/PortalLoginPages').then(m => ({ default: m.PortalLoginPage })));
+
+/** A page with its own design. Once an admin publishes their version, or takes the page off, that is shown instead. */
+const DesignedPage: React.FC<{ pageId: string; keepDesign?: boolean; children: React.ReactNode }> = ({ pageId, keepDesign, children }) => {
+  const { customised, hidden, loading } = usePageCMS(pageId);
+  if (loading) return <div className="flex-grow flex items-center justify-center min-h-[50vh]"><BioCartLoader message="Loading content..." size="md" /></div>;
+  return hidden || (customised && !keepDesign) ? <GenericCMSPage pageId={pageId} /> : <>{children}</>;
+};
 
 const AppContent: React.FC = () => {
   const { currentTab, subView } = useApp();
@@ -61,7 +69,7 @@ const AppContent: React.FC = () => {
                 if (subView === 'admin' || currentTab === 'admin' as any) return <AdminConsole />;
                 if (subView === 'vendor' || currentTab === 'vendor' as any) return <VendorConsole />;
                 if (subView === 'dashboard' || currentTab === 'dashboard' as any) return <Dashboard />;
-                if (subView === 'dealer-portal' || currentTab === 'dealer-portal' as any) return <DealerPortal />;
+                if (subView === 'dealer-portal' || currentTab === 'dealer-portal' as any) return <DesignedPage pageId="dealer-portal" keepDesign><DealerPortal /></DesignedPage>;
                 if (subView === 'distributor-portal' || currentTab === 'distributor-portal' as any) return <DistributorPortal />;
                 if (subView === '404' || currentTab === '404' as any) return <NotFoundPage />;
 
@@ -69,10 +77,10 @@ const AppContent: React.FC = () => {
                 case 'home': return <Home />;
                 case 'about':
                 case 'about-us':
-                  return <About />;
+                  return <DesignedPage pageId="about-us"><About /></DesignedPage>;
                 case 'contact':
                 case 'contact-us':
-                  return <Contact />;
+                  return <DesignedPage pageId="contact-us"><Contact /></DesignedPage>;
                 case 'shop': return <Shop />;
                 case 'product-details': return <ProductDetails />;
                 case 'blogs':

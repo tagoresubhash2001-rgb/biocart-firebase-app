@@ -5,6 +5,7 @@ import { functions } from '../../config/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { cartLineKey } from '../../utils/productSizes';
 import { X, ShoppingBag, Trash2, ArrowRight, ShieldCheck, CreditCard, Sparkles, CheckCircle2, MapPin, Truck, AlertCircle, Check, RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
 import { AddressService } from '../../services/AddressService';
 import { AddressEntity } from '../../types/backend';
@@ -157,6 +158,7 @@ export const CheckoutModal: React.FC = () => {
 
     const payloadItems = cart.map(item => ({
       productId: item.id,
+      variant: item.cartSize || undefined,
       quantity: item.quantityInCart || 1
     }));
 
@@ -203,7 +205,7 @@ export const CheckoutModal: React.FC = () => {
     setCreatedOrderId('');
     setCheckoutId(newCheckoutId());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(cart.map((c) => [c.id, c.quantityInCart])), appliedCoupon?.code]);
+  }, [JSON.stringify(cart.map((c) => [c.id, c.cartSize, c.quantityInCart])), appliedCoupon?.code]);
 
   // Back from Cashfree's page (phones pay on a full page so that PhonePe, Google Pay and Paytm can open).
   useEffect(() => {
@@ -379,7 +381,7 @@ export const CheckoutModal: React.FC = () => {
         const createOrderFn = httpsCallable<any, { orderId: string; reused?: boolean }>(functions, 'createOrder');
         const resp = await createOrderFn({
           checkoutId,
-          items: cart.map((item) => ({ productId: item.id, quantity: item.quantityInCart || 1 })),
+          items: cart.map((item) => ({ productId: item.id, variant: item.cartSize || undefined, quantity: item.quantityInCart || 1 })),
           shippingAddress: address,
           billingAddress: address,
           paymentMethod,
@@ -514,7 +516,7 @@ export const CheckoutModal: React.FC = () => {
                     <div className="flex-grow overflow-y-auto space-y-4 pr-1 max-h-[50vh]">
                       {cart.map((item) => (
                         <div
-                          key={item.id}
+                          key={cartLineKey(item)}
                           className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-charcoal-800/40 rounded-2xl border border-slate-150 dark:border-white/5"
                         >
                           <img
@@ -533,7 +535,7 @@ export const CheckoutModal: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <div className="flex items-center border border-slate-200 dark:border-white/10 rounded-lg bg-white dark:bg-charcoal-900 p-0.5">
                                 <button
-                                  onClick={() => updateCartQuantity(item.id, (item.quantityInCart || 0) - 1)}
+                                  onClick={() => updateCartQuantity(cartLineKey(item), (item.quantityInCart || 0) - 1)}
                                   className="w-6 h-6 flex items-center justify-center text-xs text-charcoal-600 dark:text-white rounded hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                                 >
                                   -
@@ -542,7 +544,7 @@ export const CheckoutModal: React.FC = () => {
                                   {item.quantityInCart}
                                 </span>
                                 <button
-                                  onClick={() => updateCartQuantity(item.id, (item.quantityInCart || 0) + 1)}
+                                  onClick={() => updateCartQuantity(cartLineKey(item), (item.quantityInCart || 0) + 1)}
                                   className="w-6 h-6 flex items-center justify-center text-xs text-charcoal-600 dark:text-white rounded hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                                 >
                                   +
@@ -551,7 +553,7 @@ export const CheckoutModal: React.FC = () => {
                             </div>
                           </div>
                           <button
-                            onClick={() => removeFromCart(item.id)}
+                            onClick={() => removeFromCart(cartLineKey(item))}
                             className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />

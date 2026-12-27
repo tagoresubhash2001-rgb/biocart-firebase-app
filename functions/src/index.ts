@@ -66,7 +66,8 @@ export const provisionBioCartOwner = onCall({ region: 'asia-southeast1' }, async
       createdAt: now,
       updatedAt: now
     });
-  } else {
+  } else if (!biocartVendorSnap.data()?.ownerUid) {
+    // Never move an existing store to another login; only fill in an owner that is missing.
     await biocartVendorRef.update({
       ownerUid: request.auth.uid,
       ownerName: displayName,
@@ -91,7 +92,7 @@ export const provisionBioCartOwner = onCall({ region: 'asia-southeast1' }, async
       createdAt: now,
       updatedAt: now
     });
-  } else {
+  } else if (!biocartWalletSnap.data()?.ownerUid) {
     await biocartWalletRef.update({
       ownerUid: request.auth.uid,
       updatedAt: now
@@ -382,11 +383,15 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
   if (!isAdminUser) {
     // Non-admin vendor: strictly allowlist editable keys (same list as firestore.rules)
     const contentKeys = [
-      'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant',
+      'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant', 'sizePrices',
       'category', 'categoryId', 'subCategory', 'sku', 'features', 'benefits', 'usageInstructions', 'howToUse', 'ingredients',
       'materials', 'dimensions', 'badge', 'faqs', 'tags', 'unit', 'weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'hsnCode', 'minOrderQuantity', 'maxOrderQuantity',
       'quantityLabel', 'netQuantity', 'netUnit', 'seoTitle', 'seoDescription',
     ];
+    if ('sizePrices' in updates) {
+      const { cleanSizePrices } = await import('./sizes');
+      try { updates.sizePrices = cleanSizePrices(updates.sizePrices); } catch (e: any) { throw new HttpsError('invalid-argument', e.message); }
+    }
     // Net quantity: keep the shown label in step with the number + unit the vendor typed.
     if ((updates.netQuantity !== undefined && updates.netQuantity !== null && updates.netQuantity !== '') || (updates.netUnit !== undefined && updates.netUnit !== null && updates.netUnit !== '')) {
       const { formatQuantity, normalizeUnit } = await import('./productText');
@@ -416,6 +421,22 @@ export const submitProductChange = onCall({ region: 'asia-southeast1' }, async (
       const before = new Set((Array.isArray(prodData.weightVariants) ? prodData.weightVariants : []).map((x: any) => String(x)));
       const next = Array.isArray(cleanUpdates.weightVariants) ? cleanUpdates.weightVariants.map((x: any) => String(x)) : [];
       if (next.length && next.every((x: string) => before.has(x))) directKeys.push('weightVariants', 'selectedVariant'); // only removing / reordering sizes
+    }
+    if (isLive && 'sizePrices' in cleanUpdates) {
+      // A new price for a size already on sale applies at once, like the normal price; a new size waits for review.
+      const { sellableSizes } = await import('./sizes');
+      const onSale = new Set(sellableSizes(prodData));
+      if (cleanUpdates.sizePrices.every((x: any) => onSale.has(x.size))) directKeys.push('sizePrices');
+    }
+    if (('price' in cleanUpdates || 'mrp' in cleanUpdates) && !('sizePrices' in updates)) {
+      // The seller app sends only the main price: keep the main size's own price in step with it.
+      const { sizePriceList, defaultSize } = await import('./sizes');
+      const list = sizePriceList(prodData);
+      const main = defaultSize(prodData);
+      if (list.some((x) => x.size === main)) {
+        cleanUpdates.sizePrices = list.map((x) => (x.size === main ? { ...x, price: Number(cleanUpdates.price ?? x.price), ...(Number(cleanUpdates.mrp) > 0 ? { mrp: Number(cleanUpdates.mrp) } : {}) } : x));
+        directKeys.push('sizePrices');
+      }
     }
     if (isLive) {
       const price = Number(cleanUpdates.price ?? prodData.price);

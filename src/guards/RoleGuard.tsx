@@ -182,7 +182,7 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles, fa
                 setUpgrading(true);
                 setUpgradeError(null);
                 try {
-                  await AuthService.resolveAuthenticatedIdentity('vendor');
+                  await AuthService.resolveAuthenticatedIdentity('vendor', { becomeSeller: true });
                   await refreshProfile();
                   setSubView(null);
                   setTab('vendor-onboarding');

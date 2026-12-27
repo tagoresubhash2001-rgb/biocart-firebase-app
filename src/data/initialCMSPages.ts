@@ -71,7 +71,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         order: 4,
         data: {
           eyebrow: 'Explore Curated Collections',
-          heading: 'Discover Pure Sustainability',
+          title: 'Discover Pure Sustainability',
           subtitle: defaultHomepageCMS.categoryDiscovery.subtitle,
           limit: 5
         }
@@ -116,11 +116,37 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         }
       },
       {
+        id: 'prod-featured',
+        type: 'product_carousel',
+        title: 'Home Gardening Essentials (Featured products)',
+        enabled: true,
+        order: 8,
+        data: {
+          title: defaultHomepageCMS.productSections.homeGardeningTitle,
+          tagline: defaultHomepageCMS.productSections.homeGardeningTagline,
+          filterType: 'featured',
+          categoryFilter: 'Potting Mix'
+        }
+      },
+      {
+        id: 'prod-recommended',
+        type: 'product_carousel',
+        title: 'Recommended For You (all products)',
+        enabled: true,
+        order: 9,
+        data: {
+          title: defaultHomepageCMS.productSections.recommendedTitle,
+          tagline: defaultHomepageCMS.productSections.recommendedTagline,
+          filterType: 'recommended',
+          categoryFilter: 'All'
+        }
+      },
+      {
         id: 'philosophy-1',
         type: 'brand_philosophy',
         title: 'Ecological Vision & Philosophy',
         enabled: true,
-        order: 8,
+        order: 10,
         data: {
           eyebrow: 'Our Ecological Vision',
           title: defaultHomepageCMS.philosophy.title,
@@ -139,7 +165,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         type: 'lifestyle_bento',
         title: 'Modern Homes & Lifestyle Bento Grid',
         enabled: true,
-        order: 9,
+        order: 11,
         data: {
           eyebrow: 'Organic Living Spaces',
           title: 'Designed for Modern Homes',
@@ -158,7 +184,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         type: 'testimonials',
         title: 'Eco Advocates Testimonials',
         enabled: true,
-        order: 10,
+        order: 12,
         data: {
           eyebrow: 'The BioCart Circle',
           title: 'Endorsed by Eco Advocates',
@@ -171,10 +197,10 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         type: 'faq',
         title: 'Frequently Asked Questions',
         enabled: true,
-        order: 11,
+        order: 13,
         data: {
           eyebrow: 'Assistance Desk',
-          title: 'Frequently Queries',
+          title: 'Frequently Asked Questions',
           limit: 6
         }
       },
@@ -183,7 +209,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         type: 'newsletter',
         title: 'Join the BioCart Circular',
         enabled: true,
-        order: 12,
+        order: 14,
         data: {
           title: 'Join the BioCart Circular',
           description: defaultHomepageCMS.newsletter.description,
@@ -497,7 +523,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
             },
             {
               q: 'How long does delivery take and what are the shipping charges?',
-              a: 'Orders are dispatched within 24 to 48 hours of confirmation. Delivery across South India takes 2–3 business days, while Western, Northern, and Eastern destinations take 3–5 business days. Shipping is completely FREE on all orders of ₹1,499 and above. A nominal standard delivery fee of ₹99 applies to smaller orders.'
+              a: 'Orders are dispatched within 24 to 48 hours of confirmation. Delivery across South India takes 2–3 business days, while Western, Northern, and Eastern destinations take 3–5 business days. {delivery}'
             },
             {
               q: 'How can I track my active shipment?',
@@ -616,7 +642,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
         data: {
           features: [
             { title: '24-48 Hour Dispatch', desc: 'All confirmed orders are packed fresh and dispatched from our facilities within 1–2 business days.' },
-            { title: 'Free Pan-India Delivery', desc: 'Free express shipping on all domestic orders of ₹1,499 and above; ₹99 standard fee on smaller orders.' },
+            { title: 'Pan-India Delivery', desc: '{delivery}' },
             { title: '100% Recyclable Packaging', desc: 'Zero bubble wrap or single-use plastics — packed in biodegradable corrugated paper and organic jute ties.' }
           ]
         }
@@ -641,8 +667,8 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
               <li><strong>North-Eastern States & Remote Locations:</strong> 6 to 8 business days.</li>
             </ul>
 
-            <h3>3. Shipping Rates & Free Shipping Threshold</h3>
-            <p>We believe in transparent pricing without hidden checkout surcharges. Orders with a cart subtotal of <strong>₹1,499 or greater</strong> qualify for complimentary FREE express shipping nationwide. For orders below this threshold, a flat delivery fee of <strong>₹99</strong> is added at checkout.</p>
+            <h3>3. Delivery Charges</h3>
+            <p>We believe in transparent pricing without hidden checkout surcharges. <strong>{delivery}</strong></p>
 
             <h3>4. 100% Plastic-Free Packaging Commitment</h3>
             <p>In accordance with our ecological charter, BioCart uses zero non-biodegradable single-use plastic films. All parcels are packaged in FSC-certified corrugated boxes, cushioned with recycled paper shreds or natural coir fiber, and sealed using water-activated starch paper tape.</p>

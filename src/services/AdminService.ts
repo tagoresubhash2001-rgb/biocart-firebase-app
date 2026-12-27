@@ -12,6 +12,7 @@ import {
   query,
   orderBy,
   onSnapshot,
+  deleteField,
   limit
 , where } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -21,8 +22,21 @@ const storage = getStorage(app);
 
 import { Product, CategoryItem, BannerItem, VendorItem, Review, StoreSettings, AuditLog, AgentEntity, VendorProductAssignment } from '../types';
 import { SEED_PRODUCTS } from '../data/seedData';
+import { SECTIONS_VERSION } from '../utils/cmsSections';
 import { formatQuantity, normalizeUnit, buildSeoTitle, buildSeoDescription } from '../utils/productText';
 import { MASTER_CATEGORIES } from '../data/categoryCatalog';
+
+/** Sample ratings came with the first catalogue. Only ratings the server worked out from reviews are shown. */
+const realRating = (data: any) => (data.ratingUpdatedAt
+  ? { rating: Number(data.rating) || 0, reviewsCount: Number(data.reviewsCount) || 0 }
+  : { rating: 0, reviewsCount: 0 });
+
+interface SharedProducts {
+  unsub: (() => void) | null;
+  last: Product[] | null;
+  error: Error | null;
+  subs: Set<{ cb: (p: Product[]) => void; onError?: (e: Error) => void }>;
+}
 
 // Default Centralized BioCart Settings
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
@@ -79,18 +93,16 @@ export class AdminService {
    * sees the same up-to-date product list, and an admin change reaches all of them at once.
    * Subscribers are reference-counted; the Firestore listener closes when the last one leaves.
    */
-  private static productsShared: {
-    unsub: (() => void) | null;
-    last: Product[] | null;
-    error: Error | null;
-    subs: Set<{ cb: (p: Product[]) => void; onError?: (e: Error) => void }>;
-  } = { unsub: null, last: null, error: null, subs: new Set() };
+  private static productsShared: SharedProducts = { unsub: null, last: null, error: null, subs: new Set() };
+  private static allProductsShared: SharedProducts = { unsub: null, last: null, error: null, subs: new Set() };
 
+  /** Shoppers get the products on sale. `all` is for admin and staff screens, which also show drafts and hidden ones. */
   static subscribeToProducts(
     callback: (products: Product[]) => void,
-    onError?: (err: Error) => void
+    onError?: (err: Error) => void,
+    all = false
   ): () => void {
-    const shared = AdminService.productsShared;
+    const shared = all ? AdminService.allProductsShared : AdminService.productsShared;
     const sub = { cb: callback, onError };
     shared.subs.add(sub);
     if (shared.last) queueMicrotask(() => shared.subs.has(sub) && callback(shared.last!));
@@ -100,7 +112,8 @@ export class AdminService {
         (err) => {
           shared.error = err; shared.unsub = null; shared.last = null;
           shared.subs.forEach((s) => (s.onError ? s.onError(err) : s.cb([])));
-        }
+        },
+        all
       );
     }
     return () => {
@@ -116,10 +129,12 @@ export class AdminService {
 
   private static openProductsListener(
     callback: (products: Product[]) => void,
-    onError?: (err: Error) => void
+    onError?: (err: Error) => void,
+    all = false
   ): () => void {
     const productsRef = collection(db, 'products');
-    const q = query(productsRef);
+    // The rules let shoppers read active products only, so the query asks for just those.
+    const q = all ? query(productsRef) : query(productsRef, where('active', '==', true));
 
     const unsub = onSnapshot(q, (snapshot) => {
       const products: Product[] = [];
@@ -136,8 +151,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || docSnap.id,
-          rating: Number(data.rating) || 0,
-          reviewsCount: Number(data.reviewsCount) || 0,
+          ...realRating(data),
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
           description: data.description || '',
@@ -146,7 +160,7 @@ export class AdminService {
           benefits: Array.isArray(data.benefits) ? data.benefits : [],
           usageInstructions: Array.isArray(data.usageInstructions) ? data.usageInstructions : [],
           ingredients: Array.isArray(data.ingredients) ? data.ingredients : [],
-          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : ['1kg'],
+          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : [],
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
@@ -199,8 +213,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || docSnap.id,
-          rating: Number(data.rating) || 0,
-          reviewsCount: Number(data.reviewsCount) || 0,
+          ...realRating(data),
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
           description: data.description || '',
@@ -209,7 +222,7 @@ export class AdminService {
           benefits: Array.isArray(data.benefits) ? data.benefits : [],
           usageInstructions: Array.isArray(data.usageInstructions) ? data.usageInstructions : [],
           ingredients: Array.isArray(data.ingredients) ? data.ingredients : [],
-          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : ['1kg'],
+          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : [],
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
@@ -232,7 +245,7 @@ export class AdminService {
       }
 
       // Check if matches SKU via query
-      const q = query(collection(db, 'products'), where('sku', '==', productId), limit(1));
+      const q = query(collection(db, 'products'), where('sku', '==', productId), where('active', '==', true), limit(1));
       const querySnap = await getDocs(q);
       if (!querySnap.empty) {
         const foundDoc = querySnap.docs[0];
@@ -248,8 +261,7 @@ export class AdminService {
           mrp: Number(data.mrp) || Number(data.price) || 0,
           discount: Number(data.discount) || 0,
           sku: data.sku || foundDoc.id,
-          rating: Number(data.rating) || 0,
-          reviewsCount: Number(data.reviewsCount) || 0,
+          ...realRating(data),
           image: data.image || '',
           images: Array.isArray(data.images) && data.images.length > 0 ? data.images : (data.image ? [data.image] : []),
           description: data.description || '',
@@ -258,7 +270,7 @@ export class AdminService {
           benefits: Array.isArray(data.benefits) ? data.benefits : [],
           usageInstructions: Array.isArray(data.usageInstructions) ? data.usageInstructions : [],
           ingredients: Array.isArray(data.ingredients) ? data.ingredients : [],
-          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : ['1kg'],
+          weightVariants: Array.isArray(data.weightVariants) && data.weightVariants.length > 0 ? data.weightVariants : [],
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
@@ -485,16 +497,17 @@ export class AdminService {
         const d = docSnap.data();
         list.push({
           id: docSnap.id,
-          actorId: d.actorId || 'system',
-          actorEmail: d.actorEmail || 'system@biocart.in',
+          // Server functions write userId, resourceType and createdAt; the admin screens write the other names.
+          actorId: d.actorId || d.userId || 'system',
+          actorEmail: d.actorEmail || (d.userId ? `User ${String(d.userId).slice(0, 8)}` : 'BioCart system'),
           action: d.action || '',
-          entityType: d.entityType || 'product',
-          entityId: d.entityId || '',
-          timestamp: d.timestamp || new Date().toISOString(),
+          entityType: d.entityType || d.resourceType || 'system',
+          entityId: d.entityId || d.resourceId || '',
+          timestamp: d.timestamp || d.createdAt || '',
           details: d.details || {}
         });
       });
-      list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      list.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
       callback(list);
     }, (err) => { console.error('Audit logs subscription error:', err); callback([]); });
   }
@@ -616,8 +629,8 @@ export class AdminService {
       benefits: Array.isArray(product.benefits) ? product.benefits : [],
       usageInstructions: Array.isArray(product.usageInstructions) ? product.usageInstructions : [],
       ingredients: Array.isArray(product.ingredients) ? product.ingredients : [],
-      weightVariants: Array.isArray(product.weightVariants) && product.weightVariants.length > 0 ? product.weightVariants : ['1kg', '5kg'],
-      selectedVariant: product.selectedVariant || '1kg',
+      weightVariants: Array.isArray(product.weightVariants) && product.weightVariants.length > 0 ? product.weightVariants : [],
+      selectedVariant: product.selectedVariant || '',
       stockStatus: product.stockStatus || 'In Stock',
       inStock: product.inStock !== false,
       badge: product.badge || '',
@@ -1265,118 +1278,78 @@ export class AdminService {
     });
   }
 
-  static async getPageCMS(pageId: string): Promise<any> {
+  /** Fails instead of waiting forever when there is no connection, so the editor never shows a false "saved". */
+  private static async inTime(write: Promise<unknown>, message: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), 10000); });
     try {
-      const docRef = doc(db, 'pages', pageId);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        return snap.data();
-      }
-      return null;
-    } catch (err) {
-      console.error('Error fetching page CMS data:', err);
-      return null;
+      await Promise.race([write, late]);
+    } finally {
+      clearTimeout(timer!);
     }
   }
 
-  static async savePageCMS(pageId: string, data: any, actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'pages', pageId);
-    const payload = {
-      ...data,
-      id: pageId,
-      updatedAt: new Date().toISOString()
-    };
-    await setDoc(docRef, payload, { merge: true });
-    await this.logAuditAction(activeActor.id, activeActor.email, `Saved CMS for page "${pageId}"`, 'page', pageId);
+  /** Saved work that is not on the site yet. Kept apart from the page, so visitors can never see it. */
+  static subscribeToPageDrafts(callback: (drafts: Record<string, any>) => void): () => void {
+    return onSnapshot(collection(db, 'page_drafts'), (snap) => {
+      callback(Object.fromEntries(snap.docs.map((d) => [d.id, d.data()])));
+    }, (err) => {
+      console.warn('Page drafts could not be loaded:', err);
+      callback({});
+    });
   }
 
-  static async savePageDraft(pageId: string, draftSections: any[], actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'pages', pageId);
-    const payload = {
-      draftSections,
-      hasDraft: true,
-      updatedAt: new Date().toISOString()
-    };
-
-    // Bounded write promise (10 seconds timeout)
-    const writePromise = setDoc(docRef, payload, { merge: true });
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Network timeout: Firestore write took longer than 10s')), 10000)
+  static async savePageDraft(pageId: string, draft: { title: string; description?: string; sections: any[]; seo?: any }): Promise<void> {
+    const actor = this.resolveActor();
+    await this.inTime(
+      setDoc(doc(db, 'page_drafts', pageId), JSON.parse(JSON.stringify({ ...draft, updatedAt: new Date().toISOString(), updatedBy: actor.id }))),
+      'No connection. The draft was not saved, please try again.',
     );
-
-    try {
-      await Promise.race([writePromise, timeoutPromise]);
-    } catch (err: any) {
-      console.error(`[AdminService] savePageDraft failed for "${pageId}":`, err);
-      // Fallback: cache in localStorage so draft is never lost on network or offline glitch
-      try {
-        localStorage.setItem(`biocart_draft_page_${pageId}`, JSON.stringify(payload));
-      } catch (cacheErr) {
-        console.warn('Failed to cache draft locally:', cacheErr);
-      }
-      throw err;
-    }
-
-    // Attempt audit log without blocking main flow
-    this.logAuditAction(activeActor.id, activeActor.email, `Saved Draft for page "${pageId}"`, 'page', pageId).catch((e) =>
-      console.warn('Audit log write error:', e)
-    );
+    this.logAuditAction(actor.id, actor.email, `Saved Draft for page "${pageId}"`, 'page', pageId).catch((e) => console.warn('Audit log write error:', e));
   }
 
-  static async publishPageCMS(pageId: string, data: any, actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'pages', pageId);
-    const publishedSections = data.draftSections && data.draftSections.length > 0 ? data.draftSections : (data.sections || []);
-    const payload = {
-      ...data,
-      id: pageId,
-      status: 'published',
-      publishedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      hasDraft: false,
-      draftSections: [],
-      sections: publishedSections
-    };
-
-    // Bounded write promise (10 seconds timeout)
-    const writePromise = setDoc(docRef, payload, { merge: true });
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Firestore publish timeout: Request took longer than 10s')), 10000)
+  /** A new page. It stays off the site until it is published. */
+  static async createPageCMS(page: any): Promise<void> {
+    const actor = this.resolveActor();
+    await this.inTime(
+      setDoc(doc(db, 'pages', page.id), JSON.parse(JSON.stringify({ ...page, status: 'draft' }))),
+      'No connection. The page was not created, please try again.',
     );
-
-    try {
-      await Promise.race([writePromise, timeoutPromise]);
-    } catch (err: any) {
-      console.error(`[AdminService] publishPageCMS failed for "${pageId}":`, err);
-      // Backup to localStorage so admin work is preserved
-      try {
-        localStorage.setItem(`biocart_published_page_${pageId}`, JSON.stringify(payload));
-      } catch (cacheErr) {
-        console.warn('Failed to cache published page locally:', cacheErr);
-      }
-      throw err;
-    }
-
-    // Non-blocking audit log
-    this.logAuditAction(activeActor.id, activeActor.email, `Published CMS Page "${pageId}"`, 'page', pageId).catch((e) =>
-      console.warn('Audit log write error:', e)
-    );
+    this.logAuditAction(actor.id, actor.email, `Created CMS Page "${page.id}"`, 'page', page.id).catch((e) => console.warn('Audit log write error:', e));
   }
 
-  static async unpublishPageCMS(pageId: string, actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'pages', pageId);
-    await setDoc(docRef, { status: 'draft', updatedAt: new Date().toISOString() }, { merge: true });
-    this.logAuditAction(activeActor.id, activeActor.email, `Unpublished CMS Page "${pageId}"`, 'page', pageId).catch(() => {});
+  static async publishPageCMS(pageId: string, page: any): Promise<void> {
+    const actor = this.resolveActor();
+    const now = new Date().toISOString();
+    // JSON drops undefined values, which Firestore refuses.
+    const { draftSections: _old, hasDraft: _flag, ...content } = JSON.parse(JSON.stringify(page));
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'pages', pageId), {
+      ...content, id: pageId, status: 'published', sectionsVersion: SECTIONS_VERSION,
+      hasDraft: false, draftSections: deleteField(), publishedAt: now, updatedAt: now,
+    }, { merge: true });
+    batch.delete(doc(db, 'page_drafts', pageId));
+    await this.inTime(batch.commit(), 'No connection. The page was not published, please try again.');
+    this.logAuditAction(actor.id, actor.email, `Published CMS Page "${pageId}"`, 'page', pageId).catch((e) => console.warn('Audit log write error:', e));
   }
 
-  static async deletePageCMS(pageId: string, actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'pages', pageId);
-    await deleteDoc(docRef);
-    this.logAuditAction(activeActor.id, activeActor.email, `Deleted CMS Page "${pageId}"`, 'page', pageId).catch(() => {});
+  /** Shows a page on the site or takes it off, without touching what it says. */
+  static async setPageStatus(page: { id: string; slug: string; title: string }, status: 'published' | 'draft'): Promise<void> {
+    const actor = this.resolveActor();
+    await this.inTime(
+      setDoc(doc(db, 'pages', page.id), { id: page.id, slug: page.slug, title: page.title, status, updatedAt: new Date().toISOString() }, { merge: true }),
+      'No connection. The page was not changed, please try again.',
+    );
+    this.logAuditAction(actor.id, actor.email, `${status === 'published' ? 'Published' : 'Unpublished'} CMS Page "${page.id}"`, 'page', page.id).catch(() => {});
+  }
+
+  static async deletePageCMS(pageId: string): Promise<void> {
+    const actor = this.resolveActor();
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'pages', pageId));
+    batch.delete(doc(db, 'page_drafts', pageId));
+    await this.inTime(batch.commit(), 'No connection. The page was not deleted, please try again.');
+    this.logAuditAction(actor.id, actor.email, `Deleted CMS Page "${pageId}"`, 'page', pageId).catch(() => {});
   }
 
   static async saveHomepageCMS(data: any, actor?: { id: string; email: string }): Promise<void> {
@@ -1405,27 +1378,6 @@ export class AdminService {
     this.logAuditAction(activeActor.id, activeActor.email, `Updated Global Homepage CMS`, 'page', 'home').catch(() => {});
   }
 
-  static async saveGlobalAppearance(data: any, actor?: { id: string; email: string }): Promise<void> {
-    const activeActor = this.resolveActor(actor);
-    const docRef = doc(db, 'settings', 'appearance');
-    await setDoc(docRef, { ...data, updatedAt: new Date().toISOString() }, { merge: true });
-    await this.logAuditAction(activeActor.id, activeActor.email, `Updated Global Appearance settings`, 'settings', 'appearance');
-  }
-
-  static subscribeToGlobalAppearance(callback: (data: any) => void): () => void {
-    const docRef = doc(db, 'settings', 'appearance');
-    return onSnapshot(docRef, (docSnap) => {
-      if (docSnap.exists()) {
-        callback(docSnap.data());
-      } else {
-        callback(null);
-      }
-    }, (err) => {
-      console.warn('Error fetching global appearance:', err);
-      callback(null);
-    });
-  }
-
   // ==========================================
   // CONTACT MESSAGES & INQUIRIES
   // ==========================================
@@ -1440,34 +1392,18 @@ export class AdminService {
     city?: string;
     volumeEstimate?: string;
   }): Promise<string> {
-    const msgId = `msg-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    const msgRef = doc(db, 'contact_messages', msgId);
-    const payload = {
-      ...messageData,
-      id: msgId,
-      status: 'new',
-      createdAt: new Date().toISOString()
-    };
-
-    const writePromise = setDoc(msgRef, payload);
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Contact submission timeout')), 8000)
+    const msgRef = doc(collection(db, 'contact_messages'));
+    const payload = Object.fromEntries(Object.entries(messageData).filter(([, v]) => v !== undefined && v !== ''));
+    await this.inTime(
+      setDoc(msgRef, { ...payload, id: msgRef.id, status: 'unread', createdAt: new Date().toISOString() }),
+      'No connection. The message was not sent, please try again.',
     );
+    return msgRef.id;
+  }
 
-    try {
-      await Promise.race([writePromise, timeoutPromise]);
-    } catch (err: any) {
-      console.warn('[AdminService] submitContactMessage Firestore error, saving locally:', err);
-      try {
-        const stored = JSON.parse(localStorage.getItem('biocart_offline_contact_messages') || '[]');
-        stored.push(payload);
-        localStorage.setItem('biocart_offline_contact_messages', JSON.stringify(stored));
-      } catch (cacheErr) {
-        console.warn('LocalStorage message fallback failed:', cacheErr);
-      }
-    }
-
-    return msgId;
+  /** Newsletter sign-ups arrive in Admin → Messages, marked as such. */
+  static async subscribeNewsletter(email: string): Promise<void> {
+    await this.submitContactMessage({ name: 'Newsletter', email: email.trim(), phone: '', message: 'Please add me to the newsletter.', type: 'newsletter' });
   }
 
   static subscribeToContactMessages(callback: (messages: any[]) => void): () => void {

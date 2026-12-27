@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { usePageCMS } from '../hooks/usePageCMS';
-import { INITIAL_CMS_PAGES } from '../data/initialCMSPages';
+import { defaultHomepageCMS } from '../hooks/useHomepageCMS';
+import { fillDelivery, useDeliveryText } from '../hooks/useDeliveryText';
+import { useGoTo } from '../hooks/useGoTo';
+import { safeHtml } from '../utils/sanitizeHtml';
+import { renderSafeLineBreaks } from '../utils/textUtils';
+import {
+  CategoryGridBlock, FaqBlock, LifestyleBlock, NewsletterBlock, PhilosophyBlock, ProductRowBlock, TestimonialsBlock,
+} from '../components/cms/blocks';
 import { PageSection, CMSPage } from '../types/cms';
 import { 
   ChevronDown, ChevronUp, CheckCircle, ArrowRight, 
@@ -686,6 +693,7 @@ ${problemDescription.trim()}`
 // Interactive Dealer & Nursery Locator
 const DealerLocatorBlock: React.FC<{ sectionData?: any }> = ({ sectionData }) => {
   const { setTab } = useApp();
+  const deliveryText = useDeliveryText();
   const [selectedState, setSelectedState] = useState<string>('All');
   const [searchFilter, setSearchFilter] = useState<string>('');
 
@@ -840,7 +848,7 @@ const DealerLocatorBlock: React.FC<{ sectionData?: any }> = ({ sectionData }) =>
           <div className="space-y-1">
             <h4 className="font-bold text-sm text-slate-900">No Offline Center in this Specific Query</h4>
             <p className="text-xs text-slate-500 leading-relaxed">
-              BioCart guarantees pan-India direct doorstep dispatch within 3–5 days with free shipping on orders over ₹1,999.
+              BioCart delivers to your doorstep across India. {deliveryText}
             </p>
           </div>
           <button
@@ -856,10 +864,348 @@ const DealerLocatorBlock: React.FC<{ sectionData?: any }> = ({ sectionData }) =>
   );
 };
 
-export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
-  const { cmsData: remoteCms, loading } = usePageCMS(pageId);
-  const { setTab, setSelectedCategory } = useApp();
+/** A heading, a picture and formatted text. */
+const TextBlock: React.FC<{ data: Record<string, any> }> = ({ data }) => (
+  <section className="max-w-4xl mx-auto px-6 py-12">
+    <div className="bg-white p-6 md:p-12 rounded-2xl border border-slate-200 shadow-sm space-y-6 overflow-hidden">
+      {data.title && (
+        <h2 className="text-2xl md:text-3xl font-bold text-slate-900 border-b border-slate-100 pb-4">{data.title}</h2>
+      )}
+      {(data.image || data.imageUrl) && (
+        <img src={data.image || data.imageUrl} alt={data.title || ''} loading="lazy" className="w-full max-h-96 object-cover rounded-xl" />
+      )}
+      <div
+        className="prose prose-emerald max-w-none text-slate-600 text-sm leading-relaxed break-words"
+        dangerouslySetInnerHTML={{ __html: safeHtml(data.content || data.description) }}
+      />
+    </div>
+  </section>
+);
+
+/** One section of a page, by its type. Every type the editor offers is drawn here. */
+export const CMSSectionBlock: React.FC<{ section: PageSection; pageTitle?: string }> = ({ section: sec, pageTitle }) => {
+  const goTo = useGoTo();
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
+  const deliveryText = useDeliveryText();
+  const data = fillDelivery(sec.data || {}, deliveryText);
+  const heading = data.title ?? sec.title;
+
+  switch (sec.type) {
+    case 'hero': {
+      // The editor keeps its slides in `banners`; older pages have one slide's text on the section itself.
+      const slide = (data.banners || []).find((b: any) => b.active !== false) || data;
+      const lines = [slide.titleLine1, slide.titleLine2, slide.titleLine3].filter(Boolean).join(' ');
+      return (
+        <section
+          className="relative bg-emerald-950 text-white overflow-hidden pt-28 pb-16 md:pt-36 md:pb-20 px-6 md:px-16"
+          style={{
+            backgroundImage: slide.imageUrl ? `linear-gradient(rgba(6, 44, 32, 0.85), rgba(6, 44, 32, 0.95)), url(${slide.imageUrl})` : undefined,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center'
+          }}
+        >
+          <div className="max-w-5xl mx-auto text-center space-y-6">
+            {slide.badgeText && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <Sparkles className="w-3.5 h-3.5" />
+                {slide.badgeText}
+              </span>
+            )}
+            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-white">
+              {renderSafeLineBreaks(lines || slide.title || sec.title || pageTitle || '')}
+            </h1>
+            {slide.subtitle && (
+              <p className="text-base md:text-lg text-emerald-100/90 max-w-2xl mx-auto font-light">
+                {slide.subtitle}
+              </p>
+            )}
+            {slide.primaryButtonText && (
+              <div className="pt-4">
+                <button
+                  onClick={() => goTo(slide.primaryButtonUrl)}
+                  className="px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold text-sm rounded-xl shadow-lg transition-all inline-flex items-center gap-2"
+                >
+                  {slide.primaryButtonText}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      );
+    }
+
+    case 'promotional_ribbon': {
+      const ads = (data.ads?.length ? data.ads : [data]).filter((ad: any) => ad.active !== false && ad.text);
+      if (!ads.length) return null;
+      return (
+        <div className="bg-emerald-600 text-white py-3 px-6 text-center text-xs md:text-sm font-medium shadow-sm space-y-2">
+          {ads.map((ad: any, i: number) => (
+            <div key={ad.id || i} className="max-w-4xl mx-auto flex items-center justify-center gap-3 flex-wrap">
+              {ad.campaignLabel && (
+                <span className="font-bold uppercase tracking-wider text-[10px] bg-emerald-800/80 px-2 py-0.5 rounded">
+                  {ad.campaignLabel}
+                </span>
+              )}
+              <span>{ad.text}</span>
+              {ad.ctaText && (
+                <button
+                  type="button"
+                  onClick={() => goTo(ad.ctaLink)}
+                  className="underline font-bold hover:text-emerald-100 transition-colors inline-flex items-center gap-1 min-h-8"
+                >
+                  {ad.ctaText}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case 'stats':
+      return (
+        <section className="max-w-6xl mx-auto px-6 py-12">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+            {(data.stats || []).map((st: any, i: number) => (
+              <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
+                <div className="text-2xl md:text-3xl font-extrabold text-emerald-700">{st.value || st.number}</div>
+                <div className="text-xs font-semibold text-slate-800 mt-1">{st.label}</div>
+                {st.subtext && <div className="text-[11px] text-slate-400 mt-0.5">{st.subtext}</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+
+    case 'faq':
+      if (!data.items?.length) return <FaqBlock data={{ ...data, title: data.title || sec.title }} />;
+      return (
+        <section className="max-w-4xl mx-auto px-6 py-12 space-y-6">
+          {heading && <h2 className="text-2xl font-bold text-slate-900 text-center mb-8">{heading}</h2>}
+          <div className="space-y-3">
+            {(data.items || []).map((faq: any, i: number) => {
+              const isOpen = openFaqIndex === i;
+              return (
+                <div key={i} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                  <button
+                    onClick={() => setOpenFaqIndex(isOpen ? null : i)}
+                    className="w-full p-5 text-left flex items-center justify-between gap-4 font-semibold text-slate-800 hover:text-emerald-700 transition-colors"
+                  >
+                    <span>{faq.q || faq.question}</span>
+                    {isOpen ? <ChevronUp className="w-5 h-5 text-emerald-600 shrink-0" /> : <ChevronDown className="w-5 h-5 text-slate-400 shrink-0" />}
+                  </button>
+                  {isOpen && (
+                    <div className="px-5 pb-5 text-xs md:text-sm text-slate-600 border-t border-slate-100 pt-3 leading-relaxed">
+                      {faq.a || faq.answer}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      );
+
+    case 'rich_text':
+      return <TextBlock data={data} />;
+
+    case 'brand_philosophy':
+      if (data.imageUrl || data.bullet1Title) return <PhilosophyBlock data={{ ...defaultHomepageCMS.philosophy, ...data }} />;
+      return (
+        <section className="max-w-5xl mx-auto px-6 py-12">
+          <div className="bg-gradient-to-br from-emerald-900 to-emerald-950 text-white rounded-3xl p-8 md:p-12 shadow-md space-y-6">
+            <span className="text-xs uppercase tracking-widest text-emerald-300 font-bold">
+              {data.eyebrow || 'Regenerative Agriculture Standard'}
+            </span>
+            <h2 className="text-2xl md:text-3xl font-bold text-white">{heading}</h2>
+            <p className="text-sm md:text-base text-emerald-100/90 leading-relaxed max-w-2xl">
+              {data.description || data.content || data.paragraph1 || data.paragraph2}
+            </p>
+          </div>
+        </section>
+      );
+
+    case 'contact_form':
+      return (
+        <section className="px-6">
+          <ContactFormBlock sectionData={sec.data} />
+        </section>
+      );
+
+    case 'team_members':
+      return (
+        <section className="max-w-6xl mx-auto px-6 py-16">
+          {heading && (
+            <div className="text-center mb-12">
+              <h2 className="text-3xl font-bold text-slate-900">{heading}</h2>
+              {data.subtitle && <p className="text-sm text-slate-500 mt-2">{data.subtitle}</p>}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {(data.members || []).map((mem: any, mIdx: number) => (
+              <div key={mIdx} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm p-6 text-center space-y-4">
+                {(mem.image || mem.imageUrl) && (
+                  <img src={mem.image || mem.imageUrl} alt={mem.name} className="w-32 h-32 rounded-full mx-auto object-cover border-4 border-emerald-50" />
+                )}
+                <div>
+                  <h4 className="text-lg font-bold text-slate-900">{mem.name}</h4>
+                  <p className="text-xs font-semibold text-emerald-700">{mem.role || mem.title}</p>
+                  {mem.company && <p className="text-[11px] text-slate-400 mt-0.5">{mem.company}</p>}
+                </div>
+                {mem.bio && <p className="text-xs text-slate-600 leading-relaxed text-left">{mem.bio}</p>}
+                {mem.quote && (
+                  <blockquote className="text-[11px] italic text-emerald-800 bg-emerald-50 p-2.5 rounded-xl border border-emerald-100/60">
+                    "{mem.quote}"
+                  </blockquote>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+
+    case 'timeline_milestones':
+      return (
+        <section className="max-w-4xl mx-auto px-6 py-16">
+          {heading && <h2 className="text-3xl font-bold text-slate-900 text-center mb-12">{heading}</h2>}
+          <div className="relative pl-8 border-l-2 border-emerald-500 space-y-10">
+            {(data.milestones || []).map((m: any, mIdx: number) => (
+              <div key={mIdx} className="relative group">
+                <span className="absolute -left-[41px] top-1.5 w-4 h-4 rounded-full bg-white border-4 border-emerald-600" />
+                <span className="inline-block text-xs font-mono font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
+                  {m.year}
+                </span>
+                <h4 className="text-base font-bold text-slate-900 mt-1">{m.title}</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">{m.desc || m.description}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+
+    case 'partner_inquiry':
+      return (
+        <section className="max-w-6xl mx-auto px-6 py-16">
+          <div className="bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 text-white rounded-3xl p-8 md:p-14 shadow-xl">
+            <div className="max-w-3xl space-y-6">
+              <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold">
+                {data.eyebrow || 'Enterprise & Institutional Partnerships'}
+              </span>
+              <h2 className="text-3xl md:text-4xl font-bold leading-tight text-white">
+                {heading || 'Partner with BioCart India'}
+              </h2>
+              <p className="text-sm md:text-base text-emerald-100/90 leading-relaxed font-light">
+                {data.description || 'We collaborate with state agricultural universities, organic grower clusters, CSR foundations, and nursery distributor chains across India.'}
+              </p>
+              {data.pillars && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
+                  {data.pillars.map((pil: any, pIdx: number) => (
+                    <div key={pIdx} className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10">
+                      <h5 className="font-bold text-xs text-emerald-300">{pil.title}</h5>
+                      <p className="text-[11px] text-white/90 mt-1 leading-relaxed">{pil.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="pt-6 flex flex-wrap gap-4">
+                <button
+                  onClick={() => goTo(data.ctaUrl, 'contact')}
+                  className="px-6 py-3 bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-xs rounded-xl shadow-lg transition-all"
+                >
+                  {data.ctaText || 'Submit Partnership Proposal'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+
+    case 'features_list':
+      return (
+        <section className="max-w-6xl mx-auto px-6 py-16">
+          {heading && <h2 className="text-3xl font-bold text-slate-900 text-center mb-12">{heading}</h2>}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {(data.features || []).map((feat: any, fIdx: number) => (
+              <div key={fIdx} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                </div>
+                <h4 className="font-bold text-base text-slate-900">{feat.title}</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">{feat.desc || feat.description}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+
+    case 'cta_banner':
+      return (
+        <section className="max-w-5xl mx-auto px-6 py-12">
+          <div className="bg-gradient-to-r from-emerald-800 to-emerald-950 rounded-3xl p-8 md:p-12 text-white text-center space-y-4 shadow-lg">
+            {data.badgeText && <span className="text-xs uppercase tracking-widest text-emerald-300 font-bold">{data.badgeText}</span>}
+            <h3 className="text-2xl md:text-3xl font-bold text-white">{heading}</h3>
+            {data.subtitle && <p className="text-sm text-emerald-100 max-w-xl mx-auto">{data.subtitle}</p>}
+            {data.buttonText && (
+              <div className="pt-4">
+                <button
+                  onClick={() => goTo(data.buttonUrl)}
+                  className="px-6 py-3 bg-white text-emerald-950 font-extrabold text-xs rounded-xl shadow transition-all hover:bg-emerald-50 cursor-pointer"
+                >
+                  {data.buttonText}
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      );
+
+    case 'order_tracking':
+      return (
+        <section className="px-6">
+          <OrderTrackerBlock sectionData={sec.data} />
+        </section>
+      );
+
+    case 'soil_consultation':
+      return (
+        <section className="px-6">
+          <SoilConsultationBlock sectionData={sec.data} />
+        </section>
+      );
+
+    case 'dealer_locator':
+      return (
+        <section className="px-6">
+          <DealerLocatorBlock sectionData={sec.data} />
+        </section>
+      );
+
+    case 'category_grid':
+      return <CategoryGridBlock data={data} />;
+
+    case 'product_carousel':
+    case 'product_grid':
+      return <div className="py-10"><ProductRowBlock data={{ ...data, title: heading }} rowId={sec.id} /></div>;
+
+    case 'lifestyle_bento':
+      return <LifestyleBlock data={{ ...defaultHomepageCMS.lifestyle, ...data }} />;
+
+    case 'testimonials':
+      return <TestimonialsBlock data={data} />;
+
+    case 'newsletter':
+      return <NewsletterBlock data={{ ...defaultHomepageCMS.newsletter, ...data }} />;
+
+    default:
+      return <TextBlock data={{ ...data, title: heading }} />;
+  }
+};
+
+export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
+  const { cmsData: remoteCms, loading, hidden } = usePageCMS(pageId);
+  const { setTab, setSelectedCategory } = useApp();
 
   // Backward-compatibility redirect: If a visitor lands on a legacy category URL, seamlessly route to Shop
   useEffect(() => {
@@ -884,12 +1230,7 @@ export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
     }
   }, [pageId, setSelectedCategory, setTab]);
 
-  // Fallback to initial canonical seed page if Firestore document doesn't exist
-  const initialFallback = INITIAL_CMS_PAGES.find(
-    (p) => p.id === pageId || p.slug === pageId
-  );
-
-  const activePage: CMSPage | any = remoteCms || initialFallback;
+  const activePage: CMSPage | any = remoteCms;
 
   if (loading && !activePage) {
     return (
@@ -919,16 +1260,16 @@ export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
     );
   }
 
-  // Ensure unpublished drafts are NOT visible on the storefront
-  if (activePage.status === 'draft') {
+  // A page that was taken off the site
+  if (hidden) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center px-4 pt-32 pb-20 text-center">
         <div className="w-16 h-16 bg-amber-50 border border-amber-200 rounded-full flex items-center justify-center mb-4">
           <AlertCircle className="w-8 h-8 text-amber-600" />
         </div>
-        <h2 className="text-2xl font-bold text-slate-800 mb-2">{activePage.title || 'Page Draft'}</h2>
+        <h2 className="text-2xl font-bold text-slate-800 mb-2">This page is not available</h2>
         <p className="text-sm text-slate-500 max-w-md">
-          This page is currently unpublished or in draft review. Only live published pages are accessible on the public customer storefront.
+          It has been taken off the site for now. Please visit the shop or the home page.
         </p>
         <button
           onClick={() => { setTab('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -940,335 +1281,13 @@ export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
     );
   }
 
-  // Render Modern WordPress-Style Section Blocks
-  if (activePage.sections && Array.isArray(activePage.sections)) {
-    const enabledSections = activePage.sections
-      .filter((s: PageSection) => s.enabled)
-      .sort((a: PageSection, b: PageSection) => (a.order || 0) - (b.order || 0));
-
-    const hasHeroAtTop = enabledSections.length > 0 && enabledSections[0].type === 'hero';
+  if (activePage.sections?.length) {
+    const enabledSections = (activePage.sections as PageSection[]).filter((s) => s.enabled);
+    const hasHeroAtTop = enabledSections[0]?.type === 'hero';
 
     return (
       <div className={`min-h-screen bg-slate-50/50 pb-20 ${hasHeroAtTop ? '' : 'pt-28 md:pt-32'}`}>
-        {enabledSections.map((sec: PageSection) => {
-          switch (sec.type) {
-            case 'hero':
-              return (
-                <section
-                  key={sec.id}
-                  className="relative bg-emerald-950 text-white overflow-hidden pt-28 pb-16 md:pt-36 md:pb-20 px-6 md:px-16"
-                  style={{
-                    backgroundImage: sec.data.imageUrl ? `linear-gradient(rgba(6, 44, 32, 0.85), rgba(6, 44, 32, 0.95)), url(${sec.data.imageUrl})` : undefined,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center'
-                  }}
-                >
-                  <div className="max-w-5xl mx-auto text-center space-y-6">
-                    {sec.data.badgeText && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {sec.data.badgeText}
-                      </span>
-                    )}
-                    <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-white">
-                      {sec.data.titleLine1 || sec.title || activePage.title}
-                    </h1>
-                    {sec.data.subtitle && (
-                      <p className="text-base md:text-lg text-emerald-100/90 max-w-2xl mx-auto font-light">
-                        {sec.data.subtitle}
-                      </p>
-                    )}
-                    {sec.data.primaryButtonText && (
-                      <div className="pt-4">
-                        <button
-                          onClick={() => { setTab('shop'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                          className="px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold text-sm rounded-xl shadow-lg transition-all inline-flex items-center gap-2"
-                        >
-                          {sec.data.primaryButtonText}
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              );
-
-            case 'promotional_ribbon':
-              return (
-                <div key={sec.id} className="bg-emerald-600 text-white py-3 px-6 text-center text-xs md:text-sm font-medium shadow-sm">
-                  <div className="max-w-4xl mx-auto flex items-center justify-center gap-3 flex-wrap">
-                    {sec.data.campaignLabel && (
-                      <span className="font-bold uppercase tracking-wider text-[10px] bg-emerald-800/80 px-2 py-0.5 rounded">
-                        {sec.data.campaignLabel}
-                      </span>
-                    )}
-                    <span>{sec.data.text}</span>
-                    {sec.data.ctaText && (
-                      <a
-                        href={sec.data.ctaLink || '#shop'}
-                        className="underline font-bold hover:text-emerald-100 transition-colors inline-flex items-center gap-1"
-                      >
-                        {sec.data.ctaText}
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              );
-
-            case 'stats':
-              return (
-                <section key={sec.id} className="max-w-6xl mx-auto px-6 py-12">
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                    {(sec.data.stats || []).map((st: any, i: number) => (
-                      <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
-                        <div className="text-2xl md:text-3xl font-extrabold text-emerald-700">{st.value || st.number}</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-1">{st.label}</div>
-                        {st.subtext && <div className="text-[11px] text-slate-400 mt-0.5">{st.subtext}</div>}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-
-            case 'faq':
-              return (
-                <section key={sec.id} className="max-w-4xl mx-auto px-6 py-12 space-y-6">
-                  {sec.title && <h2 className="text-2xl font-bold text-slate-900 text-center mb-8">{sec.title}</h2>}
-                  <div className="space-y-3">
-                    {(sec.data.items || []).map((faq: any, i: number) => {
-                      const isOpen = openFaqIndex === i;
-                      return (
-                        <div key={i} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                          <button
-                            onClick={() => setOpenFaqIndex(isOpen ? null : i)}
-                            className="w-full p-5 text-left flex items-center justify-between gap-4 font-semibold text-slate-800 hover:text-emerald-700 transition-colors"
-                          >
-                            <span>{faq.q || faq.question}</span>
-                            {isOpen ? <ChevronUp className="w-5 h-5 text-emerald-600 shrink-0" /> : <ChevronDown className="w-5 h-5 text-slate-400 shrink-0" />}
-                          </button>
-                          {isOpen && (
-                            <div className="px-5 pb-5 text-xs md:text-sm text-slate-600 border-t border-slate-100 pt-3 leading-relaxed">
-                              {faq.a || faq.answer}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-
-            case 'rich_text':
-              return (
-                <section key={sec.id} className="max-w-4xl mx-auto px-6 py-12">
-                  <div className="bg-white p-8 md:p-12 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-                    {sec.data.heading && (
-                      <h2 className="text-2xl md:text-3xl font-bold text-slate-900 border-b border-slate-100 pb-4">
-                        {sec.data.heading}
-                      </h2>
-                    )}
-                    <div 
-                      className="prose prose-emerald max-w-none text-slate-600 text-sm leading-relaxed"
-                      dangerouslySetInnerHTML={{ __html: sec.data.body || sec.data.content || '' }}
-                    />
-                  </div>
-                </section>
-              );
-
-            case 'brand_philosophy':
-              return (
-                <section key={sec.id} className="max-w-5xl mx-auto px-6 py-12">
-                  <div className="bg-gradient-to-br from-emerald-900 to-emerald-950 text-white rounded-3xl p-8 md:p-12 shadow-md space-y-6">
-                    <span className="text-xs uppercase tracking-widest text-emerald-300 font-bold">
-                      {sec.data.eyebrow || 'Regenerative Agriculture Standard'}
-                    </span>
-                    <h2 className="text-2xl md:text-3xl font-bold text-white">{sec.data.heading || sec.title}</h2>
-                    <p className="text-sm md:text-base text-emerald-100/90 leading-relaxed max-w-2xl">
-                      {sec.data.paragraph1 || sec.data.description || sec.data.paragraph2}
-                    </p>
-                  </div>
-                </section>
-              );
-
-            case 'contact_form':
-              return (
-                <section key={sec.id} className="px-6">
-                  <ContactFormBlock sectionData={sec.data} />
-                </section>
-              );
-
-            case 'team_members':
-              return (
-                <section key={sec.id} className="max-w-6xl mx-auto px-6 py-16">
-                  {sec.title && (
-                    <div className="text-center mb-12">
-                      <h2 className="text-3xl font-bold text-slate-900">{sec.title}</h2>
-                      {sec.data.subtitle && <p className="text-sm text-slate-500 mt-2">{sec.data.subtitle}</p>}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                    {(sec.data.members || []).map((mem: any, mIdx: number) => (
-                      <div key={mIdx} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm p-6 text-center space-y-4">
-                        {mem.imageUrl && (
-                          <img src={mem.imageUrl} alt={mem.name} className="w-32 h-32 rounded-full mx-auto object-cover border-4 border-emerald-50" />
-                        )}
-                        <div>
-                          <h4 className="text-lg font-bold text-slate-900">{mem.name}</h4>
-                          <p className="text-xs font-semibold text-emerald-700">{mem.role || mem.title}</p>
-                          {mem.company && <p className="text-[11px] text-slate-400 mt-0.5">{mem.company}</p>}
-                        </div>
-                        {mem.bio && <p className="text-xs text-slate-600 leading-relaxed text-left">{mem.bio}</p>}
-                        {mem.quote && (
-                          <blockquote className="text-[11px] italic text-emerald-800 bg-emerald-50 p-2.5 rounded-xl border border-emerald-100/60">
-                            "{mem.quote}"
-                          </blockquote>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-
-            case 'timeline_milestones':
-              return (
-                <section key={sec.id} className="max-w-4xl mx-auto px-6 py-16">
-                  {sec.title && <h2 className="text-3xl font-bold text-slate-900 text-center mb-12">{sec.title}</h2>}
-                  <div className="relative pl-8 border-l-2 border-emerald-500 space-y-10">
-                    {(sec.data.milestones || []).map((m: any, mIdx: number) => (
-                      <div key={mIdx} className="relative group">
-                        <span className="absolute -left-[41px] top-1.5 w-4 h-4 rounded-full bg-white border-4 border-emerald-600" />
-                        <span className="inline-block text-xs font-mono font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
-                          {m.year}
-                        </span>
-                        <h4 className="text-base font-bold text-slate-900 mt-1">{m.title}</h4>
-                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{m.desc || m.description}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-
-            case 'partner_inquiry':
-              return (
-                <section key={sec.id} className="max-w-6xl mx-auto px-6 py-16">
-                  <div className="bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 text-white rounded-3xl p-8 md:p-14 shadow-xl">
-                    <div className="max-w-3xl space-y-6">
-                      <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold">
-                        {sec.data.eyebrow || 'Enterprise & Institutional Partnerships'}
-                      </span>
-                      <h2 className="text-3xl md:text-4xl font-bold leading-tight text-white">
-                        {sec.data.heading || sec.title || 'Partner with BioCart India'}
-                      </h2>
-                      <p className="text-sm md:text-base text-emerald-100/90 leading-relaxed font-light">
-                        {sec.data.description || 'We collaborate with state agricultural universities, organic grower clusters, CSR foundations, and nursery distributor chains across India.'}
-                      </p>
-                      {sec.data.pillars && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
-                          {sec.data.pillars.map((pil: any, pIdx: number) => (
-                            <div key={pIdx} className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10">
-                              <h5 className="font-bold text-xs text-emerald-300">{pil.title}</h5>
-                              <p className="text-[11px] text-white/90 mt-1 leading-relaxed">{pil.desc}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <div className="pt-6 flex flex-wrap gap-4">
-                        <button
-                          onClick={() => { setTab('contact'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                          className="px-6 py-3 bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-xs rounded-xl shadow-lg transition-all"
-                        >
-                          {sec.data.ctaText || 'Submit Partnership Proposal'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              );
-
-            case 'features_list':
-              return (
-                <section key={sec.id} className="max-w-6xl mx-auto px-6 py-16">
-                  {sec.title && <h2 className="text-3xl font-bold text-slate-900 text-center mb-12">{sec.title}</h2>}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                    {(sec.data.features || []).map((feat: any, fIdx: number) => (
-                      <div key={fIdx} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                        </div>
-                        <h4 className="font-bold text-base text-slate-900">{feat.title}</h4>
-                        <p className="text-xs text-slate-600 leading-relaxed">{feat.desc || feat.description}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-
-            case 'cta_banner':
-              return (
-                <section key={sec.id} className="max-w-5xl mx-auto px-6 py-12">
-                  <div className="bg-gradient-to-r from-emerald-800 to-emerald-950 rounded-3xl p-8 md:p-12 text-white text-center space-y-4 shadow-lg">
-                    <h3 className="text-2xl md:text-3xl font-bold text-white">{sec.data.title || sec.title}</h3>
-                    {sec.data.subtitle && <p className="text-sm text-emerald-100 max-w-xl mx-auto">{sec.data.subtitle}</p>}
-                    {sec.data.buttonText && (
-                      <div className="pt-4">
-                        <button
-                          onClick={() => {
-                            const dest = sec.data.buttonUrl || '#shop';
-                            if (dest.startsWith('#')) {
-                              setTab(dest.replace('#', ''));
-                            } else {
-                              window.location.href = dest;
-                            }
-                          }}
-                          className="px-6 py-3 bg-white text-emerald-950 font-extrabold text-xs rounded-xl shadow transition-all hover:bg-emerald-50 cursor-pointer"
-                        >
-                          {sec.data.buttonText}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              );
-
-            case 'order_tracking':
-              return (
-                <section key={sec.id} className="px-6">
-                  <OrderTrackerBlock sectionData={sec.data} />
-                </section>
-              );
-
-            case 'soil_consultation':
-              return (
-                <section key={sec.id} className="px-6">
-                  <SoilConsultationBlock sectionData={sec.data} />
-                </section>
-              );
-
-            case 'dealer_locator':
-              return (
-                <section key={sec.id} className="px-6">
-                  <DealerLocatorBlock sectionData={sec.data} />
-                </section>
-              );
-
-            default:
-              // Fallback block renderer
-              return (
-                <section key={sec.id} className="max-w-4xl mx-auto px-6 py-8">
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-                    {sec.title && <h3 className="text-lg font-bold text-slate-900 mb-2">{sec.title}</h3>}
-                    {sec.data.content && (
-                      <div 
-                        className="text-sm text-slate-600 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: sec.data.content }}
-                      />
-                    )}
-                  </div>
-                </section>
-              );
-          }
-        })}
+        {enabledSections.map((sec) => <CMSSectionBlock key={sec.id} section={sec} pageTitle={activePage.title} />)}
       </div>
     );
   }
@@ -1282,7 +1301,7 @@ export const GenericCMSPage: React.FC<GenericCMSPageProps> = ({ pageId }) => {
       <h1 className="text-3xl md:text-4xl font-bold text-slate-900">{activePage.title || activePage.heroTitle}</h1>
       <div 
         className="prose max-w-none text-slate-600 text-sm leading-relaxed"
-        dangerouslySetInnerHTML={{ __html: activePage.content || activePage.description || '' }}
+        dangerouslySetInnerHTML={{ __html: safeHtml(activePage.content || activePage.description) }}
       />
     </div>
   );

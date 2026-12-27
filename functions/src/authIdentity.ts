@@ -114,8 +114,9 @@ async function detectCrossUidIdentityConflict(uid: string, email: string, phone1
 
 async function findOwnedVendorDoc(uid: string, profileVendorId?: string) {
   if (profileVendorId) {
+    // The profile's vendorId is only a hint: the store must really belong to this login.
     const s = await db().collection('vendors').doc(profileVendorId).get();
-    if (s.exists) return s;
+    if (s.exists && (s.id === uid || s.data()?.ownerUid === uid)) return s;
   }
   const direct = await db().collection('vendors').doc(uid).get();
   if (direct.exists) return direct;
@@ -158,9 +159,10 @@ export const resolveAuthenticatedIdentity = onCall({ region: REGION }, async (re
       profile = { ...profile, role: 'super_admin', status: 'active' };
     }
 
-    // A shopper who opens the vendor portal becomes a seller applicant. The store
-    // is created unapproved, so nothing is sold until an admin approves it.
-    if (role === 'customer' && portalIntent === 'vendor' && profile.status !== 'suspended' && profile.status !== 'blocked') {
+    // A shopper who presses "Become a seller" becomes a seller applicant. Only opening the vendor
+    // pages never changes the account. The store is created unapproved, so nothing is sold until
+    // an admin approves it.
+    if (role === 'customer' && portalIntent === 'vendor' && request.data?.becomeSeller === true && profile.status !== 'suspended' && profile.status !== 'blocked') {
       role = 'vendor';
       await userRef.set({ role: 'vendor', status: 'active', vendorId: uid, updatedAt: now }, { merge: true });
       profile = { ...profile, role: 'vendor', status: 'active', vendorId: uid };
@@ -168,7 +170,7 @@ export const resolveAuthenticatedIdentity = onCall({ region: REGION }, async (re
     }
 
     // Reconcile orphaned vendor store created for this uid before users doc update
-    let vendorSnap = await findOwnedVendorDoc(uid, profile.vendorId);
+    let vendorSnap = role === 'customer' ? null : await findOwnedVendorDoc(uid, profile.vendorId);
     if (!vendorSnap && role === 'vendor' && portalIntent !== 'admin') {
       // Create initial skeleton vendor doc ONLY if user already holds authoritative role='vendor'
       const skeleton = {

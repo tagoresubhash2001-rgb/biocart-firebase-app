@@ -71,7 +71,7 @@ export const defaultHomepageCMS = {
   },
   faqSection: {
     badge: "Assistance Desk",
-    title: "Frequently Queries"
+    title: "Frequently Asked Questions"
   },
   newsletter: {
     title: "Join the BioCart Circular",
@@ -106,7 +106,7 @@ export const defaultHomepageCMS = {
         },
         {
           id: 'ad-2',
-          text: '🌿 Free Express Dispatch on all certified organic input orders over ₹1,499 across India!',
+          text: '🌿 {delivery}',
           campaignLabel: 'EXPRESS SHIPPING',
           ctaText: 'Explore Catalog',
           ctaLink: '#shop',
@@ -179,124 +179,89 @@ export const defaultHomepageCMS = {
     ]
   };
 
+/** The home record as the site uses it: hero and ribbon come from its sections, other text from older fields. */
+const homepageFrom = (data: any): typeof defaultHomepageCMS => {
+  // Extract hero section and promotional ribbon section if stored in canonical sections array
+  let extractedHeroBanners = data.heroBanners;
+  let extractedAds = data.promotionalRibbon?.ads;
+  let extractedHero = data.hero;
+  let extractedRibbon = data.promotionalRibbon;
+
+  if (Array.isArray(data.sections)) {
+    const heroSec = data.sections.find((s: any) => s.type === 'hero');
+    if (heroSec?.data) {
+      if (Array.isArray(heroSec.data.banners) && heroSec.data.banners.length > 0) {
+        extractedHeroBanners = heroSec.data.banners;
+      }
+      extractedHero = { ...defaultHomepageCMS.hero, ...heroSec.data };
+    }
+    const ribbonSec = data.sections.find((s: any) => s.type === 'promotional_ribbon');
+    if (ribbonSec?.data) {
+      if (Array.isArray(ribbonSec.data.ads) && ribbonSec.data.ads.length > 0) {
+        extractedAds = ribbonSec.data.ads;
+      }
+      extractedRibbon = {
+        ...defaultHomepageCMS.promotionalRibbon,
+        enabled: ribbonSec.enabled !== false,
+        ...ribbonSec.data
+      };
+    }
+  }
+
+  return ({
+    ...defaultHomepageCMS,
+    ...data,
+    hero: { ...defaultHomepageCMS.hero, ...extractedHero },
+    heroBanners: extractedHeroBanners && extractedHeroBanners.length > 0 ? extractedHeroBanners : defaultHomepageCMS.heroBanners,
+    stats: data.stats || defaultHomepageCMS.stats,
+    categoryDiscovery: { ...defaultHomepageCMS.categoryDiscovery, ...data.categoryDiscovery },
+    productSections: { ...defaultHomepageCMS.productSections, ...data.productSections },
+    philosophy: { ...defaultHomepageCMS.philosophy, ...data.philosophy },
+    lifestyle: { ...defaultHomepageCMS.lifestyle, ...data.lifestyle },
+    testimonialsSection: { ...defaultHomepageCMS.testimonialsSection, ...data.testimonialsSection },
+    faqSection: { ...defaultHomepageCMS.faqSection, ...data.faqSection },
+    newsletter: { ...defaultHomepageCMS.newsletter, ...data.newsletter },
+    reviewsSection: { ...defaultHomepageCMS.reviewsSection, ...data.reviewsSection },
+    footer: { ...defaultHomepageCMS.footer, ...data.footer },
+    promotionalRibbon: {
+      ...defaultHomepageCMS.promotionalRibbon,
+      ...extractedRibbon,
+      ads: extractedAds && extractedAds.length > 0 ? extractedAds : defaultHomepageCMS.promotionalRibbon.ads
+    },
+  });
+};
+
 export const useHomepageCMS = () => {
   const [cms, setCms] = useState<typeof defaultHomepageCMS>(defaultHomepageCMS);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'pages', 'home'), (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        
-        // Extract hero section and promotional ribbon section if stored in canonical sections array
-        let extractedHeroBanners = data.heroBanners;
-        let extractedAds = data.promotionalRibbon?.ads;
-        let extractedHero = data.hero;
-        let extractedRibbon = data.promotionalRibbon;
-
-        if (Array.isArray(data.sections)) {
-          const heroSec = data.sections.find((s: any) => s.type === 'hero');
-          if (heroSec?.data) {
-            if (Array.isArray(heroSec.data.banners) && heroSec.data.banners.length > 0) {
-              extractedHeroBanners = heroSec.data.banners;
-            }
-            extractedHero = { ...defaultHomepageCMS.hero, ...heroSec.data };
-          }
-          const ribbonSec = data.sections.find((s: any) => s.type === 'promotional_ribbon');
-          if (ribbonSec?.data) {
-            if (Array.isArray(ribbonSec.data.ads) && ribbonSec.data.ads.length > 0) {
-              extractedAds = ribbonSec.data.ads;
-            }
-            extractedRibbon = {
-              ...defaultHomepageCMS.promotionalRibbon,
-              enabled: ribbonSec.enabled !== false,
-              ...ribbonSec.data
-            };
-          }
-        }
-
-        setCms({
-          ...defaultHomepageCMS,
-          ...data,
-          hero: { ...defaultHomepageCMS.hero, ...extractedHero },
-          heroBanners: extractedHeroBanners && extractedHeroBanners.length > 0 ? extractedHeroBanners : defaultHomepageCMS.heroBanners,
-          stats: data.stats || defaultHomepageCMS.stats,
-          categoryDiscovery: { ...defaultHomepageCMS.categoryDiscovery, ...data.categoryDiscovery },
-          productSections: { ...defaultHomepageCMS.productSections, ...data.productSections },
-          philosophy: { ...defaultHomepageCMS.philosophy, ...data.philosophy },
-          lifestyle: { ...defaultHomepageCMS.lifestyle, ...data.lifestyle },
-          testimonialsSection: { ...defaultHomepageCMS.testimonialsSection, ...data.testimonialsSection },
-          faqSection: { ...defaultHomepageCMS.faqSection, ...data.faqSection },
-          newsletter: { ...defaultHomepageCMS.newsletter, ...data.newsletter },
-          reviewsSection: { ...defaultHomepageCMS.reviewsSection, ...data.reviewsSection },
-          footer: { ...defaultHomepageCMS.footer, ...data.footer },
-          promotionalRibbon: {
-            ...defaultHomepageCMS.promotionalRibbon,
-            ...extractedRibbon,
-            ads: extractedAds && extractedAds.length > 0 ? extractedAds : defaultHomepageCMS.promotionalRibbon.ads
-          },
-        });
-      } else {
-        // Fallback to local storage backup if remote doc unavailable
-        try {
-          const localBackup = localStorage.getItem('biocart_published_page_home');
-          if (localBackup) {
-            const parsed = JSON.parse(localBackup);
-            if (Array.isArray(parsed.sections)) {
-              const heroSec = parsed.sections.find((s: any) => s.type === 'hero');
-              const ribbonSec = parsed.sections.find((s: any) => s.type === 'promotional_ribbon');
-              setCms({
-                ...defaultHomepageCMS,
-                hero: heroSec?.data ? { ...defaultHomepageCMS.hero, ...heroSec.data } : defaultHomepageCMS.hero,
-                heroBanners: heroSec?.data?.banners || defaultHomepageCMS.heroBanners,
-                promotionalRibbon: ribbonSec?.data
-                  ? {
-                      ...defaultHomepageCMS.promotionalRibbon,
-                      enabled: ribbonSec.enabled !== false,
-                      ...ribbonSec.data,
-                      ads: ribbonSec.data.ads || defaultHomepageCMS.promotionalRibbon.ads
-                    }
-                  : defaultHomepageCMS.promotionalRibbon
-              });
-              setLoading(false);
-              return;
-            }
-          }
-        } catch {}
-        setCms(defaultHomepageCMS);
-      }
+    const preview = readHomePreview();
+    if (preview) {
+      setCms(homepageFrom(preview));
+      setLoading(false);
+      return;
+    }
+    return onSnapshot(doc(db, 'pages', 'home'), (snap) => {
+      setCms(snap.exists() ? homepageFrom(snap.data()) : defaultHomepageCMS);
       setLoading(false);
     }, (err) => {
-      console.warn('[useHomepageCMS] Realtime listener error (using fallback content):', err);
-      // Attempt local storage fallback on network failure
-      try {
-        const localBackup = localStorage.getItem('biocart_published_page_home');
-        if (localBackup) {
-          const parsed = JSON.parse(localBackup);
-          const heroSec = parsed.sections?.find((s: any) => s.type === 'hero');
-          const ribbonSec = parsed.sections?.find((s: any) => s.type === 'promotional_ribbon');
-          setCms({
-            ...defaultHomepageCMS,
-            hero: heroSec?.data ? { ...defaultHomepageCMS.hero, ...heroSec.data } : defaultHomepageCMS.hero,
-            heroBanners: heroSec?.data?.banners || defaultHomepageCMS.heroBanners,
-            promotionalRibbon: ribbonSec?.data
-              ? {
-                  ...defaultHomepageCMS.promotionalRibbon,
-                  enabled: ribbonSec.enabled !== false,
-                  ...ribbonSec.data,
-                  ads: ribbonSec.data.ads || defaultHomepageCMS.promotionalRibbon.ads
-                }
-              : defaultHomepageCMS.promotionalRibbon
-          });
-          setLoading(false);
-          return;
-        }
-      } catch {}
+      console.warn('[useHomepageCMS] Home content could not be loaded, using the built-in text:', err);
       setCms(defaultHomepageCMS);
       setLoading(false);
     });
-    return () => unsub();
   }, []);
 
   return { cms, loading };
 };
+
+/** Same frame preview as utils/cmsSections (kept here because the built-in pages import this file). */
+function readHomePreview(): any | null {
+  if (!new URLSearchParams(window.location.search).has('cmsPreview')) return null;
+  try {
+    const page = JSON.parse(sessionStorage.getItem('biocart_cms_preview') || 'null');
+    return page?.id === 'home' ? page : null;
+  } catch {
+    return null;
+  }
+}

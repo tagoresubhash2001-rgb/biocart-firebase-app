@@ -3,7 +3,7 @@ import { db, REGION, requireAccess, audit, nowIso } from './core';
 
 /** Content fields a vendor may propose for a live product (mirrors submitProductChange). */
 const CONTENT_KEYS = [
-  'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant',
+  'name', 'description', 'shortDescription', 'images', 'image', 'price', 'mrp', 'weightVariants', 'selectedVariant', 'sizePrices',
   'category', 'categoryId', 'subCategory', 'sku', 'features', 'benefits', 'usageInstructions', 'howToUse', 'ingredients',
   'materials', 'dimensions', 'badge', 'faqs', 'tags', 'unit', 'weightGrams', 'lengthCm', 'widthCm', 'heightCm', 'hsnCode',
   'minOrderQuantity', 'maxOrderQuantity', 'quantityLabel', 'netQuantity', 'netUnit', 'seoTitle', 'seoDescription',
