@@ -14,7 +14,8 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../config/firebase';
 import { useApp } from '../../context/AppContext';
 import { PayoutMoneyOverview } from './PayoutMoneyOverview';
-import { AutoPayoutsCard, PayoutStatus, callVendorPayouts, usePayoutStatus } from './AutoPayoutsCard';
+import { PayoutDayCard, PayoutStatus, callVendorPayouts, settlementLines, usePayoutStatus } from './PayoutDayCard';
+import { SettlePayoutModal } from './SettlePayoutModal';
 import { formatPaise } from '../../utils/sellerMoney';
 
 export interface SettlementBatchItem {
@@ -24,7 +25,14 @@ export interface SettlementBatchItem {
   vendorName?: string;
   amountPaise: number;
   currency?: string;
-  status: 'paid' | 'processing' | 'failed' | 'needs_review' | 'ready_for_payment' | 'offset_by_adjustments';
+  status: 'paid' | 'processing' | 'failed' | 'needs_review' | 'ready_for_payment' | 'on_hold' | 'offset_by_adjustments';
+  cycleId?: string;
+  orderCount?: number;
+  adjustmentsPaise?: number;
+  /** How the payout was calculated; missing on settlements made before 27 Dec 2026. */
+  breakdown?: { itemsPaise: number; sellerCouponPaise: number; commissionPaise: number; courierPaise: number; courierOwedPaise: number };
+  holdReason?: string;
+  needsBankDetails?: boolean;
   providerReferenceId?: string;
   utr?: string;
   failureReason?: string;
@@ -41,13 +49,15 @@ export interface SettlementBatchItem {
   updatedAt?: any;
 }
 
+const action = 'min-h-9 px-3 rounded-lg text-xs font-semibold disabled:opacity-50 whitespace-nowrap cursor-pointer';
+
 export const AdminPayouts: React.FC = () => {
   const { addToast } = useApp();
   const [settlements, setSettlements] = useState<SettlementBatchItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -60,24 +70,6 @@ export const AdminPayouts: React.FC = () => {
   }, []);
 
   const [runningCycle, setRunningCycle] = useState(false);
-
-  // Manual payout mode: admin pays from the bank, then records the UTR here.
-  const handleMarkPaid = async (item: SettlementBatchItem) => {
-    const utr = window.prompt(`Pay ₹${(item.amountPaise / 100).toLocaleString('en-IN')} to ${item.vendorName || item.vendorId} from your bank, then enter the UTR / reference number:`);
-    if (!utr) return;
-    const paidOn = window.prompt('Payment date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10));
-    if (!paidOn) return;
-    setRetryingId(item.id);
-    try {
-      const fn = httpsCallable<any, any>(functions, 'markSettlementPaid');
-      await fn({ settlementId: item.id, utr: utr.trim(), paidOn: paidOn.trim(), amountPaise: item.amountPaise });
-      addToast(`Settlement marked paid (UTR ${utr.trim().toUpperCase()}).`, 'success');
-    } catch (err: any) {
-      addToast(err?.message || 'Could not mark as paid', 'error');
-    } finally {
-      setRetryingId(null);
-    }
-  };
 
   const handleRunCycle = async () => {
     if (!window.confirm('Calculate settlements now for all delivered orders up to last Monday? (This normally runs automatically every Tuesday 5 PM.)')) return;
@@ -95,27 +87,63 @@ export const AdminPayouts: React.FC = () => {
 
   const { status: payoutStatus, reload: reloadPayoutStatus } = usePayoutStatus();
   const canSend = Boolean(payoutStatus) && (payoutStatus as PayoutStatus).environment === 'PRODUCTION';
+  const [open, setOpen] = useState<{ id: string; mode: 'settle' | 'hold' | 'report' } | null>(null);
+  const openItem = settlements.find((s) => s.id === open?.id);
+  const [settlingAll, setSettlingAll] = useState(false);
 
-  const handleSend = async (item: SettlementBatchItem, action: 'pay' | 'check') => {
-    const name = item.vendorName || item.vendorId;
-    if (action === 'pay' && !window.confirm(`Send ${formatPaise(item.amountPaise)} to ${name} now from Cashfree Payouts?\n\nIf you already paid this from your bank, press Cancel and use "Mark as paid".`)) return;
-    setRetryingId(item.id);
+  const toPay = settlements.filter((s) => s.status === 'ready_for_payment' || s.status === 'failed');
+  const held = settlements.filter((s) => s.status === 'on_hold');
+
+  /** Runs one server action for one settlement, then says what happened. */
+  const run = async (item: SettlementBatchItem, action: () => Promise<string>) => {
+    setBusyId(item.id);
     try {
-      const res = await callVendorPayouts({ action, settlementId: item.id });
-      if (res.status === 'paid') addToast(`${name} is paid. UTR ${res.utr}.`, 'success');
-      else if (res.status === 'processing') addToast(`${formatPaise(item.amountPaise)} is on its way to ${name}.`, 'success');
-      else addToast(res.reason || 'The transfer did not go through.', 'error');
+      addToast(await action(), 'success');
+      setOpen(null);
     } catch (err: any) {
-      addToast(err?.message || 'Could not reach Cashfree Payouts.', 'error');
+      addToast(err?.message || 'Could not save this.', 'error');
     } finally {
-      setRetryingId(null);
+      setBusyId(null);
       reloadPayoutStatus();
     }
   };
 
-  const toPayPaise = settlements
-    .filter((s) => s.status === 'ready_for_payment' || s.status === 'failed')
-    .reduce((acc, s) => acc + (s.amountPaise || 0), 0);
+  const send = async (item: SettlementBatchItem, action: 'pay' | 'check'): Promise<string> => {
+    const name = item.vendorName || item.vendorId;
+    const res = await callVendorPayouts({ action, settlementId: item.id });
+    if (res.status === 'paid') return `${name} is paid. UTR ${res.utr}.`;
+    if (res.status === 'processing') return `${formatPaise(item.amountPaise)} is on its way to ${name}.`;
+    throw new Error(res.reason || 'The transfer did not go through.');
+  };
+
+  const markPaid = (item: SettlementBatchItem, utr: string, paidOn: string) => run(item, async () => {
+    await httpsCallable(functions, 'markSettlementPaid')({ settlementId: item.id, utr, paidOn, amountPaise: item.amountPaise });
+    return `Saved as paid. UTR ${utr.toUpperCase()}.`;
+  });
+
+  const setHold = (item: SettlementBatchItem, hold: boolean, reason = '') => run(item, async () => {
+    await httpsCallable(functions, 'setSettlementHold')({ settlementId: item.id, hold, reason });
+    return hold ? 'Payout is on hold.' : 'Payout released. You can settle it now.';
+  });
+
+  const settleAll = async () => {
+    const list = toPay.filter((s) => !s.needsBankDetails);
+    const skipped = toPay.length - list.length;
+    const total = list.reduce((t, s) => t + s.amountPaise, 0);
+    if (!list.length) { addToast('Bank details are missing for these sellers.', 'error'); return; }
+    if (!window.confirm(`Send ${formatPaise(total)} to ${list.length} seller(s) now from Cashfree Payouts?${skipped ? `\n\n${skipped} seller(s) without bank details are left out.` : ''}\n\nIf you already paid any of them from your bank, press Cancel and settle them one by one.`)) return;
+    setSettlingAll(true);
+    const problems: string[] = [];
+    for (const item of list) {
+      setBusyId(item.id);
+      try { await send(item, 'pay'); } catch (err: any) { problems.push(`${item.vendorName || item.vendorId}: ${err?.message || 'not sent'}`); }
+    }
+    setBusyId(null);
+    setSettlingAll(false);
+    reloadPayoutStatus();
+    if (problems.length) addToast(`${list.length - problems.length} sent, ${problems.length} not sent. ${problems[0]}`, 'error');
+    else addToast(`${formatPaise(total)} sent to ${list.length} seller(s).`, 'success');
+  };
 
   const filteredSettlements = settlements.filter(s => {
     const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
@@ -141,7 +169,7 @@ export const AdminPayouts: React.FC = () => {
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
               <Zap className="w-3 h-3 text-emerald-600" />
-              Every Tuesday 5 to 6 PM
+              Calculated Tuesday 5 PM
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
@@ -151,7 +179,7 @@ export const AdminPayouts: React.FC = () => {
 
       </div>
 
-      <AutoPayoutsCard status={payoutStatus} onChanged={reloadPayoutStatus} toPayPaise={toPayPaise} />
+      <PayoutDayCard status={payoutStatus} toPay={toPay} held={held} busy={settlingAll} onSettleAll={settleAll} />
 
       <PayoutMoneyOverview />
 
@@ -176,7 +204,7 @@ export const AdminPayouts: React.FC = () => {
           >
             {runningCycle ? 'Calculating…' : 'Run settlement now'}
           </button>
-          {(['all', 'ready_for_payment', 'processing', 'paid', 'offset_by_adjustments', 'failed', 'needs_review'] as const).map((st) => (
+          {(['all', 'ready_for_payment', 'on_hold', 'processing', 'paid', 'offset_by_adjustments', 'failed', 'needs_review'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -186,7 +214,7 @@ export const AdminPayouts: React.FC = () => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {st === 'needs_review' ? 'Needs Review' : st === 'ready_for_payment' ? 'To pay' : st === 'processing' ? 'On the way' : st === 'offset_by_adjustments' ? 'Offset' : st}
+              {st === 'needs_review' ? 'Needs Review' : st === 'ready_for_payment' ? 'To pay' : st === 'on_hold' ? 'On hold' : st === 'processing' ? 'On the way' : st === 'offset_by_adjustments' ? 'Offset' : st}
             </button>
           ))}
         </div>
@@ -228,6 +256,7 @@ export const AdminPayouts: React.FC = () => {
                   const statusColors = {
                     paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
                     processing: 'bg-amber-50 text-amber-700 border-amber-200',
+                    on_hold: 'bg-amber-50 text-amber-800 border-amber-200',
                     failed: 'bg-rose-50 text-rose-700 border-rose-200',
                     needs_review: 'bg-purple-50 text-purple-700 border-purple-200',
                     ready_for_payment: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -271,6 +300,9 @@ export const AdminPayouts: React.FC = () => {
                         <span className="font-bold text-sm text-slate-900">
                           {formatPaise(item.amountPaise)}
                         </span>
+                        {(settlementLines(item) || []).map(([label, value]) => (
+                          <div key={label} className="text-[11px] text-slate-600 flex justify-between gap-3 min-w-[13rem]"><span>{label}</span><span className="font-mono whitespace-nowrap">{value < 0 ? '- ' : ''}{formatPaise(Math.abs(value))}</span></div>
+                        ))}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -279,8 +311,9 @@ export const AdminPayouts: React.FC = () => {
                           {item.status === 'processing' && <Clock className="w-3 h-3 text-amber-600" />}
                           {item.status === 'failed' && <AlertTriangle className="w-3 h-3 text-rose-600" />}
                           {item.status === 'needs_review' && <AlertTriangle className="w-3 h-3 text-purple-600" />}
-                          {item.status === 'needs_review' ? 'Needs Review' : item.status === 'ready_for_payment' ? 'To pay' : item.status === 'processing' ? 'On the way' : item.status === 'offset_by_adjustments' ? 'Offset by refunds' : item.status}
+                          {item.status === 'needs_review' ? 'Needs Review' : item.status === 'ready_for_payment' ? 'To pay' : item.status === 'on_hold' ? 'On hold' : item.status === 'processing' ? 'On the way' : item.status === 'offset_by_adjustments' ? 'Offset by refunds' : item.status}
                         </span>
+                        {item.status === 'on_hold' && item.holdReason && <p className="text-[11px] text-amber-900 mt-1 max-w-[16rem]">{item.holdReason}</p>}
                         {item.failureReason && (
                           <p className="text-[11px] text-rose-700 mt-1 max-w-[16rem]">
                             {item.failureReason}
@@ -302,34 +335,26 @@ export const AdminPayouts: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex flex-col items-end gap-1.5">
-                          {canSend && ['ready_for_payment', 'failed'].includes(item.status) && (
-                            <button
-                              data-need="owner" onClick={() => handleSend(item, 'pay')} disabled={retryingId === item.id}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {retryingId === item.id ? 'Sending…' : 'Pay with Cashfree'}
-                            </button>
-                          )}
+                        <div className="flex flex-wrap justify-end gap-1.5">
                           {['ready_for_payment', 'failed'].includes(item.status) && (
-                            <button
-                              data-need="edit" onClick={() => handleMarkPaid(item)}
-                              disabled={retryingId === item.id || (item as any).needsBankDetails}
-                              title={(item as any).needsBankDetails ? 'Add the vendor bank details first (Vendors → Commercials)' : ''}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 text-white disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {(item as any).needsBankDetails ? 'Bank details missing' : 'Mark as paid (UTR)'}
+                            <>
+                              <button type="button" data-need="edit" onClick={() => setOpen({ id: item.id, mode: 'settle' })} disabled={busyId === item.id} className={`${action} bg-emerald-700 hover:bg-emerald-800 text-white`}>
+                                {busyId === item.id ? 'Sending…' : 'Settle'}
+                              </button>
+                              <button type="button" data-need="edit" onClick={() => setOpen({ id: item.id, mode: 'hold' })} disabled={busyId === item.id} className={`${action} bg-amber-100 hover:bg-amber-200 text-amber-900`}>Hold</button>
+                            </>
+                          )}
+                          {item.status === 'on_hold' && (
+                            <button type="button" data-need="edit" onClick={() => setHold(item, false)} disabled={busyId === item.id} className={`${action} bg-slate-900 hover:bg-slate-800 text-white`}>
+                              {busyId === item.id ? 'Saving…' : 'Release'}
                             </button>
                           )}
                           {['processing', 'needs_review'].includes(item.status) && (
-                            <button
-                              data-need="owner" onClick={() => handleSend(item, 'check')} disabled={retryingId === item.id}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {retryingId === item.id ? 'Checking…' : 'Check again'}
+                            <button type="button" data-need="owner" onClick={() => run(item, () => send(item, 'check'))} disabled={busyId === item.id} className={`${action} border border-slate-300 bg-white hover:bg-slate-100 text-slate-800`}>
+                              {busyId === item.id ? 'Checking…' : 'Check again'}
                             </button>
                           )}
-                          {['paid', 'offset_by_adjustments'].includes(item.status) && <span className="text-[11px] text-slate-500 font-medium">Done</span>}
+                          <button type="button" onClick={() => setOpen({ id: item.id, mode: 'report' })} className={`${action} border border-slate-300 bg-white hover:bg-slate-100 text-slate-800`}>Bill</button>
                         </div>
                       </td>
                     </tr>
@@ -340,6 +365,12 @@ export const AdminPayouts: React.FC = () => {
           </div>
         )}
       </div>
+      {open && openItem && (
+        <SettlePayoutModal
+          key={`${open.id}-${open.mode}`} item={openItem} mode={open.mode} canSend={canSend} busy={busyId === openItem.id} onClose={() => setOpen(null)}
+          onSend={() => run(openItem, () => send(openItem, 'pay'))} onMarkPaid={(utr, paidOn) => markPaid(openItem, utr, paidOn)} onHold={(reason) => setHold(openItem, true, reason)}
+        />
+      )}
     </div>
   );
 };

@@ -1168,7 +1168,7 @@ export {
   checkEkartPincode, createEkartShipment, trackEkartShipment, getEkartLabel, cancelEkartShipment,
   ekartWebhook, pollEkartShipments, registerEkartPickupAddress, registerEkartWebhook, setCourierCharge,
 } from './ekart';
-export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, retryVendorPayout } from './settlement';
+export { tuesdayVendorSettlement, triggerManualSettlement, markSettlementPaid, setSettlementHold, retryVendorPayout } from './settlement';
 export { vendorPayouts, vendorPayoutWorker, cashfreePayoutWebhook } from './vendorPayouts';
 export { updateFinancialPolicy, setProductStock, setProductSoldOut } from './policyAdmin';
 export { saveVendorCatalog, reviewVendorCatalogProduct, reviewVendorCatalogBatch, submitVendorApplication, reviewVendorApplication, uploadVendorCatalogAsset, getVendorCatalogAsset } from './catalog';

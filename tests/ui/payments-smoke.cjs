@@ -3,7 +3,7 @@
 //  - coming back with ?payment=… confirms the order by itself
 //  - the cart shows delivery fee and total only from the server, never a guess or an outdated answer
 //  - vendor onboarding fee page and the admin money overview
-//  - automatic payouts switch, payout buttons, seller wallet and admin finance figures
+//  - settling, holding and releasing seller payouts, the weekly bill, seller wallet and admin finance figures
 // Usage: npm run build && node tests/ui/payments-smoke.cjs   (SHOTS=dir saves screenshots)
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +15,9 @@ const ROOT = path.join(__dirname, '..', '..');
 const src = (p) => path.join(ROOT, 'src', p);
 const STUBS = {
   'firebase/functions': `export const httpsCallable = (_f, name) => async (data) => { window.__calls.push([name, data]); return { data: await window.__backend(name, data) }; };`,
-  'firebase/firestore': `export const collection = (_d, n) => n; export const query = (n) => n; export const where = () => null; export const doc = (_d, c, id) => ({ c, id });
+  'firebase/firestore': `export const collection = (_d, n) => n; export const collectionGroup = collection;
+    const snap = (d) => ({ docs: d.map((x) => ({ id: x.id, data: () => x })) }); export const getDocs = async (n) => snap((window.__docs || {})[n] || []);
+    export const getDoc = async () => ({ exists: () => true, data: () => ({ beneficiaryName: 'Asha K', accountNumber: '123456789012', ifscCode: 'HDFC0001234', bankName: 'HDFC Bank' }) }); export const query = (n) => n; export const where = () => null; export const doc = (_d, c, id) => ({ c, id });
     export const onSnapshot = (n, cb) => { if (n?.c) { const x = ((window.__docs || {})[n.c] || []).find((v) => v.id === n.id); setTimeout(() => cb({ exists: () => !!x, data: () => x }), 0); return () => {}; } const d = (window.__docs || {})[n] || []; setTimeout(() => cb({ docs: d.map((x) => ({ id: x.id, data: () => x })) }), 0); return () => {}; };`,
   'config/firebase': `export const functions = {}; export const db = {};`,
   'context/AppContext': `import { useState } from 'react'; const user = { uid: 'u1', name: 'Test' }; const noop = () => {};
@@ -49,6 +51,9 @@ const ENTRY = `
     } }],
   });
   const js = out.outputFiles[0].text;
+  const util = await esbuild.build({ entryPoints: [src('utils/weeklyReport.ts')], bundle: true, write: false, format: 'cjs', platform: 'node' });
+  const mod = { exports: {} }; new Function('module', 'exports', 'require', util.outputFiles[0].text)(mod, mod.exports, require);
+  const { reportWeeks } = mod.exports;
   const assets = path.join(ROOT, 'dist', 'assets');
   const css = fs.readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(path.join(assets, f), 'utf8')).join('\n');
   const srv = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<!doctype html><meta charset="utf8"><meta name="viewport" content="width=device-width"><style>${css}</style><div id="root"></div>`); });
@@ -145,30 +150,59 @@ const ENTRY = `
   const now = new Date().toISOString();
   const SETTLEMENTS = [
     { id: 'C1_v1', cycleId: 'CYCLE-1', batchId: 'CYCLE-1', vendorId: 'v1', vendorName: 'Vendor A', amountPaise: 100, orderCount: 1, status: 'paid', utr: 'UTR777', paidOn: '2026-12-22', createdAt: '2026-12-22' },
-    { id: 'C2_v1', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v1', vendorName: 'Vendor A', amountPaise: 29380, orderCount: 1, status: 'ready_for_payment', createdAt: '2026-12-29' },
+    { id: 'C2_v1', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v1', vendorName: 'Vendor A', amountPaise: 29380, orderCount: 1, status: 'ready_for_payment', createdAt: '2026-12-29', breakdown: { itemsPaise: 50000, sellerCouponPaise: 0, commissionPaise: 10000, courierPaise: 10620, courierOwedPaise: 0 } },
     { id: 'C2_v2', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v2', vendorName: 'Vendor B', amountPaise: 5000, orderCount: 1, status: 'failed', failureReason: 'Not enough money in Cashfree Payouts.', createdAt: '2026-12-29' },
     { id: 'C2_v3', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v3', vendorName: 'Vendor C', amountPaise: 7000, orderCount: 1, status: 'processing', createdAt: '2026-12-29' },
+    { id: 'C2_v4', cycleId: 'CYCLE-2', batchId: 'CYCLE-2', vendorId: 'v4', vendorName: 'Vendor D', amountPaise: 9000, orderCount: 1, status: 'on_hold', holdReason: 'Address check', createdAt: '2026-12-29' },
   ];
   const PAYOUTS = (status) => `window.confirm=(m)=>{(window.__asked=window.__asked||[]).push(m);return true};window.__status=${JSON.stringify(status)};window.__subs={Settlements:${JSON.stringify(SETTLEMENTS)}};window.__docs={};
-    window.__backend=async(n,d)=>{if(n!=='vendorPayouts'||!window.__status)throw new Error('not-found');if(d.action==='enable')window.__status.enabled=true;if(d.action==='pay')return{status:'processing'};return{...window.__status}};`;
+    window.__backend=async(n,d)=>{if(n!=='vendorPayouts'||!window.__status){if(n==='vendorPayouts')throw new Error('not-found');return{success:true}}if(d.action==='pay')return{status:'processing'};return{...window.__status}};`;
+  const calls = (page, name) => page.evaluate((n) => window.__calls.filter(([c]) => c === n).map(([, d]) => d), name);
   {
     const page = await open(DESK, 'payouts', '/admin/payouts', PAYOUTS(null));
-    const card = page.getByTestId('auto-payouts');
-    await card.waitFor();
+    const card = page.getByTestId('payout-day');
+    await card.getByText('not connected').waitFor();
     const text = await card.innerText();
-    check('admin payouts: before the keys exist it says Off, no switch, no Cashfree button', text.includes('Off') && text.includes('not connected') && await card.getByRole('button').count() === 0 && await page.getByText('Pay with Cashfree').count() === 0 && await page.getByText('Mark as paid (UTR)').count() === 2 && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    await page.getByRole('row', { name: /Vendor A.*To pay/ }).getByRole('button', { name: 'Settle' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('123456789012').waitFor();
+    const lines = (await page.getByTestId('settle-lines').innerText()).replace(/\s+/g, ' ');
+    await shot(page, 'settle-by-hand');
+    await dialog.getByLabel('UTR').fill('utr998877'); await dialog.getByRole('button', { name: 'Save as paid' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const [saved] = await calls(page, 'markSettlementPaid');
+    check('admin payouts, Cashfree not connected: Settle shows the calculation and account, saves the UTR', text.includes('₹343.80') && await card.getByRole('button').count() === 0 && ['Items sold ₹500', 'BioCart commission - ₹100', 'EKART courier (GST included) - ₹106.20', 'Seller gets ₹293.80'].every((x) => lines.includes(x)) && saved?.utr === 'utr998877' && saved.amountPaise === 29380 && (await calls(page, 'vendorPayouts')).every((d) => d.action === 'status') && !page.errors.length, `${lines} ${JSON.stringify(saved)} errors: ${page.errors.join() || 'none'}`);
     await page.context().close();
   }
   {
-    const page = await open(DESK, 'payouts', '/admin/payouts', PAYOUTS({ configured: true, environment: 'PRODUCTION', enabled: false, upcomingPaise: 65880, payoutChargesPaise: 10 }));
-    await page.getByRole('button', { name: 'Turn on' }).click();
-    await page.getByRole('button', { name: 'Turn off' }).waitFor();
-    await page.getByRole('row', { name: /Vendor A.*To pay/ }).getByRole('button', { name: 'Pay with Cashfree' }).click();
-    await page.waitForFunction(() => window.__calls.some(([, d]) => d.action === 'pay'));
-    const seen = await page.evaluate(() => ({ pay: window.__calls.find(([, d]) => d.action === 'pay')[1], asked: window.__asked.join('|') }));
-    const card = await page.getByTestId('auto-payouts').innerText();
+    const page = await open(DESK, 'payouts', '/admin/payouts', PAYOUTS({ configured: true, environment: 'PRODUCTION', upcomingPaise: 65880, payoutChargesPaise: 10 }));
+    await page.getByRole('button', { name: 'Settle all 2' }).waitFor();
     await shot(page, 'admin-payouts');
-    check('admin payouts: turn on, amounts and one-seller payment ask first', card.includes('₹658.80') && card.includes('₹343.80') && card.includes('₹0.10') && seen.pay.settlementId === 'C2_v1' && seen.asked.includes('₹293.80') && seen.asked.includes('already paid') && await page.getByText('Check again').count() === 1 && !page.errors.length, JSON.stringify(seen));
+    const row = page.getByRole('row', { name: /Vendor A.*To pay/ });
+    await row.getByRole('button', { name: 'Settle' }).click();
+    await page.getByRole('button', { name: 'Send ₹293.80 now' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    const one = (await calls(page, 'vendorPayouts')).filter((d) => d.action === 'pay');
+    await page.getByRole('button', { name: 'Settle all 2' }).click();
+    await page.waitForFunction(() => window.__calls.filter(([, d]) => d.action === 'pay').length === 3);
+    const asked = await page.evaluate(() => window.__asked.join('|'));
+    check('admin payouts, connected: one click sends one seller; Settle all asks once with the total', one.length === 1 && one[0].settlementId === 'C2_v1' && asked.split('|').length === 1 && asked.includes('₹343.80') && asked.includes('already paid') && await page.getByText('Check again').count() === 1 && !page.errors.length, `${JSON.stringify(one)} ${asked}`);
+    await row.getByRole('button', { name: 'Hold' }).click();
+    await page.getByLabel('Reason').fill('Address check'); await page.getByRole('button', { name: 'Hold ₹293.80' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Release' }).click();
+    await page.waitForFunction(() => window.__calls.filter(([n]) => n === 'setSettlementHold').length === 2);
+    const h = await calls(page, 'setSettlementHold');
+    check('admin payouts: hold with a reason, held payout shows Release and no Settle', h[0].hold === true && h[0].reason === 'Address check' && h[1].hold === false && h[1].settlementId === 'C2_v4' && await page.getByRole('row', { name: /Vendor D/ }).getByRole('button', { name: 'Settle' }).count() === 0 && !page.errors.length, JSON.stringify(h));
+    await page.context().close();
+  }
+  {
+    const page = await open(PHONE, 'payouts', '/admin/payouts', PAYOUTS({ configured: true, environment: 'PRODUCTION', upcomingPaise: 0, payoutChargesPaise: 0 }));
+    await page.getByRole('row', { name: /Vendor A.*To pay/ }).getByRole('button', { name: 'Settle' }).click();
+    await page.getByRole('button', { name: 'Send ₹293.80 now' }).waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'settle-phone.png') });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check('phone: the Settle sheet fits the screen', wide <= 0 && !page.errors.length, `${wide}px too wide`);
     await page.context().close();
   }
   const LEDGER = [
@@ -181,6 +215,27 @@ const ENTRY = `
     const text = await page.locator('#root').innerText();
     await shot(page, 'vendor-wallet');
     check('seller wallet: a ₹1 payout shows ₹1, no transfer charge, no GST, no BioCart commission line', text.includes('₹1.00') && text.includes('-₹1.00') && !/1\.10|0\.10|GST/.test(text) && !text.includes('BioCart commission') && /to be paid/i.test(text) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    await page.context().close();
+  }
+  for (const [name, device] of [['phone', PHONE], ['computer', DESK]]) {
+    // Last week, settled: ₹1000 / 2 kg / 20% and a ₹60 order that cannot cover its courier. ₹58.20 of it moves to a later payout.
+    const [, week] = reportWeeks(new Date());
+    const at = new Date(Date.parse(week.startIso) + 86400_000).toISOString();
+    const part = (id, items, over = {}) => ({ id: `v1${id}`, orderNumber: id, vendorId: 'v1', vendorStoreName: 'Vendor A', status: 'delivered', shippedAt: at, deliveredAt: at, items: [{ name: 'Cold pressed groundnut oil', variant: '1 L', quantity: 2 }], subtotalPaise: items, commissionPercent: 20, commissionPaise: items / 5, vendorPayablePaise: items * 0.8, courierChargePaise: 10620, courier: { billableWeightGrams: 2000 }, earnings: { state: 'in_settlement' }, ...over });
+    const row = (id, items, owed) => ({ orderId: id, itemsPaise: items, sellerCouponPaise: 0, commissionPaise: items / 5, commissionPercent: 20, courierChargePaise: 10620, courierOwedPaise: owed, vendorPayablePaise: items * 0.8, netPaise: items * 0.8 - 10620 + owed, weightGrams: 2000, deliveredAt: at });
+    const settled = { id: 's', cycleId: week.cycleId, vendorId: 'v1', vendorName: 'Vendor A', status: 'on_hold', holdReason: 'Address check', grossPaise: 69380, adjustmentsPaise: 5820, amountPaise: 63560, orderCount: 2, orders: [row('BC-2026-R1', 100000, 0), row('BC-2026-R2', 6000, 5820)], createdAt: at };
+    const orders = [part('BC-2026-R1', 100000), part('BC-2026-R2', 6000), part('BC-2026-R3', 20000, { status: 'shipped', deliveredAt: null, earnings: { state: 'pending' } })];
+    const page = await open({ ...device, acceptDownloads: true }, 'wallet', '/vendor/wallet', `window.__docs={vendor_wallets:[{id:'v1',onHold:63560}],vendor_orders:${JSON.stringify(orders)},vendor_settlements:${JSON.stringify([settled])}};`);
+    const box = page.getByTestId('weekly-report');
+    await box.getByLabel('Week').selectOption(week.cycleId);
+    await box.getByRole('button', { name: 'Show report' }).click();
+    await box.getByText('3 order(s) shipped, 2 delivered').waitFor();
+    const text = (await box.innerText()).replace(/\s+/g, ' ');
+    const file = async (button) => { const [d] = await Promise.all([page.waitForEvent('download'), box.getByRole('button', { name: button }).click()]); const to = path.join(process.env.SHOTS || require('os').tmpdir(), d.suggestedFilename()); await d.saveAs(to); return fs.readFileSync(to); };
+    const pdf = await file('PDF'); const csv = (await file('Excel')).toString();
+    await shot(page, `vendor-report-${name}`);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(`${name}: weekly bill adds up, PDF and Excel download`, ['Items sold ₹1,060', 'BioCart commission - ₹212', 'EKART courier (GST included) - ₹212.40', 'Courier moved to a later payout ₹58.20', 'Earlier refunds and courier charges - ₹58.20', 'You get ₹635.60', 'On hold: Address check'].every((x) => text.includes(x)) && pdf.subarray(0, 5).toString() === '%PDF-' && csv.includes('"BC-2026-R1"') && csv.includes('"-106.20","0.00","693.80"') && csv.includes('"You get","635.60"') && csv.includes('"BC-2026-R3"') && wide <= 0 && !page.errors.length, `${text} | ${wide}px | errors: ${page.errors.join() || 'none'}`);
     await page.context().close();
   }
   {

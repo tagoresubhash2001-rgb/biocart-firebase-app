@@ -6,11 +6,12 @@ import { Wallet, TrendingUp, DollarSign, Clock, AlertCircle, CheckCircle, Landma
 import { WalletEntity } from '../../types';
 import { AdminService } from '../../services/AdminService';
 import { formatPaise as formatMoney, isSellerLedgerLine, ledgerAmountText } from '../../utils/sellerMoney';
+import { WeeklyReportDownload } from '../ui/WeeklyReportDownload';
 import { BioCartLoader } from '../ui/BioCartLoader';
 
 /** Payout problems on BioCart's side read as "being checked": the seller has nothing to do unless we write to them. */
 const PAYOUT_STATUS: Record<string, string> = {
-  paid: 'Paid', processing: 'On the way', ready_for_payment: 'To be paid', failed: 'Being checked', needs_review: 'Being checked', offset_by_adjustments: 'Adjusted',
+  paid: 'Paid', processing: 'On the way', ready_for_payment: 'To be paid', on_hold: 'On hold', failed: 'Being checked', needs_review: 'Being checked', offset_by_adjustments: 'Adjusted',
 };
 
 export const VendorWallet: React.FC = () => {
@@ -149,6 +150,16 @@ export const VendorWallet: React.FC = () => {
         </div>
       </div>
       
+      {vendorId && (
+        <section className="bg-white rounded-2xl border border-slate-150 shadow-sm p-6 mt-6 space-y-4">
+          <div>
+            <h3 className="font-bold text-lg text-charcoal-900">Weekly billing report</h3>
+            <p className="text-sm text-slate-600">Orders you shipped, commission, courier and what you get, order by order.</p>
+          </div>
+          <WeeklyReportDownload vendorId={vendorId} />
+        </section>
+      )}
+
       {/* Weekly Tuesday Settlements */}
       <div className="bg-white rounded-2xl border border-slate-150 shadow-sm p-6 mt-6">
         <div className="flex items-center justify-between mb-4">
@@ -199,6 +210,7 @@ export const VendorWallet: React.FC = () => {
                       }`}>
                         {PAYOUT_STATUS[s.status] || 'To be paid'}
                       </span>
+                      {s.status === 'on_hold' && s.holdReason && <p className="mt-1 text-[11px] text-slate-600">{s.holdReason}</p>}
                     </td>
                   </tr>
                 ))}

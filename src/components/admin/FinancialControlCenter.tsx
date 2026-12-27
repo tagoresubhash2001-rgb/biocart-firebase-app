@@ -151,7 +151,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
       name: 'Owed To Sellers Now',
       value: formatRupees(summary.vendorWalletLiabilitiesPaise),
       category: 'liabilities',
-      definition: 'All sellers\' wallets today: pending + available + this week\'s payout − amounts to deduct. All time, not only this period.',
+      definition: 'All sellers\' wallets today: pending + available + this week\'s payout + on hold − amounts to deduct. All time, not only this period.',
       status: 'Balance today'
     },
     // 14. Payouts
@@ -160,7 +160,7 @@ export const FinancialControlCenter: React.FC<FinancialControlCenterProps> = ({
       name: 'Paid To Sellers',
       value: formatRupees(summary.payoutsPaidPaise),
       category: 'liabilities',
-      definition: `All time. To pay: ${formatRupees(summary.payoutsReadyPaise)} • On the way: ${formatRupees(summary.payoutsProcessingPaise)} • Needs review: ${formatRupees(summary.payoutsNeedsReviewPaise)} • Failed: ${formatRupees(summary.payoutsFailedPaise)}.`,
+      definition: `All time. To pay: ${formatRupees(summary.payoutsReadyPaise)} • On hold: ${formatRupees(summary.payoutsOnHoldPaise)} • On the way: ${formatRupees(summary.payoutsProcessingPaise)} • Needs review: ${formatRupees(summary.payoutsNeedsReviewPaise)} • Failed: ${formatRupees(summary.payoutsFailedPaise)}.`,
       status: 'Bank transfers'
     },
     // 15. Money left

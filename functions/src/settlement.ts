@@ -3,8 +3,9 @@
  *  - Every Tuesday 17:00 IST (vendors are promised their money between 5 and 6 PM) a cycle (previous Tuesday 00:00 → Monday 23:59:59 IST) is created once and locked.
  *  - Only delivered sub-orders (earnings.state == 'eligible', eligibleAt ≤ cycle end) are included.
  *  - Refunds after settlement (wallet.adjustmentDue) are deducted.
- *  - The settlement becomes `ready_for_payment`. vendorPayouts.ts sends it when automatic payouts are on;
- *    otherwise the admin pays from the bank and records the UTR with markSettlementPaid.
+ *  - The settlement becomes `ready_for_payment`. No money moves by itself: the owner settles each seller with one
+ *    click (vendorPayouts.ts), or pays from the bank and records the UTR with markSettlementPaid.
+ *  - An administrator can put a settlement `on_hold`; it cannot be paid until it is released.
  *    Nothing is ever marked paid without a UTR.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
@@ -50,6 +51,21 @@ async function bankSnapshot(vendorId: string) {
   };
 }
 
+/** How one order's payout was calculated, frozen on the settlement so later refunds never change an old report. */
+function settledOrderRow(so: any) {
+  const share = Number(so.vendorPayablePaise) || 0;
+  const courier = Number(so.courierChargePaise) || 0;
+  return {
+    orderId: so.orderNumber, vendorPayablePaise: share, courierChargePaise: courier, netPaise: netPayablePaise(so),
+    itemsPaise: Number(so.subtotalPaise) || 0, sellerCouponPaise: Number(so.vendorFundedDiscountPaise) || 0,
+    commissionPaise: Number(so.commissionPaise) || 0, commissionPercent: Number(so.commissionPercent) || 0,
+    weightGrams: Number(so.courier?.actualBillableGrams ?? so.courier?.billableWeightGrams) || null,
+    deliveredAt: so.deliveredAt || null,
+    // Courier above the seller's share: not paid out here, it is in the wallet's adjustmentDue.
+    courierOwedPaise: Math.max(0, courier - share),
+  };
+}
+
 /** Builds (once) the settlement for one vendor in one cycle. Returns null when nothing is due. */
 export async function settleVendorForCycle(vendorId: string, cycleId: string, cutoffIso: string, triggeredBy: string) {
   const candidates = await db().collectionGroup('vendor_orders')
@@ -68,7 +84,9 @@ export async function settleVendorForCycle(vendorId: string, cycleId: string, cu
     const rows = fresh.filter((d) => d.data()?.earnings?.state === 'eligible');
     const adjustmentDue = Math.max(0, Number(w.adjustmentDue || 0));
     if (rows.length === 0 && adjustmentDue === 0) return null;
-    const gross = rows.reduce((s, d) => s + netPayablePaise(d.data()), 0);
+    const orders = rows.map((d) => settledOrderRow(d.data()));
+    const total = (key: 'netPaise' | 'itemsPaise' | 'sellerCouponPaise' | 'commissionPaise' | 'courierChargePaise' | 'courierOwedPaise') => orders.reduce((s, o) => s + o[key], 0);
+    const gross = total('netPaise');
     if (gross === 0) return null; // nothing to pay; adjustments wait for future earnings
     const offset = Math.min(gross, adjustmentDue);
     const net = gross - offset;
@@ -77,7 +95,8 @@ export async function settleVendorForCycle(vendorId: string, cycleId: string, cu
     t.set(sRef, {
       id: settlementId, batchId: cycleId, cycleId, vendorId, vendorName: info.vendorName,
       grossPaise: gross, adjustmentsPaise: offset, amountPaise: net, amount: rupees(net), currency: 'INR',
-      orderCount: rows.length, orders: rows.map((d) => ({ orderId: d.data()!.orderNumber, vendorPayablePaise: d.data()!.vendorPayablePaise, courierChargePaise: Number(d.data()!.courierChargePaise) || 0, netPaise: netPayablePaise(d.data()) })),
+      orderCount: rows.length, orders,
+      breakdown: { itemsPaise: total('itemsPaise'), sellerCouponPaise: total('sellerCouponPaise'), commissionPaise: total('commissionPaise'), courierPaise: total('courierChargePaise'), courierOwedPaise: total('courierOwedPaise') },
       status, bankDetails: info.bank, needsBankDetails: !info.bank.hasBankDetails,
       scheduledDay: 'Tuesday', cutoffAt: cutoffIso, triggeredBy, createdAt: ts, updatedAt: ts,
     });
@@ -207,8 +226,40 @@ export const markSettlementPaid = onCall({ region: REGION }, async (request) => 
   return { success: true, settlementId, status: 'paid' };
 });
 
+/** Admin: keep one seller's payout back, or release it again. A transfer that is on its way cannot be held. */
+export const setSettlementHold = onCall({ region: REGION }, async (request) => {
+  const caller = await requireAccess(request.auth, 'finance', 'edit');
+  const settlementId = String(request.data?.settlementId || '');
+  const hold = request.data?.hold === true;
+  const reason = String(request.data?.reason || '').trim().slice(0, 200);
+  if (!settlementId || settlementId.includes('/')) throw new HttpsError('invalid-argument', 'Settlement is required.');
+  if (hold && reason.length < 3) throw new HttpsError('invalid-argument', 'Write the reason. The seller will see it.');
+  const sRef = db().collection('vendor_settlements').doc(settlementId);
+  const pre = (await sRef.get()).data();
+  if (!pre) throw new HttpsError('not-found', 'Settlement not found.');
+  const owner = (await bankSnapshot(String(pre.vendorId))).ownerUid;
+  await db().runTransaction(async (t) => {
+    const s = (await t.get(sRef)).data()!;
+    const allowed = hold ? ['ready_for_payment', 'failed'] : ['on_hold'];
+    if (!allowed.includes(s.status)) throw new HttpsError('failed-precondition', `Settlement is "${s.status}" and cannot be ${hold ? 'held' : 'released'}.`);
+    const ts = nowIso();
+    t.update(sRef, hold
+      ? { status: 'on_hold', holdReason: reason, heldBy: caller.uid, heldAt: ts, failureReason: FieldValue.delete(), updatedAt: ts }
+      : { status: 'ready_for_payment', holdReason: FieldValue.delete(), releasedBy: caller.uid, releasedAt: ts, updatedAt: ts });
+    const amount = hold ? s.amountPaise : -s.amountPaise;
+    t.set(db().collection('vendor_wallets').doc(s.vendorId), { settling: FieldValue.increment(-amount), onHold: FieldValue.increment(amount), updatedAt: ts }, { merge: true });
+    t.set(db().collection('notifications').doc(`${settlementId}_hold`), {
+      userId: owner, vendorId: s.vendorId, type: hold ? 'settlement_on_hold' : 'settlement_released', settlementId, read: false, createdAt: ts,
+      title: hold ? 'Payout on hold' : 'Payout released',
+      message: hold ? `₹${rupees(s.amountPaise)} is on hold. Reason: ${reason}` : `₹${rupees(s.amountPaise)} is no longer on hold and will be paid.`,
+    });
+  });
+  await audit(caller.uid, hold ? 'settlement_held' : 'settlement_released', 'vendor_settlement', settlementId, { reason: reason || null, amountPaise: pre.amountPaise });
+  return { success: true, settlementId, status: hold ? 'on_hold' : 'ready_for_payment' };
+});
+
 /** Replaced by vendorPayouts (vendorPayouts.ts); kept so older open admin pages get a clear answer. */
 export const retryVendorPayout = onCall({ region: REGION }, async (request) => {
   await requireAccess(request.auth, 'finance', 'edit');
-  throw new HttpsError('failed-precondition', 'Please refresh this page and use "Pay with Cashfree".');
+  throw new HttpsError('failed-precondition', 'Please refresh this page and use "Settle".');
 });

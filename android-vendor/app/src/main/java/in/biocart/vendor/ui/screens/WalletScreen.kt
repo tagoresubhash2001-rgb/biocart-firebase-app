@@ -1,6 +1,7 @@
 package `in`.biocart.vendor.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,6 +26,7 @@ import `in`.biocart.vendor.ui.theme.BioCartMuted
 @Composable
 fun WalletScreen(state: VendorUiState) {
     val w = state.wallet
+    val context = LocalContext.current
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -71,6 +74,30 @@ fun WalletScreen(state: VendorUiState) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KpiCard("Adjustment due", formatPaise(w.adjustmentDuePaise), "Taken from a later payout", modifier = Modifier.weight(1f), accent = `in`.biocart.vendor.ui.theme.Berry, tint = `in`.biocart.vendor.ui.theme.BerrySoft)
                 KpiCard("Total sales", formatPaise(w.lifetimeGrossPaise), modifier = Modifier.weight(1f))
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable {
+                    // The report is made on the website; the phone's browser saves the PDF or Excel file.
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://biocart.in/vendor/wallet")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BioCartBorder),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text("Download weekly billing report", fontWeight = FontWeight.Bold)
+                    Text("Orders shipped, commission, courier and what you get. Opens biocart.in.", fontSize = 12.sp, color = BioCartMuted)
+                }
             }
         }
 

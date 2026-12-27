@@ -52,6 +52,7 @@ export const PayoutMoneyOverview: React.FC = () => {
             waiting: num(w.pending),
             ready: num(w.available),
             toPay: num(w.settling),
+            held: num(w.onHold),
             deduct: num(w.adjustmentDue),
             paid: num(w.paidOut),
             bankReady: Boolean(v.settlement?.hasBankDetails) && v.settlement?.verificationStatus !== 'pending',
@@ -61,7 +62,7 @@ export const PayoutMoneyOverview: React.FC = () => {
         .sort((a, b) => b.ready + b.toPay + b.waiting - (a.ready + a.toPay + a.waiting)),
     [vendors, wallets]
   );
-  const sum = (k: 'waiting' | 'ready' | 'toPay' | 'paid') => rows.reduce((t, r) => t + r[k], 0);
+  const sum = (k: 'waiting' | 'ready' | 'toPay' | 'held' | 'paid') => rows.reduce((t, r) => t + r[k], 0);
 
   const changeFee = async (vendorId: string, action: 'require' | 'waive', name: string) => {
     if (!window.confirm(action === 'require' ? `Ask ${name} to pay the onboarding fee? New products will not go live until they pay.` : `Waive the onboarding fee for ${name}?`)) return;
@@ -78,7 +79,7 @@ export const PayoutMoneyOverview: React.FC = () => {
 
   const steps = [
     { icon: Wallet, title: '1. With Cashfree', value: atCashfree ? money(atCashfree.paise) : '…', note: `${atCashfree?.orders ?? 0} paid order(s) not yet confirmed as sent to your bank. Cashfree sends it to your bank by itself.` },
-    { icon: Landmark, title: '2. Sellers’ money to keep in your bank', value: money(sum('waiting') + sum('ready') + sum('toPay')), note: `Not delivered yet ${money(sum('waiting'))} · delivered ${money(sum('ready'))} · calculated, to pay ${money(sum('toPay'))}` },
+    { icon: Landmark, title: '2. Sellers’ money to keep in your bank', value: money(sum('waiting') + sum('ready') + sum('toPay') + sum('held')), note: `Not delivered yet ${money(sum('waiting'))} · delivered ${money(sum('ready'))} · calculated, to pay ${money(sum('toPay'))} · on hold ${money(sum('held'))}` },
     { icon: Store, title: '3. Paid to sellers', value: money(sum('paid')), note: 'Counted only once there is a bank UTR.' },
   ];
 
@@ -122,7 +123,10 @@ export const PayoutMoneyOverview: React.FC = () => {
                   {money(r.ready)}
                   {r.deduct > 0 && <div className="text-amber-700">− {money(r.deduct)} refunds</div>}
                 </td>
-                <td className="py-3 px-4 text-right font-bold text-slate-900">{money(r.toPay)}</td>
+                <td className="py-3 px-4 text-right font-bold text-slate-900">
+                  {money(r.toPay)}
+                  {r.held > 0 && <div className="font-normal text-amber-700">{money(r.held)} on hold</div>}
+                </td>
                 <td className="py-3 px-4 text-right">{money(r.paid)}</td>
                 <td className="py-3 px-4">
                   <span className={r.bankReady ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>{r.bankReady ? 'Verified' : 'Missing or not verified'}</span>

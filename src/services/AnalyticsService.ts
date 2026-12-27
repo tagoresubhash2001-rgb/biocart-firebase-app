@@ -74,6 +74,7 @@ export interface MarketplaceFinancialSummary {
   vendorWalletLiabilitiesPaise: number;
   // 14. Payouts to pay, processing, paid, failed
   payoutsReadyPaise: number;
+  payoutsOnHoldPaise: number;
   payoutsProcessingPaise: number;
   payoutsPaidPaise: number;
   payoutsFailedPaise: number;
@@ -305,8 +306,9 @@ export class AnalyticsService {
       platformCommissionRevenuePaise: sum(parts, (m) => m.commissionPaise),
       refundsAndChargebacksPaise: sum(orders, refunded),
       vendorEarningsAccruedPaise: sum(parts, (m) => m.payoutPaise),
-      vendorWalletLiabilitiesPaise: sum(wallets, (w) => wallet(w, 'available') + wallet(w, 'pending') + wallet(w, 'settling') - wallet(w, 'adjustmentDue')),
+      vendorWalletLiabilitiesPaise: sum(wallets, (w) => wallet(w, 'available') + wallet(w, 'pending') + wallet(w, 'settling') + wallet(w, 'onHold') - wallet(w, 'adjustmentDue')),
       payoutsReadyPaise: settlementTotal('ready_for_payment'),
+      payoutsOnHoldPaise: settlementTotal('on_hold'),
       payoutsProcessingPaise: settlementTotal('processing'),
       payoutsPaidPaise: paidOut,
       payoutsFailedPaise: settlementTotal('failed'),

@@ -1,7 +1,7 @@
 /**
- * Automatic vendor payouts through Cashfree Payouts (API v2, 2024-01-01).
+ * Vendor payouts through Cashfree Payouts (API v2, 2024-01-01).
  *
- *  - Off until the owner turns it on. Tuesday 5 PM: settlement.ts calculates, then vendorPayoutWorker sends.
+ *  - Nothing is sent by itself. Settlement.ts calculates on Tuesday 5 PM; the owner sends each payout with one click.
  *  - A settlement is claimed in a transaction before the bank request goes out, so two runs never send it twice.
  *  - An unclear answer (timeout, 5xx) is never re-sent by itself. We ask Cashfree what happened to that
  *    transfer id; if it stays unclear the settlement becomes `needs_review` for the owner.
@@ -17,7 +17,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, REGION, requireAccess, requireOwner, nowIso, rupees, audit } from './core';
 import { verifyCashfreeSignature } from './cashfreeApi';
 import { netPayablePaise } from './ledger';
-import { bookSettlementPaid, cycleWindow, settlementOrderRefs } from './settlement';
+import { bookSettlementPaid, settlementOrderRefs } from './settlement';
 
 const PAYOUT_SECRETS = ['CASHFREE_PAYOUT_CLIENT_ID', 'CASHFREE_PAYOUT_CLIENT_SECRET', 'CASHFREE_PAYOUT_PUBLIC_KEY', 'CASHFREE_PAYOUT_ENVIRONMENT'];
 const API_VERSION = '2024-01-01';
@@ -30,7 +30,6 @@ const SENT_IS_PAID_MS = 24 * 3600_000;
 const WATCH_MS = 3 * 86400_000;
 const IST_OFFSET_MS = 330 * 60_000;
 
-const controlRef = () => db().collection('payout_control').doc('main'); // no client rule: only this file reads or writes it
 const settlementRef = (id: string) => db().collection('vendor_settlements').doc(id);
 
 // ---------------------------------------------------------------------------
@@ -94,7 +93,7 @@ async function lookupTransfer(cfg: PayoutConfig, transferId: string): Promise<Lo
 const FAILED_STATUSES = ['FAILED', 'REJECTED', 'MANUALLY_REJECTED', 'REVERSED'];
 
 function failureText(tr: any): string {
-  if (String(tr.status_code) === 'INSUFFICIENT_BALANCE') return 'Not enough money in Cashfree Payouts. Add money there, then press "Pay with Cashfree".';
+  if (String(tr.status_code) === 'INSUFFICIENT_BALANCE') return 'Not enough money in Cashfree Payouts. Add money there, then press Settle.';
   return `${tr.status_description || tr.status_code || tr.status}`.slice(0, 200);
 }
 
@@ -217,25 +216,15 @@ async function payableBank(vendorId: string) {
   return { beneficiary_name: name, beneficiary_instrument_details: { bank_account_number: account, bank_ifsc: ifsc } };
 }
 
-/**
- * Sends one settlement. `auto` re-reads the ON switch inside the claim, so switching off stops the very next transfer.
- * needs_review keeps its old transfer id (Cashfree had no record of it); ready/failed get a new one.
- */
-async function sendSettlement(cfg: PayoutConfig, settlementId: string, by: string, auto: boolean): Promise<void> {
+/** Sends one settlement. needs_review keeps its old transfer id (Cashfree had no record of it); ready/failed get a new one. */
+async function sendSettlement(cfg: PayoutConfig, settlementId: string, by: string): Promise<void> {
   const ref = settlementRef(settlementId);
   const pre = (await ref.get()).data();
   if (!pre) throw new HttpsError('not-found', 'Settlement not found.');
-  let bank: Awaited<ReturnType<typeof payableBank>>;
-  try { bank = await payableBank(pre.vendorId); } catch (e: any) {
-    if (auto) await ref.update({ failureReason: e.message, updatedAt: nowIso() });
-    throw e;
-  }
+  const bank = await payableBank(pre.vendorId);
   const claim = await db().runTransaction(async (t) => {
-    const [snap, control] = [await t.get(ref), await t.get(controlRef())];
-    const s = snap.data()!;
-    if (auto && control.data()?.enabled !== true) throw new HttpsError('failed-precondition', 'Automatic payouts are off.');
-    const allowed = auto ? ['ready_for_payment'] : ['ready_for_payment', 'failed', 'needs_review'];
-    if (!allowed.includes(s.status)) throw new HttpsError('failed-precondition', `Settlement is "${s.status}" and cannot be sent.`);
+    const s = (await t.get(ref)).data()!;
+    if (!['ready_for_payment', 'failed', 'needs_review'].includes(s.status)) throw new HttpsError('failed-precondition', `Settlement is "${s.status}" and cannot be sent.`);
     if (!Number.isInteger(s.amountPaise) || s.amountPaise < 100) throw new HttpsError('failed-precondition', 'The amount is too small to send (minimum ₹1).');
     const attempt = s.status === 'needs_review' ? Number(s.payout.attempt) : Number(s.payout?.attempt || 0) + 1;
     const transferId = payoutTransferId(settlementId, attempt);
@@ -265,11 +254,11 @@ async function sendSettlement(cfg: PayoutConfig, settlementId: string, by: strin
 }
 
 // ---------------------------------------------------------------------------
-// Worker: every 10 minutes. Sends on Tuesday 5–6 PM IST, otherwise only follows open transfers.
+// Worker: every 10 minutes. Never sends; only follows transfers that are on their way or were just paid.
 // ---------------------------------------------------------------------------
-export async function runPayoutWorker(now: Date): Promise<{ checked: number; sent: number }> {
+export async function runPayoutWorker(now: Date): Promise<{ checked: number }> {
   const cfg = payoutConfig();
-  if (!cfg || cfg.env !== 'PRODUCTION') return { checked: 0, sent: 0 };
+  if (!cfg || cfg.env !== 'PRODUCTION') return { checked: 0 };
   const settlements = db().collection('vendor_settlements');
   const [open, watched] = await Promise.all([
     settlements.where('status', '==', 'processing').get(),
@@ -283,23 +272,12 @@ export async function runPayoutWorker(now: Date): Promise<{ checked: number; sen
     } catch (e: any) { console.error('[payouts] sync', d.id, e?.message); }
   }
 
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
-  const control = (await controlRef().get()).data();
-  let sent = 0;
-  if (control?.enabled === true && ist.getUTCDay() === 2 && ist.getUTCHours() === 17) {
-    const ready = await settlements.where('cycleId', '==', cycleWindow(now).cycleId).where('status', '==', 'ready_for_payment').get();
-    for (const d of ready.docs) {
-      // Settlements made before the switch was turned on may already have been paid by hand.
-      if (String(d.data().createdAt) < String(control.enabledAt)) continue;
-      try { await sendSettlement(cfg, d.id, 'scheduler', true); sent++; } catch (e: any) { console.error('[payouts] send', d.id, e?.message); }
-    }
-  }
-  return { checked: open.docs.length + watched.docs.length, sent };
+  return { checked: open.docs.length + watched.docs.length };
 }
 
 export const vendorPayoutWorker = onSchedule({ schedule: '5-59/10 * * * *', timeZone: 'Asia/Kolkata', region: REGION, timeoutSeconds: 540, maxInstances: 1, secrets: PAYOUT_SECRETS }, async () => {
   const r = await runPayoutWorker(new Date());
-  if (r.sent || r.checked) console.log('[payouts] worker', JSON.stringify(r));
+  if (r.checked) console.log('[payouts] worker', JSON.stringify(r));
 });
 
 /** Signed by Cashfree with the Payouts client secret. The body only tells us which transfer to look up. */
@@ -341,28 +319,11 @@ export const vendorPayouts = onCall({ region: REGION, timeoutSeconds: 120, secre
   if (action === 'status') {
     await requireAccess(request.auth, 'finance', 'view');
     const cfg = payoutConfig();
-    const control = (await controlRef().get()).data() || {};
-    return { success: true, configured: Boolean(cfg), environment: cfg?.env || null, enabled: control.enabled === true, payoutChargesPaise: Number((await db().collection('company_wallet').doc('main').get()).data()?.payoutChargesPaise) || 0, upcomingPaise: await upcomingPaise(nowIso()) };
+    return { success: true, configured: Boolean(cfg), environment: cfg?.env || null, payoutChargesPaise: Number((await db().collection('company_wallet').doc('main').get()).data()?.payoutChargesPaise) || 0, upcomingPaise: await upcomingPaise(nowIso()) };
   }
 
   const caller = await requireOwner(request.auth);
-  if (action === 'disable') {
-    await controlRef().set({ enabled: false, changedBy: caller.uid, changedAt: nowIso() }, { merge: true });
-    await audit(caller.uid, 'automatic_payouts_off', 'payout_control', 'main');
-    return { success: true, enabled: false };
-  }
   const cfg = productionConfig();
-  if (action === 'enable') {
-    // A made-up id: "not found" proves the keys and signature are accepted without moving money.
-    let probe: Lookup;
-    try { probe = await lookupTransfer(cfg, 'BCP_connection_check'); } catch { throw new HttpsError('failed-precondition', 'The Cashfree Payouts public key is not valid.'); }
-    if (probe.kind === 'unknown') throw new HttpsError('failed-precondition', `Cashfree did not accept the Payouts keys. ${probe.reason}`);
-    const ts = nowIso();
-    await controlRef().set({ enabled: true, enabledAt: ts, changedBy: caller.uid, changedAt: ts }, { merge: true });
-    await audit(caller.uid, 'automatic_payouts_on', 'payout_control', 'main');
-    return { success: true, enabled: true };
-  }
-
   const settlementId = String(request.data?.settlementId || '');
   if (!settlementId || settlementId.includes('/')) throw new HttpsError('invalid-argument', 'Settlement is required.');
   if (action === 'check' || action === 'pay') {
@@ -373,10 +334,10 @@ export const vendorPayouts = onCall({ region: REGION, timeoutSeconds: 120, secre
         // Send again only when Cashfree clearly has no such transfer.
         const found = await lookupTransfer(cfg, before.payout.transferId);
         if (found.kind === 'found') await applyTransfer(settlementId, found.transfer);
-        else if (found.kind === 'missing') await sendSettlement(cfg, settlementId, caller.uid, false);
+        else if (found.kind === 'missing') await sendSettlement(cfg, settlementId, caller.uid);
         else throw new HttpsError('unavailable', `Could not check with Cashfree. ${found.reason}`);
       } else {
-        await sendSettlement(cfg, settlementId, caller.uid, false);
+        await sendSettlement(cfg, settlementId, caller.uid);
       }
     } else {
       await syncSettlement(cfg, settlementId);
