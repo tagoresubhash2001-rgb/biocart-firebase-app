@@ -189,6 +189,20 @@ const VendorConsoleContent: React.FC = () => {
   };
 
   const renderContent = () => {
+    if (lifecycleStatus === 'REJECTED' && activeSection !== 'notifications') {
+      return (
+        <div className="max-w-4xl mx-auto space-y-5" data-testid="vendor-rejected-reapply">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5">
+            <h1 className="text-xl font-bold text-rose-950">Your seller application was not approved</h1>
+            {(vendorData?.rejectionReason || vendorData?.adminFeedback) && (
+              <p className="text-sm text-rose-900 mt-2"><strong>Reason:</strong> {vendorData.rejectionReason || vendorData.adminFeedback}</p>
+            )}
+            <p className="text-sm text-rose-900 mt-2">Fix the details below and submit again. BioCart will review it once more.</p>
+          </div>
+          <VendorOnboardingFlow existingVendorData={vendorData} embeddedInConsole onCompleted={() => handleSectionChange('dashboard')} />
+        </div>
+      );
+    }
     if (!canSell && RESTRICTED_UNTIL_APPROVED.includes(activeSection)) {
       const labels: Record<string, string> = {
         products: 'Product Management',

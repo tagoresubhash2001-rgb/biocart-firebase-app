@@ -11,7 +11,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import {
-  db, REGION, getCaller, requireAccess, rateLimit, audit, isIdentityVerifiedFromToken, nowIso,
+  db, REGION, getCaller, requireAccess, requireOwner, rateLimit, audit, isIdentityVerifiedFromToken, nowIso,
 } from './core';
 import { maskedBank, cleanSettlementInput } from './bank';
 
@@ -552,4 +552,68 @@ export const verifyVendorDocument = onCall({ region: REGION }, async (request) =
     reason: reason || null,
   });
   return { success: true, documents: docs };
+});
+
+const CLOSED_SUB_ORDER_STATES = ['delivered', 'cancelled', 'rto', 'rto_delivered', 'returned', 'refunded', 'completed'];
+
+/**
+ * Owner only: remove a seller store from BioCart.
+ * Records are kept for accounts and audit (no hard delete): the store is marked 'deleted', all its products are
+ * hidden from customers, and the login goes back to a normal shopper account, so the person can shop and can
+ * apply again later. Refused while the seller has open orders or money still to be settled.
+ */
+export const adminDeleteVendor = onCall({ region: REGION }, async (request) => {
+  const owner = await requireOwner(request.auth);
+  const vendorId = str(request.data?.vendorId, 128);
+  const reason = str(request.data?.reason, 500) || 'Removed by BioCart administration.';
+  if (!vendorId || vendorId.includes('/')) throw new HttpsError('invalid-argument', 'vendorId is required.');
+  if (vendorId === 'biocart') throw new HttpsError('failed-precondition', 'The BioCart house store cannot be deleted.');
+  const ref = db().collection('vendors').doc(vendorId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Seller store not found.');
+  const v = snap.data()!;
+  if (v.status === 'deleted') return { success: true, alreadyDeleted: true };
+  const ownerUid = String(v.ownerUid || vendorId);
+
+  const subOrders = await db().collectionGroup('vendor_orders').where('vendorId', '==', vendorId).get();
+  const open = subOrders.docs.filter((d) => !CLOSED_SUB_ORDER_STATES.includes(String(d.data()?.status || '').toLowerCase()));
+  if (open.length > 0) {
+    throw new HttpsError('failed-precondition', `This seller has ${open.length} open order(s). Finish or cancel them first.`);
+  }
+  const w = (await db().collection('vendor_wallets').doc(vendorId).get()).data() || {};
+  const owed = ['pending', 'available', 'settling', 'adjustmentDue'].reduce((sum, k) => sum + Math.abs(Number(w[k]) || 0), 0);
+  if (owed > 0) {
+    throw new HttpsError('failed-precondition', 'This seller still has money to settle (pending, available or due). Settle it first, then delete.');
+  }
+
+  const now = nowIso();
+  const products = await db().collection('products').where('vendorId', '==', vendorId).get();
+  for (let i = 0; i < products.docs.length; i += 400) {
+    const batch = db().batch();
+    products.docs.slice(i, i + 400).forEach((d) =>
+      batch.update(d.ref, { active: false, shopVisible: false, homepageVisible: false, hiddenReason: 'vendor_deleted', updatedAt: now })
+    );
+    await batch.commit();
+  }
+  await ref.update({
+    status: 'deleted',
+    onboardingStatus: 'DELETED',
+    approvalStatus: 'DELETED',
+    deletedAt: now,
+    deletedBy: owner.uid,
+    deletionReason: reason,
+    updatedAt: now,
+  });
+  const userRef = db().collection('users').doc(ownerUid);
+  const user = (await userRef.get()).data();
+  if (user && user.role === 'vendor') {
+    await userRef.set({ role: 'customer', vendorId: null, previousVendorId: vendorId, updatedAt: now }, { merge: true });
+  }
+  try {
+    const u = await getAuth().getUser(ownerUid);
+    const claims = { ...(u.customClaims || {}) } as Record<string, unknown>;
+    if (claims.role === 'vendor') { delete claims.role; delete claims.vendorApproved; await getAuth().setCustomUserClaims(ownerUid, claims); }
+  } catch { /* login may not exist */ }
+  await audit(owner.uid, 'vendor_store_deleted', 'vendor', vendorId, { reason, productsHidden: products.size });
+  return { success: true, vendorId, productsHidden: products.size };
 });

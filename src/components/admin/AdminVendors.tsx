@@ -20,7 +20,8 @@ import {
   Copy,
   PackagePlus,
   Eye,
-  LayoutDashboard
+  LayoutDashboard,
+  Trash2
 } from 'lucide-react';
 
 import { VendorOnboardingModal } from './VendorOnboardingModal';
@@ -54,7 +55,7 @@ export const AdminVendors: React.FC = () => {
   const [detailVendor, setDetailVendor] = useState<VendorItem | null>(null);
   const [dashboardVendor, setDashboardVendor] = useState<VendorItem | null>(null);
   const [reviewVendor, setReviewVendor] = useState<any | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | VendorLifecycleStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'DELETED' | VendorLifecycleStatus>('all');
 
   useEffect(() => {
     return AdminService.subscribeToVendors((list) => setVendors(list));
@@ -216,6 +217,22 @@ export const AdminVendors: React.FC = () => {
     }
   };
 
+  const handleDeleteVendor = async (v: any) => {
+    const reason = window.prompt(
+      `Delete seller "${v.storeName || v.email}"?\n\nTheir products are hidden from customers and their login becomes a normal shopper account (they can apply again later). Order and payment records are kept.\n\nType a short reason to confirm:`
+    );
+    if (reason === null) return;
+    if (!reason.trim()) { addToast('Please type a reason to delete.', 'warning'); return; }
+    try {
+      const { httpsCallable } = await import('firebase/functions');
+      const { functions } = await import('../../config/firebase');
+      const res: any = await httpsCallable(functions, 'adminDeleteVendor')({ vendorId: v.id, reason: reason.trim() });
+      addToast(`Seller deleted. ${res?.data?.productsHidden ?? 0} product(s) hidden.`, 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not delete this seller.', 'error');
+    }
+  };
+
   const handleStatusChange = async (id: string, status: VendorItem['status']) => {
     try {
       await AdminService.updateVendorStatus(id, status, actor);
@@ -279,8 +296,10 @@ export const AdminVendors: React.FC = () => {
       };
       return priority(a) - priority(b);
     });
-    if (statusFilter === 'all') return sorted;
-    return sorted.filter((v) => resolveVendorLifecycle(v) === statusFilter);
+    const isDeleted = (v: any) => String(v.status) === 'deleted';
+    if (statusFilter === 'DELETED') return sorted.filter(isDeleted);
+    if (statusFilter === 'all') return sorted.filter((v) => !isDeleted(v));
+    return sorted.filter((v) => !isDeleted(v) && resolveVendorLifecycle(v) === statusFilter);
   }, [vendors, statusFilter]);
 
   const pendingCount = React.useMemo(
@@ -323,6 +342,7 @@ export const AdminVendors: React.FC = () => {
           ['APPROVED', 'Approved'],
           ['REJECTED', 'Rejected'],
           ['SUSPENDED', 'Suspended'],
+          ['DELETED', 'Deleted'],
         ] as const).map(([key, label]) => (
           <button
             key={key}
@@ -456,6 +476,15 @@ export const AdminVendors: React.FC = () => {
                       </button>
                     )}
                   </>
+                )}
+                {v.id !== 'biocart' && String(v.status) !== 'deleted' && (
+                  <button
+                    data-need="owner" onClick={() => handleDeleteVendor(v)}
+                    className="px-3 py-1.5 bg-white text-rose-700 hover:bg-rose-50 border border-rose-300 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Remove this seller (records are kept; they can apply again)"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
                 )}
                 {['pending', 'rejected'].includes(String(v.status)) ? null : v.status === 'active' ? (
                   <button
