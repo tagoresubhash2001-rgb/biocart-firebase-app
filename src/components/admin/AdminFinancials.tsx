@@ -191,7 +191,7 @@ export const AdminFinancials: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-slate-200 mt-6 -mb-6">
+        <div className="flex overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap border-b border-slate-200 mt-6 -mb-6">
           <button
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-all ${

@@ -272,23 +272,47 @@ const publish = async (page) => { await page.locator('#page-publish').click(); a
     return 'nothing wider than the screen; buttons at least 40px';
   });
 
-  await step('PAGE-12', 'On a phone: admin tables are cards with every column in view', async () => {
+  // Everything a finger or eye needs must be inside the screen, or inside a strip that scrolls sideways.
+  const cutOff = (page) => page.evaluate(() => {
+    const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth && p.tagName !== 'MAIN') return true; } return false; };
+    return [...document.querySelectorAll('main button, main a, main input, main select, main textarea, main td, main h1, main h2, main h3, main p')]
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.height && (r.right > innerWidth + 1 || r.left < -1) && getComputedStyle(el).visibility !== 'hidden' && !scrolls(el) && !el.closest('aside'); })
+      .map((el) => `${el.tagName.toLowerCase()} "${(el.innerText || el.placeholder || el.title || '').trim().slice(0, 25)}"`);
+  });
+  const sweep = async (page, start, who) => {
+const menu = async () => {
+      const first = page.locator('nav button').filter({ visible: true, hasText: 'Dashboard' }).first();
+      const box = (await first.count()) ? await first.boundingBox() : null;
+      if (!box || box.x < 0) await page.locator('header button').first().click();
+      await page.waitForTimeout(600);
+    };
+    await go(page, start); await menu();
+    const names = (await page.locator('nav button').filter({ visible: true }).evaluateAll((l) => l.map((b) => (b.querySelector('span')?.innerText || b.innerText).split('\n')[0].trim()))).filter(Boolean);
     const bad = [];
-    for (const label of ['Products Catalog', 'Orders Foundation', 'Customers', 'Inventory', 'Audit Logs']) {
-      await go(phone, '/admin');
-      const item = phone.getByRole('button', { name: label, exact: true }).filter({ visible: true });
-      if (!(await item.count())) await phone.locator('header button').first().click();
-      await item.first().click(); await phone.waitForTimeout(2500);
-      const off = await phone.evaluate(() => [...document.querySelectorAll('.panel table')].map((t) => ({
-        wide: t.scrollWidth - t.parentElement.clientWidth,
-        cut: [...t.querySelectorAll('tbody td')].filter((d) => { const r = d.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length,
-        labels: t.querySelectorAll('tbody td[data-label]').length,
-      })));
-      await phone.screenshot({ path: path.join(SHOTS, `phone-${label.split(' ')[0].toLowerCase()}.png`), fullPage: true });
-      if (off.some((t) => t.wide > 1 || t.cut)) bad.push(`${label}: ${JSON.stringify(off)}`);
+    for (const name of names) {
+      await go(page, start); await menu();
+      const item = page.locator('nav button').filter({ visible: true, hasText: name }).first();
+      if (await item.isDisabled()) continue;
+      await item.click(); await page.waitForTimeout(1500);
+      const cut = [...new Set(await cutOff(page))]; const over = await wide(page);
+      await page.screenshot({ path: path.join(SHOTS, `phone-${who}-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.png`), fullPage: true });
+      if (cut.length || over > 1) bad.push(`${name}: ${over > 1 ? `${over}px too wide ` : ''}${cut.slice(0, 5).join(', ')}`);
     }
-    expect(!bad.length, bad.join(' ; '));
-    return '5 screens';
+    if (bad.length) console.log(bad.map((b) => `        ${b}`).join('\n'));
+    expect(names.length > 5, `only ${names.length} menu items found`);
+    expect(!bad.length, `${bad.length} of ${names.length} screens cut something off: ${bad.join(' ; ')}`);
+    return `${names.length} screens`;
+  };
+  await step('PAGE-12', 'On a phone: nothing is cut off on any admin screen', () => sweep(phone, '/admin', 'admin'));
+  await step('PAGE-12B', 'On a phone: nothing is cut off on any seller screen', async () => {
+    const seller = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+    screen = seller;
+    await go(seller, '/vendor-login');
+    await seller.locator('input[type="email"]').filter({ visible: true }).first().fill(ACCOUNTS.farmsVendor.email);
+    await seller.locator('input[type="password"]').filter({ visible: true }).first().fill(PASSWORD);
+    await seller.locator('input[type="password"]').filter({ visible: true }).first().press('Enter');
+    await seller.waitForTimeout(4000);
+    return sweep(seller, '/vendor', 'seller');
   });
 
   await step('PAGE-13', 'No JavaScript errors in the editor or on the pages', async () => {

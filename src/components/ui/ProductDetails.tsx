@@ -1076,7 +1076,7 @@ export const ProductDetails: React.FC = () => {
             {/* Bottom Thumbnail Strip */}
             {galleryImages.length > 1 && (
               <div 
-                className="flex items-center justify-center gap-2 overflow-x-auto py-2 z-10" 
+                className="flex items-center [justify-content:safe_center] gap-2 overflow-x-auto py-2 z-10" 
                 onClick={(e) => e.stopPropagation()}
               >
                 {galleryImages.map((img, idx) => (

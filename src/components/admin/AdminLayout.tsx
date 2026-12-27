@@ -220,7 +220,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <div className="space-y-1">
+                <nav aria-label="Admin sections" className="space-y-1">
                   {navItems.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeSection === item.id;
@@ -244,7 +244,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                       </button>
                     );
                   })}
-                </div>
+                </nav>
               </div>
 
               <button

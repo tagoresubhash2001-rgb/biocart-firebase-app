@@ -108,7 +108,7 @@ export const AdminBanners: React.FC = () => {
 
         <button
           onClick={handleOpenCreateModal}
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all"
+          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all"
         >
           <Plus className="w-4 h-4" />
           Add Hero Banner
@@ -230,7 +230,7 @@ export const AdminBanners: React.FC = () => {
                     onChange={(e) => setEditingBanner({ ...editingBanner, imageUrl: e.target.value })}
                     className="flex-grow p-2 bg-white border border-slate-200 rounded-xl text-slate-900 font-mono text-[11px]"
                   />
-                  <label className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 rounded-xl cursor-pointer flex items-center gap-1 font-medium text-[11px]">
+                  <label className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl cursor-pointer flex items-center gap-1 font-medium text-[11px]">
                     <Upload className="w-3.5 h-3.5" />
                     Upload
                     <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
@@ -311,7 +311,7 @@ export const AdminBanners: React.FC = () => {
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 bg-slate-800 text-slate-600 rounded-xl">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-semibold rounded-xl">
+                <button type="submit" className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl">
                   Save Banner
                 </button>
               </div>

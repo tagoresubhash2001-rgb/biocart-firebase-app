@@ -306,7 +306,7 @@ export const AdminVendors: React.FC = () => {
 
         <button
           data-need="edit" onClick={handleOpenCreateModal}
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
+          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Add Vendor Partner

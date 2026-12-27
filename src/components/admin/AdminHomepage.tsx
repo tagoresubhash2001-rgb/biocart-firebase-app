@@ -90,7 +90,7 @@ export const AdminHomepage: React.FC = () => {
         </div>
 
         {/* Live Ribbon Preview */}
-        <div className="p-3 bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 text-slate-900 rounded-xl flex items-center justify-between text-xs shadow-md">
+        <div className="p-3 bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 text-white rounded-xl flex items-center justify-between text-xs shadow-md">
           <div className="flex items-center gap-2 truncate">
             <span className="font-bold px-1.5 py-0.5 bg-black/20 rounded text-[10px] uppercase">LIVE PREVIEW</span>
             <span className="truncate">{ribbonConfig.text || 'Enter announcement text below...'}</span>
@@ -143,7 +143,7 @@ export const AdminHomepage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-slate-900 rounded-xl font-semibold shadow-lg shadow-emerald-950/40 flex items-center gap-2"
+              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-semibold shadow-lg shadow-emerald-950/40 flex items-center gap-2"
             >
               <Save className="w-4 h-4" />
               {saving ? 'Saving...' : 'Save Ribbon Live'}

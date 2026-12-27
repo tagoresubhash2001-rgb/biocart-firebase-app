@@ -747,7 +747,7 @@ html:not(.dark) .bg-white {
     text-transform: uppercase;
     opacity: 0.6;
   }
-  .panel table:not([data-keep-table]) > tbody > tr > td .justify-end { justify-content: flex-start; }
+  .panel table:not([data-keep-table]) > tbody > tr > td :is(.justify-end, .justify-center) { justify-content: flex-start; }
 }
 
 /* Small buttons get a bigger touch area on touch screens. */

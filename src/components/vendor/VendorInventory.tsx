@@ -102,7 +102,7 @@ export const VendorInventory: React.FC = () => {
                       onChange={(e) => setEdits((x) => ({ ...x, [r.id]: e.target.value }))}
                       className="w-24 px-2 py-1.5 border border-slate-200 rounded-lg text-sm" aria-label={`Stock on hand for ${r.name}`} />
                     <button type="button" onClick={() => save(r)} disabled={saving === r.id || edits[r.id] === undefined}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer">
+                      className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer">
                       <Save className="w-3.5 h-3.5" /> {saving === r.id ? 'Saving…' : 'Save'}
                     </button>
                   </div>

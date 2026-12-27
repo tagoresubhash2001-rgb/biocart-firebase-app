@@ -222,7 +222,7 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
         <div className="flex flex-wrap gap-2">
         <button
           onClick={handleOpenCreateModal}
-          className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-slate-900 text-xs font-semibold rounded-xl shadow-lg shadow-emerald-950/50 flex items-center gap-2 transition-all"
+          className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-emerald-950/50 flex items-center gap-2 transition-all"
         >
           <Plus className="w-4 h-4" />
           Add New Product

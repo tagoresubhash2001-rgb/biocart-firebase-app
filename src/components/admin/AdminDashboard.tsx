@@ -193,7 +193,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             <span>LIVE FIRESTORE REAL-TIME CONTROL • ASIA/KOLKATA (IST)</span>
           </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Marketplace Executive Operations</h1>
-          <p className="text-xs text-slate-300 mt-1">Authoritative gross merchandise value, net sales, vendor liabilities, and queue alerts.</p>
+          <p className="text-xs text-white/80 mt-1">Authoritative gross merchandise value, net sales, vendor liabilities, and queue alerts.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
