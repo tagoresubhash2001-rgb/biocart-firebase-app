@@ -44,18 +44,23 @@ async function seedOrder(id, lines) {
   const open = async (account, viewport, loginPath) => {
     const page = await (await browser.newContext({ viewport, deviceScaleFactor: 2 })).newPage();
     screen = page;
+    page.setDefaultTimeout(12000);
     await page.goto(base + loginPath, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
-    await page.locator('input[type="email"]').filter({ visible: true }).first().fill(account.email);
-    await page.locator('input[type="password"]').filter({ visible: true }).first().fill(PASSWORD);
-    await page.locator('input[type="password"]').filter({ visible: true }).first().press('Enter');
+    const signIn = page.getByRole('button', { name: 'Sign In Now' }).filter({ visible: true });
+    if (loginPath === '/dashboard' && !(await page.locator('#auth-modal-overlay').isVisible())) await signIn.first().click();
+    const form = loginPath === '/dashboard' ? page.locator('#auth-modal-overlay') : page;
+    await form.locator('input[type="email"]').filter({ visible: true }).first().fill(account.email);
+    await form.locator('input[type="password"]').filter({ visible: true }).first().fill(PASSWORD);
+    await form.locator('input[type="password"]').filter({ visible: true }).first().press('Enter');
     await page.waitForTimeout(4500);
     return page;
   };
   const section = async (page, home, name) => {
     await page.goto(base + home, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(3500);
     const item = page.getByRole('button', { name, exact: true }).filter({ visible: true });
-    if (!(await item.count())) await page.locator('header button').first().click();
+    const menu = page.getByRole('button', { name: 'Open navigation menu' }).filter({ visible: true });
+    if (await menu.count()) { await menu.first().click(); await page.waitForTimeout(600); }
     await item.first().click(); await page.waitForTimeout(2000);
   };
 
@@ -110,7 +115,7 @@ async function seedOrder(id, lines) {
     expect((await db.doc('orders/BC-ITEMS-2').get()).data().status === 'cancelled', 'order is not cancelled');
   });
 
-  const customer = await open(ACCOUNTS.customer, { width: 390, height: 844 }, '/login');
+  const customer = await open(ACCOUNTS.customer, { width: 390, height: 844 }, '/dashboard');
   await step('ITEMS-05', 'The customer sees which item is not available and the refund', async () => {
     await customer.goto(`${base}/dashboard?tab=orders`, { waitUntil: 'domcontentloaded' }); await customer.waitForTimeout(3500);
     const tab = customer.getByRole('button', { name: /orders/i }).filter({ visible: true });
@@ -124,7 +129,7 @@ async function seedOrder(id, lines) {
   await seedOrder('BC-ITEMS-3', LINES);
   const admin = await open(ACCOUNTS.admin, { width: 1280, height: 900 }, '/admin-login');
   await step('ITEMS-06', 'Admin can use the same checklist for the seller', async () => {
-    await section(admin, '/admin', 'Orders');
+    await section(admin, '/admin', 'Orders Foundation');
     await admin.locator('tr', { hasText: 'BC-ITEMS-3' }).getByRole('button', { name: 'View Details' }).click();
     await admin.getByRole('button', { name: 'Accept for seller' }).click();
     const box = admin.getByTestId('items-checklist');

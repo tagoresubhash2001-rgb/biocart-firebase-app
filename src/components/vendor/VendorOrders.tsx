@@ -686,7 +686,7 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                       </td>
 
                       {/* Financials & Courier Breakdown */}
-                      <td className="p-3 font-mono">
+                      <td className="p-3 font-mono col-span-full">
                         <SellerMoneyLines order={o} />
                       </td>
 

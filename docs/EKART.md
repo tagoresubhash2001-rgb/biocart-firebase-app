@@ -31,7 +31,7 @@ until it expires). Tracking is an open endpoint and needs no token.
 | `trackEkartShipment` | Customer / vendor / admin | `GET /api/v1/track/{tracking_id}` |
 | `pollEkartShipments` | Runs every 3 hours | `GET /api/v1/track/{tracking_id}` for every open shipment |
 | `ekartWebhook` | Called by EKART | Receives the message, then re-reads `GET /api/v1/track/{tracking_id}` |
-| `getEkartLabel` | Vendor / admin | `POST /api/v1/package/label?json_only=false` (PDF saved to Storage at `labels/{vendorId}/{awb}.pdf`) |
+| `getEkartLabel` | Vendor / admin | `POST /api/v1/package/label?json_only=false` (PDF saved to Storage at `labels/{vendorId}/{awb}-v2.pdf`) (see "Sender on the label") |
 | `cancelEkartShipment` | Vendor / admin | `DELETE /api/v1/package/cancel?tracking_id={id}` |
 | `registerEkartPickupAddress` | Admin | `GET /api/v2/addresses`, `GET /api/v2/serviceability/{pincode}`, `POST /api/v2/address` |
 | `registerEkartWebhook` | Admin | `GET /api/v2/webhook`, `POST /api/v2/webhook` |
@@ -47,10 +47,24 @@ The webhook is registered at EKART for the topics `track_updated` and `shipment_
 - A booking is refused only when the seller has **no 10-digit phone** or **no pickup address
   (address line and 6-digit PIN)**.
 - A missing GSTIN never blocks a booking. Unregistered sellers are sent with an empty GSTIN and
-  GST amount 0, and their Udyam number (`vendors/{id}.legal.udyam`) is added to the seller address.
+  GST amount 0, and no seller GSTIN or Udyam number is sent, because EKART can print it.
 - If EKART rejects a booking, EKART's full reply is saved on the shipment
   (`shipments/ekart_{orderId}_{vendorId}`: `lastError`, `lastErrorResponse`, `lastErrorRequest`)
   and shown to the vendor.
+
+## Sender on the label
+
+The customer must never see who the seller is or where they are.
+
+- The booking names BioCart as the seller, with BioCart's address, phone and email
+  (`functions/src/shippingLabel.ts`; phone and email follow `settings/general`). The order reference is
+  a BioCart code, not the seller's id. Only `pickup_location` is the seller's, for the courier's visit.
+- Parcels that can't be delivered go to EKART address `BIOCART_RETURNS` (BioCart's own address), which is
+  created at the first booking. If EKART refuses that address, the return goes to the seller's pickup
+  address and the shipment says `returnsTo: 'seller'`.
+- `getEkartLabel` reads the text of EKART's PDF. EKART's PDF is used only when it shows nothing about the
+  seller; otherwise BioCart's own 4×6 label with EKART's barcodes is used. The shipment keeps the choice
+  in `labelSource` and `labelReason`.
 
 ## Rate card
 
