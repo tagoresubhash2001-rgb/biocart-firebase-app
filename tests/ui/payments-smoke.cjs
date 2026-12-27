@@ -138,12 +138,12 @@ const ENTRY = `
   {
     const page = await open(DESK, 'admin', '/admin/payouts', `window.__backend=async()=>({success:true});window.__docs={
       vendors:[{id:'v1',storeName:'Vendor A',settlement:{hasBankDetails:true,verificationStatus:'verified'},onboardingFee:{status:'paid',paidPaise:250000,couponCode:'RTIH'}},{id:'v2',storeName:'Vendor B',onboardingFee:{status:'due'}},{id:'v3',storeName:'Vendor C'}],
-      vendor_wallets:[{id:'v1',pending:20000,available:50000,settling:8000,paidOut:100000},{id:'v2',available:12000,adjustmentDue:2000}],
+      vendor_wallets:[{id:'v1',pending:20000,available:50000,settling:8000,paidOut:100000},{id:'v2',available:12000,adjustmentDue:2000},{id:'v3',pending:-240530}],
       orders:[{id:'o1',paymentStatus:'paid',totalAmountPaise:10000},{id:'o2',paymentStatus:'refunded',totalAmountPaise:99900}]};`);
     await page.getByText('Vendor B').waitFor();
     const text = await page.getByTestId('payout-money-overview').innerText();
     await shot(page, 'admin-money');
-    check('admin: money at Cashfree ₹100, sellers’ money ₹900, paid ₹1,000', ['₹100', '₹900', '₹1,000', 'Ask for fee', 'Waive'].every((x) => text.includes(x)) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
+    check('admin: money at Cashfree ₹100, sellers’ money ₹900 (a seller below zero does not reduce it), paid ₹1,000', ['₹2,405.3 more than the orders', '₹100', '₹900', '₹1,000', 'Ask for fee', 'Waive'].every((x) => text.includes(x)) && !page.errors.length, `errors: ${page.errors.join() || 'none'}`);
     await page.context().close();
   }
   // One ₹500 order and one ₹400 order at 20% commission, ₹106.20 courier each; ₹1 paid out, Cashfree charged BioCart ₹0.10.

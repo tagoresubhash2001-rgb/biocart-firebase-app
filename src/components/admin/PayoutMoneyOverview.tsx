@@ -49,7 +49,9 @@ export const PayoutMoneyOverview: React.FC = () => {
           return {
             id: v.id,
             name: v.storeName || v.businessName || v.id,
-            waiting: num(w.pending),
+            // Below zero when the courier costs more than the orders. One seller's shortfall must not hide another seller's money.
+            waiting: Math.max(0, num(w.pending)),
+            courierOver: Math.max(0, -num(w.pending)),
             ready: num(w.available),
             toPay: num(w.settling),
             held: num(w.onHold),
@@ -62,7 +64,7 @@ export const PayoutMoneyOverview: React.FC = () => {
         .sort((a, b) => b.ready + b.toPay + b.waiting - (a.ready + a.toPay + a.waiting)),
     [vendors, wallets]
   );
-  const sum = (k: 'waiting' | 'ready' | 'toPay' | 'held' | 'paid') => rows.reduce((t, r) => t + r[k], 0);
+  const sum = (k: 'waiting' | 'ready' | 'toPay' | 'held' | 'paid' | 'courierOver') => rows.reduce((t, r) => t + r[k], 0);
 
   const changeFee = async (vendorId: string, action: 'require' | 'waive', name: string) => {
     if (!window.confirm(action === 'require' ? `Ask ${name} to pay the onboarding fee? New products will not go live until they pay.` : `Waive the onboarding fee for ${name}?`)) return;
@@ -79,7 +81,7 @@ export const PayoutMoneyOverview: React.FC = () => {
 
   const steps = [
     { icon: Wallet, title: '1. With Cashfree', value: atCashfree ? money(atCashfree.paise) : '…', note: `${atCashfree?.orders ?? 0} paid order(s) not yet confirmed as sent to your bank. Cashfree sends it to your bank by itself.` },
-    { icon: Landmark, title: '2. Sellers’ money to keep in your bank', value: money(sum('waiting') + sum('ready') + sum('toPay') + sum('held')), note: `Not delivered yet ${money(sum('waiting'))} · delivered ${money(sum('ready'))} · calculated, to pay ${money(sum('toPay'))} · on hold ${money(sum('held'))}` },
+    { icon: Landmark, title: '2. Sellers’ money to keep in your bank', value: money(sum('waiting') + sum('ready') + sum('toPay') + sum('held')), note: `Not delivered yet ${money(sum('waiting'))} · delivered ${money(sum('ready'))} · calculated, to pay ${money(sum('toPay'))} · on hold ${money(sum('held'))}${sum('courierOver') ? `. Courier is ${money(sum('courierOver'))} more than the order value; it is taken from later payouts.` : ''}` },
     { icon: Store, title: '3. Paid to sellers', value: money(sum('paid')), note: 'Counted only once there is a bank UTR.' },
   ];
 
@@ -118,7 +120,10 @@ export const PayoutMoneyOverview: React.FC = () => {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td className="py-3 px-4 font-semibold text-slate-900">{r.name}</td>
-                <td className="py-3 px-4 text-right">{money(r.waiting)}</td>
+                <td className="py-3 px-4 text-right">
+                  {money(r.waiting)}
+                  {r.courierOver > 0 && <div className="text-amber-700">Courier {money(r.courierOver)} more than the orders</div>}
+                </td>
                 <td className="py-3 px-4 text-right">
                   {money(r.ready)}
                   {r.deduct > 0 && <div className="text-amber-700">− {money(r.deduct)} refunds</div>}
