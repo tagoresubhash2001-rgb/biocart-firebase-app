@@ -44,7 +44,7 @@ const registerEkartPickupCF = httpsCallable(functions, 'registerEkartPickupAddre
 /** An approved store (selling or paused). Applicants and removed sellers have no store tools yet. */
 const isStore = (v: VendorItem) => ['active', 'approved', 'suspended'].includes(String(v.status));
 
-export const AdminVendors: React.FC = () => {
+export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> = ({ onOpenSubmission }) => {
   const { userProfile } = useAuth();
   const { addToast } = useApp();
   const { isStaff, can } = useStaffAccess();
@@ -311,7 +311,7 @@ export const AdminVendors: React.FC = () => {
   }, [vendors, statusFilter]);
 
   const pendingCount = React.useMemo(
-    () => vendors.filter((v) => ['PENDING_REVIEW', 'REVISION_REQUIRED'].includes(resolveVendorLifecycle(v))).length,
+    () => vendors.filter((v) => String(v.status) !== 'deleted' && resolveVendorLifecycle(v) === 'PENDING_REVIEW').length,
     [vendors]
   );
 
@@ -599,6 +599,7 @@ export const AdminVendors: React.FC = () => {
           isOpen={!!assignmentVendor}
           onClose={() => setAssignmentVendor(null)}
           vendor={assignmentVendor}
+          onOpenSubmission={can('approvals', 'view') ? onOpenSubmission : undefined}
         />
       )}
 

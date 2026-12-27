@@ -6,6 +6,9 @@ import { db as fsDb } from '../../config/firebase';
 import { StorageService } from '../../services/StorageService';
 import { Product, CategoryItem } from '../../types';
 import { useVendor } from '../../hooks/useVendor';
+import { useVendorSubmissions } from '../../hooks/useVendorSubmissions';
+import { SUBMISSION_LABEL } from '../../utils/submissionDetails';
+import { UnfinishedProducts } from './UnfinishedProducts';
 import { useApp } from '../../context/AppContext';
 import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
 import { QuantityFields } from '../ui/QuantityFields';
@@ -29,12 +32,14 @@ import {
 } from 'lucide-react';
 import { ProductPhotoTheme, ProductPhotoThemeHandle } from '../ui/ProductPhotoTheme';
 
-export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ onOpenBulkUpload }) => {
+export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void; onCompleteProducts?: (ids: string[]) => void }> = ({ onOpenBulkUpload, onCompleteProducts }) => {
   const { userProfile, firebaseUser } = useAuth();
   const { vendorId, vendorData, loading: vendorLoading } = useVendor();
   const [codEnabledByAdmin, setCodEnabledByAdmin] = useState(false);
   useEffect(() => onSnapshot(fsDoc(fsDb, 'settings', 'financialPolicy'), (snap) => setCodEnabledByAdmin((snap.data() as any)?.codEnabled === true), () => undefined), []);
   const { addToast } = useApp();
+  const { submissions, failed: submissionsFailed } = useVendorSubmissions(vendorId);
+  const notInShop = (submissions || []).filter((s) => s.status in SUBMISSION_LABEL);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -214,9 +219,9 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Package className="w-5 h-5 text-emerald-400" />
-            Product Catalog Management
+            My Products
           </h1>
-          <p className="text-xs text-[#777777]">Real-time CRUD operations controlling customer shop catalog & homepage cards.</p>
+          <p className="text-sm">Products in the shop, and products you are still preparing.</p>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -239,6 +244,9 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
         )}
         </div>
       </div>
+
+      {submissionsFailed && <p role="alert" className="text-sm text-rose-700">Your unfinished products could not be loaded. Check your connection and open this page again.</p>}
+      <UnfinishedProducts submissions={notInShop} onComplete={(ids) => onCompleteProducts?.(ids)} />
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 bg-white p-3 rounded-2xl border border-slate-200">
@@ -314,9 +322,9 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void }> = ({ on
                 <tr>
                   <td colSpan={8} className="p-12 text-center text-[#777777]">
                     <Package className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="text-xs font-bold text-slate-800 mb-0.5">No products found</p>
-                    <p className="text-[11px] text-[#777777]">
-                      {searchQuery ? `No products match "${searchQuery}".` : 'Click "Add New Product" to list your first item.'}
+                    <p className="text-sm font-bold text-center mb-0.5">{searchQuery ? 'No product found' : 'Nothing in the shop yet'}</p>
+                    <p className="text-sm text-center">
+                      {searchQuery ? `No products match "${searchQuery}".` : notInShop.length ? 'Your products above appear here after BioCart approves them.' : 'Press "Add New Product" to add your first product.'}
                     </p>
                   </td>
                 </tr>

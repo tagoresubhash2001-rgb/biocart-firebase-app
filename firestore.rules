@@ -269,8 +269,13 @@ service cloud.firestore {
     // Catalog submissions are private, server-written records. Vendors can
     // read only their own; only callable functions may change review state.
     match /vendor_catalog_submissions/{submissionId} {
-      allow get, list: if isAdmin() || (isVendorAccount(resource.data.vendorId) &&
-        resource.data.authenticatedUserId == request.auth.uid) || staffCan('approvals', canView());
+      allow get, list: if isAdmin() || isVendorAccount(resource.data.vendorId) || staffCan('approvals', canView());
+      allow create, update, delete: if false;
+    }
+    // Returns asked by customers: written only by requestReturn / decideReturnRequest.
+    match /return_requests/{requestId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid) ||
+        isVendorAccount(resource.data.vendorId) || staffSeesOrders();
       allow create, update, delete: if false;
     }
     match /vendor_applications/{applicantUid} {

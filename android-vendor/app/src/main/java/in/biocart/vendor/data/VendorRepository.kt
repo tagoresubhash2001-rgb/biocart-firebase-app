@@ -348,10 +348,9 @@ class VendorRepository(
             }
     }
 
-    fun observeCatalogSubmissions(vendorId: String, uid: String, onUpdate: (List<CatalogSubmission>) -> Unit): ListenerRegistration {
+    fun observeCatalogSubmissions(vendorId: String, onUpdate: (List<CatalogSubmission>) -> Unit): ListenerRegistration {
         return db.collection("vendor_catalog_submissions")
             .whereEqualTo("vendorId", vendorId)
-            .whereEqualTo("authenticatedUserId", uid)
             .addSnapshotListener { snap, _ ->
                 val list = snap?.documents.orEmpty().map { doc ->
                     val d = doc.data ?: emptyMap()

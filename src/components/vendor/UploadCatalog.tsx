@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import {
   AlertCircle,
@@ -15,8 +14,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { db, functions } from '../../config/firebase';
+import { functions } from '../../config/firebase';
 import { useVendor } from '../../hooks/useVendor';
+import { useVendorSubmissions } from '../../hooks/useVendorSubmissions';
 import { useAuth } from '../../contexts/AuthContext';
 import { AdminService } from '../../services/AdminService';
 import { MASTER_CATEGORIES } from '../../data/categoryCatalog';
@@ -150,12 +150,13 @@ const SUBMITTED_STATUSES = [
   'PUBLISHED',
 ] as const;
 
-export const UploadCatalog: React.FC = () => {
+export const UploadCatalog: React.FC<{ openDraftIds?: string[] }> = ({ openDraftIds = [] }) => {
   const { vendorId } = useVendor();
   const { firebaseUser } = useAuth();
   const [items, setItems] = useState<CatalogDraft[]>([newProduct()]);
   const [hydratedUid, setHydratedUid] = useState('');
-  const [history, setHistory] = useState<any[]>([]);
+  const { submissions, failed: historyFailed } = useVendorSubmissions(vendorId);
+  const history = useMemo(() => submissions || [], [submissions]);
   const [categories, setCategories] = useState<CategoryItem[]>(MASTER_CATEGORIES);
   const [tab, setTab] = useState<'upload' | 'history'>('upload');
   const [busy, setBusy] = useState(false);
@@ -201,23 +202,8 @@ export const UploadCatalog: React.FC = () => {
   }, [firebaseUser, hydratedUid, items, batchId, storageKey]);
 
   useEffect(() => {
-    if (!vendorId || !firebaseUser) return;
-    const q = query(
-      collection(db, 'vendor_catalog_submissions'),
-      where('vendorId', '==', vendorId),
-      where('authenticatedUserId', '==', firebaseUser.uid)
-    );
-    return onSnapshot(
-      q,
-      (snap) =>
-        setHistory(
-          snap.docs
-            .map((d) => ({ id: d.id, ...d.data() } as any))
-            .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-        ),
-      () => setMessage({ text: 'Could not load submission history. Check your connection and retry.', tone: 'error' })
-    );
-  }, [vendorId, firebaseUser]);
+    if (historyFailed) setMessage({ text: 'Could not load submission history. Check your connection and retry.', tone: 'error' });
+  }, [historyFailed]);
 
   const activeCategories = useMemo(
     () => (categories.length > 0 ? categories : MASTER_CATEGORIES).filter((c) => c.active !== false),
@@ -241,7 +227,7 @@ export const UploadCatalog: React.FC = () => {
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return history.filter((row) => {
-      const statusOk = historyStatus === 'ALL' ? row.status !== 'DRAFT' : row.status === historyStatus;
+      const statusOk = historyStatus === 'ALL' || row.status === historyStatus;
       const searchOk =
         !q ||
         String(row.name || '').toLowerCase().includes(q) ||
@@ -525,16 +511,20 @@ export const UploadCatalog: React.FC = () => {
     }
   };
 
-  const loadSubmissionIntoEditor = (row: any) => {
-    const hasUnsaved = items.some((p) => p.name.trim() || p.description.trim() || p.image);
+  /** Opens saved products of one batch in the form (photos belong to a batch, so batches are never mixed). */
+  const loadSubmissionsIntoEditor = (rows: any[]) => {
+    // Going back to the products that are already in the form keeps what was typed since.
+    const typed = new Map(items.map((p) => [p.id, p]));
+    const sameProducts = batchId === rows[0].batchId && items.every((p) => rows.some((r) => r.id === p.id));
+    const hasUnsaved = !sameProducts && items.some((p) => p.name.trim() || p.description.trim() || p.image);
     if (
       hasUnsaved &&
       !window.confirm('Replace the current form items with this submission? Save Draft first if you want to keep unsaved edits.')
     ) {
       return;
     }
-    setItems([
-      {
+    setItems(rows.map((row) => {
+      const saved: CatalogDraft = {
         id: row.id,
         name: row.name || '',
         description: row.description || '',
@@ -549,12 +539,25 @@ export const UploadCatalog: React.FC = () => {
         unit: row.unit || '',
         stockQuantity: row.stockQuantity !== undefined && row.stockQuantity !== null ? String(row.stockQuantity) : '',
         variants: Array.isArray(row.variants) ? row.variants.join(', ') : '',
-      },
-    ]);
-    setBatchId(row.batchId || createBatchId());
+      };
+      const local = sameProducts ? typed.get(row.id) : undefined;
+      return local ? { ...saved, ...Object.fromEntries(Object.entries(local).filter(([, v]) => (Array.isArray(v) ? v.length : v))) } : saved;
+    }));
+    setBatchId(rows[0].batchId || createBatchId());
     setErrors({});
+    setPage(0);
     setTab('upload');
   };
+
+  const openedDrafts = useRef('');
+  useEffect(() => {
+    const key = openDraftIds.join(',');
+    if (!key || openedDrafts.current === key || !firebaseUser || hydratedUid !== firebaseUser.uid || !submissions) return;
+    openedDrafts.current = key;
+    const rows = submissions.filter((s) => openDraftIds.includes(s.id) && ['DRAFT', 'REVISION_REQUIRED'].includes(s.status));
+    if (rows.length) loadSubmissionsIntoEditor(rows);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openDraftIds, submissions, hydratedUid, firebaseUser]);
 
   return (
     <section className="space-y-6" aria-labelledby="catalog-heading">
@@ -562,7 +565,7 @@ export const UploadCatalog: React.FC = () => {
         <div>
           <p className="text-xs uppercase tracking-[.18em] font-bold text-emerald-700">Vendor catalog</p>
           <h1 id="catalog-heading" className="text-2xl md:text-3xl font-bold text-slate-900 mt-1">
-            Upload Product Catalog
+            Add Products
           </h1>
           <p className="text-sm text-slate-500 mt-2 max-w-2xl">
             Add up to {MAX_BATCH} products in one go — fill the form below or import a CSV file. Nothing goes live until BioCart admin approves each product.
@@ -578,7 +581,7 @@ export const UploadCatalog: React.FC = () => {
                 tab === x ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {x === 'upload' ? 'Upload Catalog' : `Catalog History (${submittedRows.length})`}
+              {x === 'upload' ? 'Add products' : `History (${history.length})`}
             </button>
           ))}
         </div>
@@ -656,7 +659,7 @@ export const UploadCatalog: React.FC = () => {
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {st === 'ALL' ? 'All Submitted' : st.replaceAll('_', ' ')}
+                  {st === 'ALL' ? 'All' : st.replaceAll('_', ' ')}
                   {st === 'DRAFT' && (counts.DRAFT || 0) > 0 ? ` (${counts.DRAFT})` : ''}
                 </button>
               ))}
@@ -710,7 +713,7 @@ export const UploadCatalog: React.FC = () => {
                   {row.status === 'REVISION_REQUIRED' && (
                     <button
                       type="button"
-                      onClick={() => loadSubmissionIntoEditor(row)}
+                      onClick={() => loadSubmissionsIntoEditor([row])}
                       className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs cursor-pointer"
                     >
                       Edit and Resubmit
@@ -719,7 +722,7 @@ export const UploadCatalog: React.FC = () => {
                   {row.status === 'DRAFT' && (
                     <button
                       type="button"
-                      onClick={() => loadSubmissionIntoEditor(row)}
+                      onClick={() => loadSubmissionsIntoEditor([row])}
                       className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs cursor-pointer"
                     >
                       Resume Draft
@@ -1310,7 +1313,7 @@ export const UploadCatalog: React.FC = () => {
                   onClick={() => {
                     const row = viewingRow;
                     setViewingRow(null);
-                    loadSubmissionIntoEditor(row);
+                    loadSubmissionsIntoEditor([row]);
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-sm font-bold cursor-pointer"
                 >

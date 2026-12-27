@@ -8,6 +8,7 @@ object DefaultCategories {
         CategoryOption("cat-seeds", "Seeds"),
         CategoryOption("cat-acc", "Gardening Accessories"),
         CategoryOption("cat-living", "Healthy Living"),
+        CategoryOption("cat-instant", "Instant Foods"),
         CategoryOption("cat-micro", "Microbial Inoculants & Bio-fertilizers", "cat-fert"),
         CategoryOption("cat-soil", "Soil Conditioners & Amendments", "cat-coir"),
         CategoryOption("cat-pest", "Pest & Disease Control", "cat-care"),

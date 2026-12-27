@@ -41,7 +41,7 @@ fun CatalogHistoryScreen(
         submitted.groupingBy { it.status }.eachCount()
     }
     val filtered = remember(state.submissions, statusFilter) {
-        if (statusFilter == "ALL") state.submissions.filter { it.status != "DRAFT" }
+        if (statusFilter == "ALL") state.submissions
         else state.submissions.filter { it.status == statusFilter }
     }
 
@@ -50,7 +50,7 @@ fun CatalogHistoryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            `in`.biocart.vendor.ui.components.HeroBanner("My products", "Every product you sent, with BioCart's review result")
+            `in`.biocart.vendor.ui.components.HeroBanner("My products", "Drafts to complete, and products you sent with BioCart's review result")
         }
 
         item {
@@ -66,7 +66,7 @@ fun CatalogHistoryScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("ALL", "PENDING_REVIEW", "UNDER_REVIEW", "REVISION_REQUIRED", "APPROVED", "REJECTED", "PUBLISHED", "DRAFT").forEach { st ->
+                listOf("ALL", "DRAFT", "PENDING_REVIEW", "UNDER_REVIEW", "REVISION_REQUIRED", "APPROVED", "REJECTED", "PUBLISHED").forEach { st ->
                     FilterChip(
                         selected = statusFilter == st,
                         onClick = { statusFilter = st },
@@ -82,7 +82,7 @@ fun CatalogHistoryScreen(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, BioCartBorder)
                 ) {
-                    Text("No catalog submissions in this status.", color = BioCartMuted, modifier = Modifier.padding(20.dp))
+                    Text("No products here.", color = BioCartMuted, modifier = Modifier.padding(20.dp))
                 }
             }
         } else {

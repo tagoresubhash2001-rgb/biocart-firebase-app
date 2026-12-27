@@ -39,6 +39,8 @@ const check = async (id, title, promise) => {
     await setDoc(doc(db, 'vendor_settlements/s1'), { vendorId: 'biocart', amountPaise: 1 });
     await setDoc(doc(db, 'vendors/biocart/private/settlement'), { accountNumber: '000111222333' });
     await setDoc(doc(db, 'users/test-other-customer'), { uid: 'test-other-customer', role: 'customer', status: 'active' });
+    await setDoc(doc(db, 'return_requests/r1'), { vendorId: 'biocart', userId: ACCOUNTS.customer.uid, status: 'requested' });
+    await setDoc(doc(db, 'vendor_catalog_submissions/draft1'), { vendorId: 'biocart', authenticatedUserId: ACCOUNTS.admin.uid, status: 'DRAFT' });
     const st = ctx.storage(BUCKET);
     const pdf = new Uint8Array([37, 80, 68, 70]);
     await uploadBytes(ref(st, 'labels/biocart/TESTAWB1.pdf'), pdf, { contentType: 'application/pdf' });
@@ -96,6 +98,14 @@ const check = async (id, title, promise) => {
   await check('SEC-VENDOR', "Vendor cannot read another vendor's settlements", assertFails(getDoc(doc(vendorF.firestore(), 'vendor_settlements/s1'))));
   await check('SEC-CUST', 'Customer cannot read settlements', assertFails(getDoc(doc(customer.firestore(), 'vendor_settlements/s1'))));
   await check('SEC-VENDOR', "Vendor cannot list other vendors' orders", assertFails(getDocs(query(collection(vendorF.firestore(), 'orders/TEST-RULES-1/vendor_orders'), where('vendorId', '==', 'biocart')))));
+
+  // --- returns and drafts ---
+  for (const [who, ctx, ok] of [['the customer who asked', customer, true], ['the seller of the items', vendorB, true], ['the admin', admin, true], ['another customer', other, false], ['another seller', vendorF, false], ['a signed-out visitor', anon, false]]) {
+    await check('SEC-RETURN', `A return request ${ok ? 'can' : 'cannot'} be read by ${who}`, (ok ? assertSucceeds : assertFails)(getDoc(doc(ctx.firestore(), 'return_requests/r1'))));
+  }
+  await check('SEC-RETURN', 'A customer cannot approve their own return', assertFails(updateDoc(doc(customer.firestore(), 'return_requests/r1'), { status: 'refunded' })));
+  await check('SEC-DRAFT', 'A seller can list the drafts BioCart made for the store', assertSucceeds(getDocs(query(collection(vendorB.firestore(), 'vendor_catalog_submissions'), where('vendorId', '==', 'biocart')))));
+  await check('SEC-DRAFT', "A seller cannot read another seller's drafts", assertFails(getDoc(doc(vendorF.firestore(), 'vendor_catalog_submissions/draft1'))));
 
   // --- admin sanity ---
   await check('SEC-ADMIN', 'Admin can read any order', assertSucceeds(getDoc(doc(admin.firestore(), 'orders/TEST-RULES-1'))));

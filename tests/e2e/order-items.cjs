@@ -123,7 +123,7 @@ async function seedOrder(id, lines) {
     // Wait for the order list instead of a fixed time: a slow computer needs longer to load it.
     const marked = await customer.waitForFunction(() => /A2 Cow Ghee x1\s*· Not available/.test(document.body.innerText), null, { timeout: 40000 }).then(() => true, () => false);
     expect(marked, 'item is not marked');
-    await customer.locator('div').filter({ hasText: 'BC-ITEMS-1' }).filter({ has: customer.getByText('View Full Invoice & Snapshot') }).last().getByText('View Full Invoice & Snapshot').click();
+    await customer.locator('div').filter({ hasText: 'BC-ITEMS-1' }).filter({ has: customer.getByText('Order details') }).last().getByText('Order details').click();
     await customer.getByText('Refund for items not available').waitFor({ timeout: 8000 });
     await customer.getByText('Refund for items not available').scrollIntoViewIfNeeded(); await shot('4-customer');
   });

@@ -91,8 +91,10 @@ export const AdminConsole: React.FC = () => {
     };
   }, []);
 
+  const [openSubmission, setOpenSubmission] = useState('');
   const handleSelectSection = (sec: AdminSection) => {
     setActiveSection(sec);
+    setOpenSubmission('');
     const targetPath = sec === 'dashboard' ? '/admin' : `/admin/${sec}`;
     if (window.location.pathname !== targetPath || window.location.hash) {
       window.history.pushState(null, '', targetPath);
@@ -111,7 +113,7 @@ export const AdminConsole: React.FC = () => {
           case 'products':
             return <AdminProducts />;
           case 'vendor-catalog-approvals':
-            return <VendorCatalogApprovals />;
+            return <VendorCatalogApprovals openId={openSubmission} />;
           case 'categories':
             return <AdminCategories />;
           case 'pages':
@@ -121,7 +123,7 @@ export const AdminConsole: React.FC = () => {
           case 'reviews':
             return <AdminReviews />;
           case 'vendors':
-            return <AdminVendors />;
+            return <AdminVendors onOpenSubmission={(id) => { handleSelectSection('vendor-catalog-approvals'); setOpenSubmission(id); }} />;
           case 'app-releases':
             return <AdminAppReleases />;
           case 'payouts':

@@ -132,10 +132,10 @@ const googleUser = (uid, email) => auth.importUsers([{ uid, email, emailVerified
   await step('VA-06', 'The owner sees what is missing in unfinished products', async () => {
     await open(phone, 'Vendor Catalog Approvals');
     const box = phone.getByTestId('seller-drafts'); await box.waitFor({ timeout: 15000 });
-    await box.getByRole('button').first().click(); await phone.waitForTimeout(500);
+    await phone.waitForTimeout(500);
     await phone.screenshot({ path: path.join(SHOTS, 'drafts.png'), fullPage: true }); await readable(phone);
     const text = await box.innerText();
-    expect(/Mango Pickle/.test(text) && /Missing: selling price/.test(text), text.slice(0, 200));
+    expect(/Mango Pickle/.test(text) && /Still needed: .*selling price/.test(text), text.slice(0, 200));
   });
   await step('VA-07', 'Inventory shows product names and finds them by name', async () => {
     await open(phone, 'Inventory');

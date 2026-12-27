@@ -135,6 +135,19 @@ export const MASTER_CATEGORIES: MasterCategoryDef[] = [
     displayOrder: 10,
     isFeatured: false,
     active: true
+  },
+  // 11. Instant Foods (Canonical Root)
+  {
+    id: 'cat-instant',
+    name: 'Instant Foods',
+    slug: 'instant-foods',
+    aliases: ['Instant Foods', 'instant-foods', 'Ready to Cook', 'ready-to-cook', 'cat-instant'],
+    parentId: null,
+    description: 'Ready-to-cook pastes, doughs and home-style mixes for quick everyday meals.',
+    image: '/assets/products/prod_instant_foods.webp',
+    displayOrder: 11,
+    isFeatured: true,
+    active: true
   }
 ];
 

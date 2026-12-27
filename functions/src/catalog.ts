@@ -263,7 +263,7 @@ export const saveVendorCatalog = onCall({ region: REGION, timeoutSeconds: 120 },
   existing.forEach((snap) => {
     if (!snap.exists) return;
     const prior = snap.data()!;
-    if (prior.vendorId !== vendorId || prior.authenticatedUserId !== caller.uid) {
+    if (prior.vendorId !== vendorId) {
       throw new HttpsError('permission-denied', 'A submission ID belongs to another vendor.');
     }
   });
@@ -379,6 +379,12 @@ export const reviewVendorCatalogProduct = onCall({ region: REGION }, async (requ
   return reviewOneSubmission(admin, request.data || {});
 });
 
+function assertOwnImages(p: { image?: string; images?: string[] }, current: any, id: string) {
+  if ([p.image, ...(p.images || [])].some((path) => path && !isVendorAsset(path, current.vendorId, current.batchId, id))) {
+    throw new HttpsError('invalid-argument', 'Product images must remain in the submission’s original asset folder.');
+  }
+}
+
 async function reviewOneSubmission(admin: { uid: string }, input: any) {
   const request = { data: input };
   const id = clean(request.data?.submissionId, 80);
@@ -387,8 +393,21 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Submission not found.');
   const current = snap.data()!;
-  if (current.status === 'DRAFT') {
-    throw new HttpsError('failed-precondition', 'Unsubmitted drafts cannot be reviewed.');
+  // BioCart can fill in a seller's draft: SAVE_DRAFT keeps it with the seller, APPROVED also finishes it for them.
+  const isDraft = current.status === 'DRAFT';
+  if (action === 'SAVE_DRAFT') {
+    if (!isDraft) throw new HttpsError('failed-precondition', 'This product is no longer a draft. Please refresh.');
+    const { id: _id, ...filled } = validateProduct({ ...current, ...(request.data?.editedProduct || {}), id }, false);
+    assertOwnImages(filled, current, id);
+    await db().runTransaction(async (t) => {
+      if ((await t.get(ref)).data()?.status !== 'DRAFT') throw new HttpsError('aborted', 'The seller has just sent this product. Please refresh.');
+      t.update(ref, { ...filled, updatedAt: new Date().toISOString(), filledByAdmin: admin.uid });
+    });
+    await audit(admin.uid, 'vendor_catalog_draft_filled', 'product', id, { vendorId: current.vendorId });
+    return { success: true, status: 'DRAFT' };
+  }
+  if (isDraft && (action !== 'APPROVED' || !request.data?.editedProduct)) {
+    throw new HttpsError('failed-precondition', 'This is still a draft with the seller. Fill in the missing details first.');
   }
   if (action === 'publish') {
     if (current.canonicalProductId) {
@@ -549,6 +568,7 @@ async function reviewOneSubmission(admin: { uid: string }, input: any) {
   }
   const now = new Date().toISOString();
   await ref.update({
+    ...(isDraft ? { submittedAt: now, filledByAdmin: admin.uid } : {}),
     status: action,
     adminFeedback: feedback || null,
     editedProduct,

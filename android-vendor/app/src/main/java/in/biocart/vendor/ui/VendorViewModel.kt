@@ -262,7 +262,7 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
         listeners += repo.observeShipments(profile.id) { list -> _state.update { it.copy(shipments = list) } }
         listeners += repo.observeProducts(profile.id) { list -> _state.update { it.copy(products = list) } }
         listeners += repo.observeInventory(profile.id) { map -> _state.update { it.copy(inventoryMap = map) } }
-        listeners += repo.observeCatalogSubmissions(profile.id, uid) { list -> _state.update { it.copy(submissions = list) } }
+        listeners += repo.observeCatalogSubmissions(profile.id) { list -> _state.update { it.copy(submissions = list) } }
         listeners += repo.observeNotifications(uid) { list -> _state.update { it.copy(notifications = list) } }
         listeners += repo.observeWallet(profile.id) { w -> _state.update { it.copy(wallet = w) } }
         listeners += repo.observeSettlements(profile.id) { s -> _state.update { it.copy(settlements = s) } }

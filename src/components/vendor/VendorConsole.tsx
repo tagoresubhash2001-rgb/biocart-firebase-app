@@ -5,7 +5,8 @@ import { VendorDashboardHome } from './VendorDashboardHome';
 import { VendorProducts } from './VendorProducts';
 import { VendorOrders } from './VendorOrders';
 import { VendorWallet } from './VendorWallet';
-import { VendorSettings } from './VendorSettings';
+import { SettingsTab, VendorSettings } from './VendorSettings';
+import { SetupTarget } from './StoreSetupSteps';
 import { VendorCoupons } from './VendorCoupons';
 import { UploadCatalog } from './UploadCatalog';
 import { VendorNotifications } from './VendorNotifications';
@@ -48,6 +49,8 @@ const RESTRICTED_UNTIL_APPROVED: VendorSection[] = [
 
 const VendorConsoleContent: React.FC = () => {
   const [activeSection, setActiveSection] = useState<VendorSection>('dashboard');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [draftsToOpen, setDraftsToOpen] = useState<string[]>([]);
   const { vendorId, vendorData, lifecycleStatus, canSell, loading, error, errorMessage, refetch } = useVendor();
 
   useEffect(() => {
@@ -143,11 +146,19 @@ const VendorConsoleContent: React.FC = () => {
 
   const handleSectionChange = (sec: VendorSection) => {
     setActiveSection(sec);
+    setSettingsTab('profile');
+    setDraftsToOpen([]);
     const targetPath = sec === 'dashboard' ? '/vendor' : `/vendor/${sec}`;
     if (window.location.pathname !== targetPath || window.location.hash) {
       window.history.pushState(null, '', targetPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const completeProducts = (ids: string[]) => { handleSectionChange('catalog'); setDraftsToOpen(ids); };
+  const openSetupStep = (target: SetupTarget) => {
+    handleSectionChange(target.section);
+    if (target.section === 'settings') setSettingsTab(target.tab);
   };
 
   const renderRestrictedGate = (sectionLabel: string) => {
@@ -216,7 +227,7 @@ const VendorConsoleContent: React.FC = () => {
     }
 
     switch (activeSection) {
-      case 'dashboard': return <VendorDashboardHome onNavigateSection={handleSectionChange} />;
+      case 'dashboard': return <VendorDashboardHome onNavigateSection={handleSectionChange} onCompleteProducts={completeProducts} onOpenSetupStep={openSetupStep} />;
       case 'onboarding':
         return (
           <div className="max-w-4xl mx-auto space-y-5">
@@ -232,8 +243,8 @@ const VendorConsoleContent: React.FC = () => {
           </div>
         );
       case 'onboarding-fee': return <VendorOnboardingFee vendorId={vendorId} onNavigateSection={handleSectionChange} />;
-      case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} />;
-      case 'catalog': return <UploadCatalog />;
+      case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} onCompleteProducts={completeProducts} />;
+      case 'catalog': return <UploadCatalog openDraftIds={draftsToOpen} />;
       case 'orders': return <VendorOrders />;
       case 'returns': return <VendorOrders mode="returns" />;
       case 'inventory': return <VendorInventory />;
@@ -242,8 +253,8 @@ const VendorConsoleContent: React.FC = () => {
       case 'coupons': return <VendorCoupons />;
       case 'wallet': return <VendorWallet />;
       case 'vendor-app': return <VendorAppDownload />;
-      case 'settings': return <VendorSettings />;
-      default: return <VendorDashboardHome onNavigateSection={handleSectionChange} />;
+      case 'settings': return <VendorSettings key={settingsTab} initialTab={settingsTab} />;
+      default: return <VendorDashboardHome onNavigateSection={handleSectionChange} onCompleteProducts={completeProducts} onOpenSetupStep={openSetupStep} />;
     }
   };
 

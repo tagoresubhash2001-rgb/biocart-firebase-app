@@ -3,23 +3,11 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { Star, Camera, X, CheckCircle2 } from 'lucide-react';
 import { db, functions } from '../../config/firebase';
+import { compressPhoto } from '../../utils/photo';
 import { STAR_MEANING, STAR_REASONS } from '../../constants/reviewReasons';
 
 type Item = { productId?: string; id?: string; name: string };
 type Existing = { id: string; productId: string | null; orderId: string; rating: number; reasons?: string[]; comment?: string; photos?: string[]; status?: string };
-
-/** Shrinks a photo to at most 1280 px and JPEG, so uploads stay small on slow connections. */
-async function compress(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.82);
-  } finally { URL.revokeObjectURL(url); }
-}
 
 const Stars: React.FC<{ value: number; onChange?: (n: number) => void; size?: string }> = ({ value, onChange, size = 'w-6 h-6' }) => (
   <div className="flex items-center gap-1" role={onChange ? 'radiogroup' : undefined} aria-label="Star rating">
@@ -46,7 +34,7 @@ const ReviewForm: React.FC<{ orderId: string; productId: string | null; title: s
     for (const f of Array.from(files)) {
       if (next.length >= 3) { toast('You can add up to 3 photos.', 'warning'); break; }
       if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { toast('Photos must be JPG, PNG or WebP.', 'warning'); continue; }
-      try { next.push(await compress(f)); } catch { toast('That photo could not be read.', 'warning'); }
+      try { next.push(await compressPhoto(f)); } catch { toast('That photo could not be read.', 'warning'); }
     }
     setPhotos(next);
   };

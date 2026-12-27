@@ -35,14 +35,14 @@ import { BioCartLoader } from '../ui/BioCartLoader';
 
 import { normalizeVendorSettings, buildVendorUpdatePayload, VendorSettingsFormModel } from '../../utils/vendorMapping';
 
-type SettingsTab = 'profile' | 'security' | 'notifications' | 'shipping' | 'thresholds' | 'financial' | 'documents' | 'support';
+export type SettingsTab = 'profile' | 'security' | 'notifications' | 'shipping' | 'thresholds' | 'financial' | 'documents' | 'support';
 
-export const VendorSettings: React.FC = () => {
+export const VendorSettings: React.FC<{ initialTab?: SettingsTab }> = ({ initialTab = 'profile' }) => {
   const { vendorId, loading: vendorLoading, refetch: refetchVendor } = useVendor();
   const { addToast } = useApp();
   const { userProfile, firebaseUser, logout } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -499,7 +499,7 @@ export const VendorSettings: React.FC = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-2 border-b border-slate-200 scrollbar-none">
+      <div className="flex flex-wrap gap-2 pb-3 border-b border-slate-200">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -507,7 +507,7 @@ export const VendorSettings: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
                 isActive
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 bg-white border border-slate-200'
@@ -538,14 +538,13 @@ export const VendorSettings: React.FC = () => {
                     <img src={logoUrl} alt="Store Logo" className="w-full h-full object-cover" />
                   ) : (
                     <div className="text-center p-3 text-slate-400">
-                      <ImageIcon className="w-8 h-8 mx-auto mb-1 text-slate-300" />
-                      <span className="text-[10px] font-medium block">Upload Logo</span>
+                      <ImageIcon className="w-8 h-8 mx-auto mb-8 text-slate-300" />
                     </div>
                   )}
 
                   <label className="absolute inset-x-0 bottom-0 h-1/3 pointer-fine:h-full bg-slate-950/60 pointer-fine:opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex flex-col items-center justify-center cursor-pointer transition-opacity text-white">
                     <Upload className="w-4 h-4" />
-                    <span className="text-[10px] font-bold">Change</span>
+                    <span className="text-xs font-bold">{logoUrl ? 'Change logo' : 'Add logo'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -607,7 +606,7 @@ export const VendorSettings: React.FC = () => {
                       disabled
                       type="email"
                       value={email}
-                      className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-mono cursor-not-allowed"
+                      className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-mono cursor-not-allowed text-ellipsis !pr-9"
                     />
                     <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3" />
                   </div>

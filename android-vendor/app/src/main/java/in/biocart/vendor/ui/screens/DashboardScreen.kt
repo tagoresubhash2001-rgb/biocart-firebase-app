@@ -79,6 +79,23 @@ fun DashboardScreen(
             }
         }
 
+        val drafts = state.submissions.count { it.status == "DRAFT" }
+        if (drafts > 0) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onNavigate("catalog_history") },
+                    colors = CardDefaults.cardColors(containerColor = `in`.biocart.vendor.ui.theme.SaffronSoft),
+                    border = BorderStroke(1.dp, `in`.biocart.vendor.ui.theme.Saffron),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("$drafts draft product(s) to complete", fontWeight = FontWeight.Bold, color = `in`.biocart.vendor.ui.theme.Plum, fontSize = 14.sp)
+                        Text("Tap to fill in price, MRP, quantity and stock, then send for approval.", fontSize = 13.sp, color = BioCartMuted)
+                    }
+                }
+            }
+        }
+
         if (AppUpdateEvaluator.isUpdateAvailable(state.appUpdate.installedVersionCode, state.appUpdate.latestRelease)) {
             val rel = state.appUpdate.latestRelease!!
             item {

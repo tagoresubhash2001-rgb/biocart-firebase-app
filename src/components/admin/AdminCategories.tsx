@@ -780,7 +780,7 @@ export const AdminCategories: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              This non-destructive tool audits your Firestore categories against the authoritative 10-category master catalog.
+              This non-destructive tool audits your Firestore categories against the authoritative master catalog.
               It verifies product counts, restores missing canonical categories, and preserves all existing custom categories and user edits.
             </p>
 

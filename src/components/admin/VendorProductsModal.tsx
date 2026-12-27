@@ -11,6 +11,8 @@ interface VendorProductsModalProps {
   isOpen: boolean;
   onClose: () => void;
   vendor: VendorItem;
+  /** Opens a draft or submission to fill in, approve or publish. Left out for staff without that access. */
+  onOpenSubmission?: (id: string) => void;
 }
 
 const SUBMISSION_LABEL: Record<string, string> = {
@@ -23,7 +25,7 @@ const SUBMISSION_LABEL: Record<string, string> = {
 };
 
 /** Everything this seller has: products in the shop, and submissions that are not in the shop yet. */
-export const VendorProductsModal: React.FC<VendorProductsModalProps> = ({ isOpen, onClose, vendor }) => {
+export const VendorProductsModal: React.FC<VendorProductsModalProps> = ({ isOpen, onClose, vendor, onOpenSubmission }) => {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [error, setError] = useState('');
@@ -78,7 +80,8 @@ export const VendorProductsModal: React.FC<VendorProductsModalProps> = ({ isOpen
               {waiting.map((s) => (
                 <Row key={s.id} picture={<SecureStorageImage storagePath={s.editedProduct?.editedImage || s.image} alt="" className="w-10 h-10 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0" />}
                   name={s.editedProduct?.name || s.name || 'No name yet'} details={Number(s.price) > 0 ? `₹${s.price}` : 'Price not filled yet'}
-                  status={SUBMISSION_LABEL[s.status]} tone="bg-amber-100 text-amber-900 border-amber-300" />
+                  status={SUBMISSION_LABEL[s.status]} tone="bg-amber-100 text-amber-900 border-amber-300"
+                  onOpen={onOpenSubmission && (() => onOpenSubmission(s.id))} />
               ))}
               {live.map((p) => (
                 <Row key={p.id} picture={p.image
@@ -103,9 +106,9 @@ export const VendorProductsModal: React.FC<VendorProductsModalProps> = ({ isOpen
   );
 };
 
-const Row: React.FC<{ picture: React.ReactNode; name: string; details: string; status: string; tone: string }> = ({ picture, name, details, status, tone }) => (
-  <div className="p-3.5 flex items-center justify-between gap-3">
-    <div className="flex items-center gap-3 min-w-0">
+const Row: React.FC<{ picture: React.ReactNode; name: string; details: string; status: string; tone: string; onOpen?: () => void }> = ({ picture, name, details, status, tone, onOpen }) => (
+  <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
       {picture}
       <div className="min-w-0">
         <h3 className="font-bold text-xs">{name}</h3>
@@ -113,5 +116,6 @@ const Row: React.FC<{ picture: React.ReactNode; name: string; details: string; s
       </div>
     </div>
     <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${tone}`}>{status}</span>
+    {onOpen && <button type="button" onClick={onOpen} className="shrink-0 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer">Open</button>}
   </div>
 );

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { formatPaise } from '../../utils/sellerMoney';
 import { SellerMoneyLines } from '../ui/SellerMoneyLines';
+import { ReturnRequestCards } from '../ui/ReturnRequestCards';
 import { OrderItemsChecklist } from '../ui/OrderItemsChecklist';
 import { AdminService } from '../../services/AdminService';
 import { functions, db } from '../../config/firebase';
@@ -81,6 +82,16 @@ export const AdminOrders: React.FC = () => {
     return r.trim();
   };
 
+  const answerReturn = async (r: any, decision: 'refunded' | 'replacement_approved' | 'rejected') => {
+    const note = decision === 'rejected' ? askReason('Why is this return not accepted? The customer sees this reason:') : '';
+    if (note === null) return;
+    if (decision === 'refunded') {
+      if (!window.confirm(`Refund ₹${(r.amountPaise || 0) / 100} for this parcel to the customer? This cannot be undone.`)) return;
+      if (!(await callAction('processOrderRefund', { orderId: r.orderId, vendorId: r.vendorId, reason: `Return: ${r.reason}`, restock: false }, 'Refund started.'))) return;
+    }
+    await callAction('decideReturnRequest', { id: r.id, decision, note }, 'The customer has been told.');
+  };
+
   const filteredOrders = orders.filter((o) => {
     const matchesSearch = (
       (o.orderNumber && o.orderNumber.toLowerCase().includes(searchQuery.toLowerCase())) ||
@@ -151,6 +162,14 @@ export const AdminOrders: React.FC = () => {
           </select>
         </div>
       </div>
+
+      <ReturnRequestCards actions={(r) => (
+        <div data-need="edit" className="flex flex-wrap gap-2">
+          {can('orders', 'full') && <button type="button" disabled={updatingStatus} onClick={() => answerReturn(r, 'refunded')} className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold disabled:opacity-50 cursor-pointer">Accept and refund ₹{(r.amountPaise || 0) / 100}</button>}
+          <button type="button" disabled={updatingStatus} onClick={() => answerReturn(r, 'replacement_approved')} className="px-3 py-2 rounded-xl border border-emerald-700 text-emerald-800 hover:bg-emerald-50 text-sm font-bold disabled:opacity-50 cursor-pointer">Accept, send replacement</button>
+          <button type="button" disabled={updatingStatus} onClick={() => answerReturn(r, 'rejected')} className="px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-sm font-bold disabled:opacity-50 cursor-pointer">Do not accept</button>
+        </div>
+      )} />
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">

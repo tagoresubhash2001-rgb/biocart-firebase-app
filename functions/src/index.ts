@@ -1212,5 +1212,6 @@ export { vendorOnboardingFee } from './onboardingFee';
 export { registerVendorStore, saveVendorOnboardingDraft, approveVendorStore, verifyVendorDocument, adminDeleteVendor } from './vendorOnboarding';
 export { resolveAuthenticatedIdentity } from './authIdentity';
 export { submitProductReview, onReviewWritten } from './reviews';
+export { requestReturn, decideReturnRequest } from './returns';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';
 export { manageStaff, staffAttendance } from './staff';

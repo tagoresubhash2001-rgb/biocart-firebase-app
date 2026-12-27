@@ -373,23 +373,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addToCart = (product: Product, quantity: number = 1, size?: string) => {
     const line = toCartLine(product, quantity, size);
     const key = cartLineKey(line);
-    let isExisting = false;
-    let newQty = quantity;
+    const inCart = cart.find((item) => cartLineKey(item) === key)?.quantityInCart || 0;
     setCart((prevCart) => {
       const existingItem = prevCart.find((item) => cartLineKey(item) === key);
       if (existingItem) {
-        isExisting = true;
-        newQty = (existingItem.quantityInCart || 0) + quantity;
         return prevCart.map((item) =>
           cartLineKey(item) === key
-            ? { ...item, quantityInCart: newQty }
+            ? { ...item, quantityInCart: (item.quantityInCart || 0) + quantity }
             : item
         );
       }
       return [...prevCart, line];
     });
-    if (isExisting) {
-      addToast(`Updated quantity of ${line.name} to ${newQty}`, 'success');
+    if (inCart > 0) {
+      addToast(`Updated quantity of ${line.name} to ${inCart + quantity}`, 'success');
     } else {
       addToast(`Added ${line.name} to your cart`, 'success');
     }

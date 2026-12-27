@@ -37,6 +37,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Order items', await node('order-items.cjs', [base])]);
     console.log('\n===== Vendor admin and "Desktop site" phone =====');
     summary.push(['Vendor admin', await node('vendor-admin.cjs', [base])]);
+    console.log('\n===== First day of a new seller, and customer returns =====');
+    summary.push(['First day', await node('first-day.cjs', [base])]);
   }
   if (pagesArg) {
     console.log('\n===== Page × viewport crawl =====');

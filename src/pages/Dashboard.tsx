@@ -52,6 +52,7 @@ import { ShippingService, TrackingResult } from '../services/ShippingService';
 import { BioCartLoader } from '../components/ui/BioCartLoader';
 import { CustomerNotifications } from '../components/ui/CustomerNotifications';
 import { OrderReviewPanel } from '../components/ui/OrderReviewPanel';
+import { ReturnRequestPanel } from '../components/ui/ReturnRequestPanel';
 import { parentOrderStatusLabel } from '../constants/orderStatus';
 
 type DashboardTab = 'overview' | 'profile' | 'orders' | 'track' | 'wishlist' | 'addresses' | 'security';
@@ -1436,7 +1437,10 @@ export const Dashboard: React.FC = () => {
 
                     {/* Real reviews: per product and whole order, after delivery */}
                     {firebaseUser?.uid && (
-                      <OrderReviewPanel order={selectedOrderDetails} uid={firebaseUser.uid} toast={addToast} />
+                      <>
+                        <ReturnRequestPanel order={selectedOrderDetails} uid={firebaseUser.uid} toast={addToast} />
+                        <OrderReviewPanel order={selectedOrderDetails} uid={firebaseUser.uid} toast={addToast} />
+                      </>
                     )}
 
                     {/* Shipping Address Snapshot */}
@@ -1542,7 +1546,7 @@ export const Dashboard: React.FC = () => {
                             onClick={() => setSelectedOrderDetails(order)}
                             className="text-xs font-bold text-slate-600 hover:text-emerald-700 cursor-pointer"
                           >
-                            View Full Invoice & Snapshot
+                            {['delivered', 'partially_delivered'].includes((order.status || '').toLowerCase()) ? 'Order details, review or return' : 'Order details'}
                           </button>
                           {['confirmed', 'processing', 'awaiting_payment'].includes((order.status || '').toLowerCase()) && (
                             <button
@@ -1635,7 +1639,7 @@ export const Dashboard: React.FC = () => {
                               <div className="flex items-center gap-2">
                                 <Package className="w-4 h-4 text-emerald-600" />
                                 <span className="text-xs font-bold text-slate-900">
-                                  Package #{idx + 1} • {shp.vendorId ? `Vendor: ${shp.vendorId}` : 'BioCart Hub'}
+                                  Package #{idx + 1}
                                 </span>
                               </div>
                               <div className="flex items-center gap-2 mt-1">
@@ -1870,7 +1874,6 @@ export const Dashboard: React.FC = () => {
                       }}
                       onAddToCart={(prod) => {
                         addToCart(prod, 1);
-                        addToast(`Added ${prod.name} to cart!`, 'success');
                       }}
                       onBuyNow={(prod) => {
                         addToCart(prod, 1);

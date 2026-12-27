@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { httpsCallable } from 'firebase/functions';
-import { getBlob, ref } from 'firebase/storage';
 import { Check, Download, Eye, LoaderCircle, UserPlus, X } from 'lucide-react';
-import { db, functions, storage } from '../../config/firebase';
+import { db, functions } from '../../config/firebase';
 import { SecureStorageImage } from '../ui/SecureStorageImage';
 import { ProductPhotoTheme, ProductPhotoThemeHandle } from '../ui/ProductPhotoTheme';
+import { loadPrivateFile } from '../../utils/privateFile';
+import { missingDetails } from '../../utils/submissionDetails';
+import { QUANTITY_UNITS, normalizeUnit } from '../../utils/productText';
 import { isThemedImage } from '../../utils/imageTheme';
 import { AdminService } from '../../services/AdminService';
 import { MASTER_CATEGORIES } from '../../data/categoryCatalog';
@@ -34,17 +36,15 @@ const badge: Record<string, string> = {
 };
 
 const missingInDraft = (d: any) => {
-  const missing = [
-    !(Number(d.price) > 0) && 'selling price', !(Number(d.mrp) > 0) && 'MRP', !d.weight && 'weight', !(Number(d.stockQuantity) > 0) && 'stock',
-  ].filter(Boolean);
-  return missing.length ? `Missing: ${missing.join(', ')}` : 'Ready to submit';
+  const missing = missingDetails(d);
+  return missing.length ? `Still needed: ${missing.join(', ')}` : 'Everything is filled in';
 };
 
-export const VendorCatalogApprovals: React.FC = () => {
+export const VendorCatalogApprovals: React.FC<{ openId?: string }> = ({ openId }) => {
   const { can } = useStaffAccess();
   const [rows, setRows] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
-  const [showDrafts, setShowDrafts] = useState(false);
+  const [showDrafts, setShowDrafts] = useState(true);
   const [applications, setApplications] = useState<any[]>([]);
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(MASTER_CATEGORIES);
   const [selected, setSelected] = useState<any>(null);
@@ -202,7 +202,9 @@ export const VendorCatalogApprovals: React.FC = () => {
       setNotice('Add feedback before requesting changes or rejecting a product.');
       return;
     }
-    if (action !== 'publish' && edit) {
+    const andPublish = action === 'APPROVE_AND_PUBLISH';
+    if (andPublish) action = 'APPROVED';
+    if (!['publish', 'SAVE_DRAFT'].includes(action) && edit) {
       if (!Number.isFinite(Number(edit.price)) || Number(edit.price) <= 0 || !Number.isFinite(Number(edit.mrp)) || Number(edit.mrp) <= 0 || !Number.isFinite(Number(edit.originalPrice)) || Number(edit.originalPrice) <= 0) {
         setNotice('Original Price, MRP, and BioCart Selling Price must be positive numbers.');
         return;
@@ -236,9 +238,16 @@ export const VendorCatalogApprovals: React.FC = () => {
         feedback: feedback.trim(),
         editedProduct: payloadEdit,
       });
+      if (andPublish) {
+        await httpsCallable(functions, 'reviewVendorCatalogProduct')({ submissionId: selected.id, action: 'publish' }).catch((e: any) => {
+          throw new Error(`Approved, but not in the shop yet: ${e?.message || 'publishing failed. Open it again and press Publish.'}`);
+        });
+      }
       setNotice(
-        action === 'publish'
-          ? 'Product published to the existing BioCart catalog.'
+        action === 'publish' || andPublish
+          ? `“${edit?.name || selected.name}” is now in the shop.`
+          : action === 'SAVE_DRAFT'
+          ? 'Saved. The seller sees these details in the draft.'
           : `Product marked ${action.toLowerCase().replaceAll('_', ' ')}.`
       );
       setSelected(null);
@@ -264,7 +273,7 @@ export const VendorCatalogApprovals: React.FC = () => {
   };
 
   const open = (row: any) => {
-    setUseTheme(true);
+    setUseTheme(!isThemedImage(row.image)); // pictures made in the BioCart theme are not framed a second time
     const edited = row.editedProduct || {};
     const variantsList = Array.isArray(edited.variants)
       ? edited.variants
@@ -272,6 +281,7 @@ export const VendorCatalogApprovals: React.FC = () => {
       ? row.variants
       : [];
     setSelected(row);
+    setNotice('');
     setEdit({
       name: edited.name ?? row.name ?? '',
       description: edited.description ?? row.description ?? '',
@@ -292,20 +302,19 @@ export const VendorCatalogApprovals: React.FC = () => {
     setFeedback(row.adminFeedback || '');
   };
 
-  const readAsset = async (storagePath: string): Promise<Blob> => {
-    try {
-      return await getBlob(ref(storage, storagePath));
-    } catch {
-      const res: any = await httpsCallable(functions, 'getVendorCatalogAsset')({ path: storagePath });
-      if (!res.data?.dataUrl) throw new Error('Image unavailable');
-      return (await fetch(res.data.dataUrl)).blob();
-    }
-  };
+  const openedId = useRef('');
+  useEffect(() => {
+    const row = openId && openedId.current !== openId ? [...rows, ...drafts].find((r) => r.id === openId) : null;
+    if (!row) return;
+    openedId.current = openId!;
+    open(row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, rows, drafts]);
 
   const downloadAsset = async (storagePath: string, filenamePrefix: string) => {
     if (!storagePath) return;
     try {
-      const blob = await readAsset(storagePath);
+      const blob = await loadPrivateFile(storagePath);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -453,7 +462,7 @@ export const VendorCatalogApprovals: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-bold text-slate-900">{drafts.length} draft{drafts.length === 1 ? '' : 's'} with sellers</p>
-                  <p className="text-xs text-slate-600">Not sent for approval yet. The seller must fill in the missing details and submit.</p>
+                  <p className="text-xs text-slate-600">Not sent for approval yet. The seller can finish them, or you can open one and fill it in.</p>
                 </div>
                 <button type="button" onClick={() => setShowDrafts(!showDrafts)} className={secondary}>
                   {showDrafts ? 'Hide drafts' : 'Show drafts'}
@@ -464,10 +473,11 @@ export const VendorCatalogApprovals: React.FC = () => {
                   {drafts.map((d) => (
                     <li key={d.id} className="py-3 flex items-center gap-3">
                       <SecureStorageImage storagePath={d.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-slate-100 border border-slate-200 shrink-0" />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold">{d.name || 'No name yet'}</p>
-                        <p className="text-xs text-slate-600">{d.vendorName || d.vendorId} · {missingInDraft(d)}</p>
+                        <p className="text-sm text-slate-600">{d.vendorName || d.vendorId} · {missingInDraft(d)}</p>
                       </div>
+                      <button type="button" data-need="edit" onClick={() => open(d)} className={primary}>Open and fill in</button>
                     </li>
                   ))}
                 </ul>
@@ -738,7 +748,7 @@ export const VendorCatalogApprovals: React.FC = () => {
           <div className="max-w-5xl mx-auto my-4 bg-white rounded-3xl shadow-2xl overflow-hidden">
             <header className="px-6 py-4 border-b flex items-center justify-between">
               <div>
-                <h2 className="font-bold text-lg text-slate-900">Review Submitted Product</h2>
+                <h2 className="font-bold text-lg text-slate-900">{selected.status === 'DRAFT' ? 'Fill in this seller’s draft' : 'Review Submitted Product'}</h2>
                 <p className="text-xs text-slate-500 font-mono">
                   Submission {selected.id} · Batch {selected.batchId} · Vendor {selected.vendorName || selected.vendorId}
                 </p>
@@ -838,12 +848,12 @@ export const VendorCatalogApprovals: React.FC = () => {
                         }
                         facts={{ name: edit?.name || '', category: edit?.category, vendorName: selected.vendorName, description: edit?.description }}
                         upload={uploadThemed}
-                        load={readAsset}
+                        load={loadPrivateFile}
                         renderExisting={(path) => <SecureStorageImage storagePath={path} alt="" className="w-full h-full object-contain" />}
                         disabled={busy}
                       />
                     ) : (
-                      <p className="text-xs text-slate-600">The seller’s own photos will be shown as they are.</p>
+                      <p className="text-xs text-slate-600">{isThemedImage(selected.image) ? 'These pictures are already in the BioCart theme.' : 'The seller’s own photos will be shown as they are.'}</p>
                     )}
                   </div>
                 )}
@@ -915,7 +925,7 @@ export const VendorCatalogApprovals: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
-                      value={edit?.originalPrice ?? ''}
+                      value={edit?.originalPrice || ''}
                       onChange={(e) => setEdit({ ...edit, originalPrice: Number(e.target.value) })}
                       className={filterStyle}
                     />
@@ -925,7 +935,7 @@ export const VendorCatalogApprovals: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
-                      value={edit?.mrp ?? ''}
+                      value={edit?.mrp || ''}
                       onChange={(e) => setEdit({ ...edit, mrp: Number(e.target.value) })}
                       className={filterStyle}
                     />
@@ -935,7 +945,7 @@ export const VendorCatalogApprovals: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
-                      value={edit?.price ?? ''}
+                      value={edit?.price || ''}
                       onChange={(e) => setEdit({ ...edit, price: Number(e.target.value) })}
                       className={filterStyle}
                     />
@@ -955,12 +965,10 @@ export const VendorCatalogApprovals: React.FC = () => {
                   </label>
                   <label className="block text-xs font-semibold text-slate-600">
                     Unit
-                    <input
-                      type="text"
-                      value={edit?.unit ?? ''}
-                      onChange={(e) => setEdit({ ...edit, unit: e.target.value })}
-                      className={filterStyle}
-                    />
+                    <select value={normalizeUnit(edit?.unit)} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} className={filterStyle}>
+                      <option value="">Choose</option>
+                      {QUANTITY_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                    </select>
                   </label>
                   <label className="block text-xs font-semibold text-slate-600">
                     Stock Quantity
@@ -998,7 +1006,19 @@ export const VendorCatalogApprovals: React.FC = () => {
               </div>
             </div>
 
-            <footer className="px-6 py-4 border-t bg-slate-50 flex flex-wrap justify-end gap-2">
+            <footer className="px-6 py-4 border-t bg-slate-50 flex flex-wrap items-center justify-end gap-2">
+              {notice && <p role="alert" className="basis-full text-sm font-semibold text-rose-700">{notice}</p>}
+              {selected.status === 'DRAFT' && (
+                <button type="button" disabled={busy} data-need="edit" onClick={() => void act('SAVE_DRAFT')} className={secondary}>
+                  Save, seller will finish
+                </button>
+              )}
+              {['DRAFT', 'PENDING_REVIEW', 'UNDER_REVIEW'].includes(selected.status) && (
+                <button type="button" disabled={busy} data-need="edit" onClick={() => void act('APPROVE_AND_PUBLISH')} className={primary}>
+                  {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  Approve and put in the shop
+                </button>
+              )}
               {selected.status === 'PENDING_REVIEW' && (
                 <button type="button" disabled={busy} data-need="edit" onClick={() => void act('UNDER_REVIEW')} className={secondary}>
                   Mark under review

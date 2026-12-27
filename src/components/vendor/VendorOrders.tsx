@@ -1,3 +1,4 @@
+import { ReturnRequestCards } from '../ui/ReturnRequestCards';
 import React, { useState, useEffect, useMemo } from 'react';
 import { SellerMoneyLines } from '../ui/SellerMoneyLines';
 import { OrderItemsChecklist, ItemsDecision } from '../ui/OrderItemsChecklist';
@@ -477,14 +478,12 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-emerald-600" />
-            {mode === 'returns' ? 'Returns & Cancellations' : 'Vendor Order Processing & EKART Logistics'}
+            {mode === 'returns' ? 'Returns & Cancellations' : 'My Orders'}
           </h1>
           {mode === 'returns' && (
             <p className="text-xs text-slate-500 mt-1">Orders you rejected, orders cancelled before shipping, and parcels returning to you. Refunds to the customer are handled by BioCart automatically.</p>
           )}
-          <p className="text-xs text-slate-500">
-            Accept incoming orders, pack products, print BioCart packing slips, allocate EKART AWBs, and download batch 4×6 labels.
-          </p>
+          {mode === 'all' && <p className="text-sm">Accept each order, pack it, then book the courier and print the label.</p>}
         </div>
 
         {/* Bulk Action Buttons */}
@@ -505,6 +504,8 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
           )}
         </div>
       </div>
+
+      {mode === 'returns' && vendorId && <ReturnRequestCards vendorId={vendorId} />}
 
       {/* Query error alert */}
       {orderQueryError && (
@@ -818,7 +819,7 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                 <tr>
                   <td colSpan={7} className="p-12 text-center text-slate-400 text-xs">
                     <Truck className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                    No orders match your active search and filter criteria.
+                    {orders.length ? 'No orders match your search and filters.' : mode === 'returns' ? 'No returns or cancelled orders.' : 'No orders yet. New orders appear here by themselves.'}
                   </td>
                 </tr>
               )}

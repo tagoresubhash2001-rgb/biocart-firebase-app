@@ -85,7 +85,7 @@ fun InventoryScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BioCartBorder)) {
                     Text(
-                        if (products.isEmpty()) "No products yet. Tap + Add product; after BioCart approves a product it appears here."
+                        if (products.isEmpty()) "No products in the shop yet. Your drafts and sent products are in My products; after BioCart approves one it appears here."
                         else "Nothing in this list.",
                         color = BioCartMuted,
                         modifier = Modifier.padding(20.dp)

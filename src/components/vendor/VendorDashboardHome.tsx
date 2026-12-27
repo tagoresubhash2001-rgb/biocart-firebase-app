@@ -18,12 +18,18 @@ import { useVendor } from '../../hooks/useVendor';
 import { useApp } from '../../context/AppContext';
 import { VENDOR_LIFECYCLE_LABELS } from '../../utils/authz';
 import { VendorSection } from './VendorLayout';
+import { useVendorSubmissions } from '../../hooks/useVendorSubmissions';
+import { SUBMISSION_LABEL } from '../../utils/submissionDetails';
+import { UnfinishedProducts } from './UnfinishedProducts';
+import { SetupTarget, StoreSetupSteps } from './StoreSetupSteps';
 
-export const VendorDashboardHome: React.FC<{ onNavigateSection?: (sec: VendorSection) => void }> = ({ onNavigateSection }) => {
+export const VendorDashboardHome: React.FC<{ onNavigateSection?: (sec: VendorSection) => void; onCompleteProducts?: (ids: string[]) => void; onOpenSetupStep?: (target: SetupTarget) => void }> = ({ onNavigateSection, onCompleteProducts, onOpenSetupStep }) => {
   const { vendorId, vendorData, lifecycleStatus, canSell } = useVendor();
   const { setTab, setSubView } = useApp();
 
-  const [productCount, setProductCount] = useState(0);
+  const [productCount, setProductCount] = useState<number | null>(null);
+  const { submissions } = useVendorSubmissions(canSell ? vendorId : null);
+  const notInShop = (submissions || []).filter((s) => s.status in SUBMISSION_LABEL).length;
   const [orderCount, setOrderCount] = useState(0);
   const [walletBalance, setWalletBalance] = useState(0);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
@@ -248,7 +254,7 @@ export const VendorDashboardHome: React.FC<{ onNavigateSection?: (sec: VendorSec
       <div>
         <h2 className="text-2xl font-bold text-slate-900">{displayBusinessName}</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Vendor Console Overview {displayOwnerName ? `• Managed by ${displayOwnerName}` : ''}
+          Your store at a glance {displayOwnerName ? `• Managed by ${displayOwnerName}` : ''}
         </p>
       </div>
 
@@ -286,14 +292,16 @@ export const VendorDashboardHome: React.FC<{ onNavigateSection?: (sec: VendorSec
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
           <div className="flex justify-between items-start">
-            <div><p className="text-slate-500">My Products</p><h3 className="text-3xl font-bold text-slate-900">{productCount}</h3></div>
+            <div><p className="text-slate-500">My Products</p><h3 className="text-3xl font-bold text-slate-900">{productCount ?? 0}</h3><p className="text-sm">in the shop{notInShop > 0 ? `, ${notInShop} not in the shop yet` : ''}</p></div>
             <Package className="w-8 h-8 text-indigo-500" />
           </div>
         </div>
       </div>
+      <UnfinishedProducts submissions={submissions || []} onComplete={(ids) => onCompleteProducts?.(ids)} />
+      {productCount !== null && onOpenSetupStep && <StoreSetupSteps vendor={vendorData} liveProducts={productCount} onOpen={onOpenSetupStep} />}
       <div className="bg-emerald-50 text-emerald-800 p-4 rounded-xl flex items-center gap-2 text-sm font-medium">
         <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
-        <span>Your store is approved and active. Real-time order, inventory, and settlement sync is enabled.</span>
+        <span>Your store is approved. New orders will show here and in My Orders.</span>
       </div>
     </div>
   );
