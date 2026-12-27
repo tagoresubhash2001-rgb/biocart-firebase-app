@@ -204,6 +204,36 @@ export function bookSubOrderReversal(
   }, { merge: true });
 }
 
+export interface SubOrderMoney { subtotalPaise: number; platformFundedDiscountPaise: number; commissionPaise: number; vendorPayablePaise: number }
+
+/**
+ * The seller refused some items of a new order: takes that part of the sale back out.
+ * New orders always have their money in `pending`. The courier hold is adjusted separately (bookCourierCharge).
+ */
+export function bookPartialReversal(t: Transaction, refundId: string, orderId: string, vendorId: string, part: SubOrderMoney) {
+  t.set(walletRef(vendorId), {
+    pending: FieldValue.increment(-part.vendorPayablePaise), pendingBalance: FieldValue.increment(-part.vendorPayablePaise),
+    lifetimeGross: FieldValue.increment(-part.subtotalPaise), lifetimeCommission: FieldValue.increment(-part.commissionPaise),
+    lifetimeReversedPaise: FieldValue.increment(part.vendorPayablePaise), updatedAt: nowIso(),
+  }, { merge: true });
+  entry(t, `${refundId}_${vendorId}_reversal`, {
+    orderId, orderNumber: orderId, vendorId, refundId, account: `vendor:${vendorId}`,
+    entryType: 'refund_reversal', direction: 'debit', bucket: 'pending', status: 'settled', amountPaise: part.vendorPayablePaise,
+    description: `Refund ${refundId}: vendor share of the items the seller could not supply (removed from pending)`,
+  });
+  if (part.commissionPaise > 0) {
+    entry(t, `${refundId}_${vendorId}_commission_reversal`, {
+      orderId, orderNumber: orderId, vendorId, refundId, account: 'company', entryType: 'platform_commission_reversed',
+      direction: 'debit', status: 'settled', amountPaise: part.commissionPaise, description: `Refund ${refundId}: commission reversed`,
+    });
+  }
+  t.set(companyRef(), {
+    commissionEarnedPaise: FieldValue.increment(-part.commissionPaise),
+    couponSubsidyPaise: FieldValue.increment(-part.platformFundedDiscountPaise),
+    updatedAt: nowIso(),
+  }, { merge: true });
+}
+
 export function bookShippingReversal(t: Transaction, refundId: string, orderId: string, shippingPaise: number) {
   if (shippingPaise <= 0) return;
   entry(t, `${refundId}_shipping_reversal`, {

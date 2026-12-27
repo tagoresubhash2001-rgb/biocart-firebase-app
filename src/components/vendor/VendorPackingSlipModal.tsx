@@ -1,21 +1,14 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BioCartLogo } from '../ui/BioCartLogo';
+import { BUSINESS_CONFIG } from '../../config/businessConfig';
+import { useStoreSettings } from '../../hooks/useStoreSettings';
 import { Printer, X, Download } from 'lucide-react';
 
 export interface PackingSlipProps {
   orderNumber: string;
   orderDate?: string | any;
   invoiceNumber?: string;
-  vendor: {
-    storeName: string;
-    businessName?: string;
-    ownerName?: string;
-    phone?: string;
-    email?: string;
-    gstin?: string;
-    address?: string;
-  };
   customer: {
     name: string;
     phone: string;
@@ -49,13 +42,17 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
   orderNumber,
   orderDate,
   invoiceNumber,
-  vendor,
   customer,
   items,
   financials,
   awbNumber,
   onClose,
 }) => {
+  // Same customer care details as the website footer (Admin → Settings).
+  const { settings } = useStoreSettings();
+  const carePhone = settings?.contactPhone || BUSINESS_CONFIG.contact.supportPhoneDisplay;
+  const careEmail = settings?.contactEmail || BUSINESS_CONFIG.contact.supportEmail;
+
   const formattedDate = orderDate?.seconds
     ? new Date(orderDate.seconds * 1000).toLocaleDateString('en-IN', {
         day: '2-digit',
@@ -153,14 +150,14 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
                   <p>Operating Entity: SINDULIS INNOVATIVE SOLUTIONS</p>
                   <p>Udyam Reg: UDYAM-AP-23-0104910 • Constitution: Proprietorship</p>
                   <p>HQ: Tirupati, Andhra Pradesh – 517507</p>
-                  <p>Portal: https://biocart.in • Care: biocart.2025@gmail.com</p>
+                  <p>Portal: https://biocart.in • Care: {careEmail}</p>
                 </div>
               </div>
 
               {/* Order Meta Box */}
               <div className="text-right space-y-1.5">
                 <div className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-md">
-                  Merchant Packing Slip
+                  Packing Slip
                 </div>
                 <div className="text-xl font-bold font-mono text-slate-900 tracking-tight">
                   {orderNumber}
@@ -181,34 +178,23 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
               </div>
             </div>
 
-            {/* Two-Column Dispatch Information: Vendor (Sender) & Customer (Recipient) */}
+            {/* Two-Column Dispatch Information: BioCart (Sender) & Customer (Recipient) */}
             <div className="slip-grid grid grid-cols-2 gap-8 text-xs pt-2">
-              {/* Vendor Section */}
-              <div className="p-4 bg-stone-50/70 border border-stone-200 rounded-2xl space-y-2">
-                <div className="flex items-center justify-between border-b border-stone-200/60 pb-1.5">
+              {/* Sender: always BioCart. The slip travels with the parcel, so it never shows the seller. */}
+              <div className="p-4 bg-stone-50/70 border border-stone-200 rounded-2xl space-y-2" data-testid="slip-sender">
+                <div className="border-b border-stone-200/60 pb-1.5">
                   <span className="font-mono text-[10px] font-bold uppercase text-slate-500">
-                    Dispatched By (Vendor Partner)
+                    From / Return To
                   </span>
                 </div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900">
-                    {vendor.storeName || vendor.businessName || 'BioCart Verified Partner'}
-                  </h4>
-                  {vendor.ownerName && (
-                    <p className="text-slate-600">Attn: {vendor.ownerName}</p>
-                  )}
-                  {vendor.address && (
-                    <p className="text-slate-600 leading-relaxed">{vendor.address}</p>
-                  )}
-                  {vendor.phone && (
-                    <p className="text-slate-600 font-mono">Phone: {vendor.phone}</p>
-                  )}
-                  {vendor.email && (
-                    <p className="text-slate-600">Email: {vendor.email}</p>
-                  )}
-                  {vendor.gstin && (
-                    <p className="text-slate-500 font-mono text-[11px]">GSTIN: {vendor.gstin}</p>
-                  )}
+                  <h4 className="font-bold text-sm text-slate-900">{BUSINESS_CONFIG.brandName}</h4>
+                  <p className="text-slate-600 leading-relaxed">{BUSINESS_CONFIG.returnAddress.street}</p>
+                  <p className="font-semibold text-slate-900">
+                    {BUSINESS_CONFIG.returnAddress.city}, {BUSINESS_CONFIG.returnAddress.state} — {BUSINESS_CONFIG.returnAddress.pincode}
+                  </p>
+                  <p className="text-slate-600 font-mono">Customer care: {carePhone}</p>
+                  <p className="text-slate-600 break-all">Email: {careEmail}</p>
                 </div>
               </div>
 
@@ -307,7 +293,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
                   </div>
                   {financials.discount !== undefined && financials.discount > 0 && (
                     <div className="flex justify-between text-emerald-700">
-                      <span>Vendor/Coupon Discount:</span>
+                      <span>Coupon Discount:</span>
                       <span className="font-mono">-₹{financials.discount.toFixed(2)}</span>
                     </div>
                   )}
@@ -334,7 +320,7 @@ export const VendorPackingSlipModal: React.FC<PackingSlipProps> = ({
                 🌿 BioCart 100% Plastic-Free & Organic Guarantee
               </p>
               <p className="leading-relaxed">
-                This shipment was packed in an eco-certified processing hub using corrugated cartons, water-activated paper tape, and biodegradable coir protections. For any issues or quality claims, contact our agronomists at biocart.2025@gmail.com or call +91 9494080479 quoting order number {orderNumber}.
+                This shipment was packed in an eco-certified processing hub using corrugated cartons, water-activated paper tape, and biodegradable coir protections. For any issues or quality claims, contact our agronomists at {careEmail} or call {carePhone} quoting order number {orderNumber}.
               </p>
             </div>
 

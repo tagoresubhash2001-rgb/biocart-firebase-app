@@ -1394,7 +1394,7 @@ export const Dashboard: React.FC = () => {
                         {(selectedOrderDetails.items || []).map((item: any, idx: number) => (
                           <div key={idx} className="flex items-center justify-between py-2 border-b border-slate-100 text-sm">
                             <div>
-                              <p className="font-semibold text-slate-900">{item.name}</p>
+                              <p className="font-semibold text-slate-900">{item.name}{item.rejected && <span className="text-red-700 font-semibold"> · Not available</span>}</p>
                               <p className="text-xs text-slate-500">Qty: {item.qty || item.quantity || 1} × ₹{item.price || 0}</p>
                             </div>
                             <span className="font-bold text-slate-900">
@@ -1426,6 +1426,12 @@ export const Dashboard: React.FC = () => {
                         <span>Total Paid</span>
                         <span className="text-emerald-700">₹{selectedOrderDetails.totalAmount || selectedOrderDetails.total || 0}</span>
                       </div>
+                      {selectedOrderDetails.rejectedAmountPaise > 0 && (
+                        <div className="flex justify-between text-red-700 font-semibold">
+                          <span>{selectedOrderDetails.paymentMethod === 'cod' ? 'You pay less on delivery (items not available)' : 'Refund for items not available'}</span>
+                          <span>-₹{selectedOrderDetails.rejectedAmountPaise / 100}</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Real reviews: per product and whole order, after delivery */}
@@ -1524,7 +1530,7 @@ export const Dashboard: React.FC = () => {
                       <ul className="space-y-1.5">
                         {(order.items || []).map((item: any, idx: number) => (
                           <li key={idx} className="flex justify-between text-xs text-slate-700">
-                            <span>{item.name} <strong className="text-slate-400">x{item.qty || item.quantity || 1}</strong></span>
+                            <span>{item.name} <strong className="text-slate-400">x{item.qty || item.quantity || 1}</strong>{item.rejected && <span className="text-red-700 font-semibold"> · Not available</span>}</span>
                             <span>₹{(item.price || 0) * (item.qty || item.quantity || 1)}</span>
                           </li>
                         ))}

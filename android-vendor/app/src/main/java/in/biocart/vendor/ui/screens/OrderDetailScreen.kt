@@ -2,15 +2,19 @@ package `in`.biocart.vendor.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.biocart.vendor.data.VendorOrder
@@ -26,11 +30,14 @@ fun OrderDetailScreen(
     busy: Boolean,
     onBack: () -> Unit,
     onTransition: (String, String?) -> Unit,
+    onAcceptSome: (List<Int>, String) -> Unit,
     onBookEkart: (Int, Int, Int, Int) -> Unit,
     onOpenShipping: () -> Unit
 ) {
     var rejectDialog by remember { mutableStateOf(false) }
     var rejectReason by remember { mutableStateOf("") }
+    // New order with several items: which ones the seller can send (all, until unticked)
+    val refused = remember(order?.orderNumber, order?.items?.size) { mutableStateListOf<Int>() }
     var ekartDialog by remember { mutableStateOf(false) }
     val defaultWeight = remember(order?.orderNumber, order?.totalWeightGrams, order?.courierBillableGrams) {
         val g = (order?.totalWeightGrams ?: 0L).takeIf { it > 0L }
@@ -56,7 +63,7 @@ fun OrderDetailScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
@@ -110,6 +117,10 @@ fun OrderDetailScreen(
                             Text(formatRupees(it.total), fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    order.rejectedItems.forEach { it ->
+                        Text("${it.name} ×${it.quantity}", fontSize = 13.sp, color = Color(0xFFDC2626), textDecoration = TextDecoration.LineThrough)
+                    }
+                    if (order.rejectedItems.isNotEmpty()) Text("You rejected the crossed-out items.", fontSize = 12.sp, color = BioCartMuted)
                     HorizontalDivider()
                     // Same breakdown as the website (Orders → Payout): Order → Commission → Courier (EKART) → Payout.
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -143,7 +154,40 @@ fun OrderDetailScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Order Actions", fontWeight = FontWeight.Bold)
                     when (order.status.lowercase()) {
-                        "new" -> {
+                        "new" -> if (order.items.size > 1) {
+                            Text("Tick the items you can send. The customer gets the money back for the others.", fontSize = 13.sp, color = BioCartMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { refused.clear() }, enabled = !busy) { Text("Accept all") }
+                                TextButton(onClick = { refused.clear(); refused.addAll(order.items.indices) }, enabled = !busy) { Text("Reject all", color = Color(0xFFDC2626)) }
+                            }
+                            order.items.forEachIndexed { i, item ->
+                                val accepted = i !in refused
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().toggleable(value = accepted, enabled = !busy, role = Role.Checkbox) { tick ->
+                                        if (tick) refused.remove(i) else refused.add(i)
+                                    }.padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(checked = accepted, onCheckedChange = null)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("${item.name} ×${item.quantity}", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                                    Text(if (accepted) "Accept" else "Reject", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (accepted) Color(0xFF065F46) else Color(0xFFDC2626))
+                                }
+                            }
+                            Button(
+                                onClick = { if (refused.isEmpty()) onTransition("accepted", null) else rejectDialog = true },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    when (refused.size) {
+                                        0 -> "Accept all ${order.items.size} items"
+                                        order.items.size -> "Reject the whole order"
+                                        else -> "Accept ${order.items.size - refused.size}, reject ${refused.size}"
+                                    }
+                                )
+                            }
+                        } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { onTransition("accepted", null) },
@@ -200,7 +244,7 @@ fun OrderDetailScreen(
     if (rejectDialog) {
         AlertDialog(
             onDismissRequest = { rejectDialog = false },
-            title = { Text("Reject Order") },
+            title = { Text(if (refused.isEmpty() || refused.size == order.items.size) "Reject Order" else "Reject ${refused.size} item(s)") },
             text = {
                 OutlinedTextField(
                     value = rejectReason,
@@ -212,9 +256,10 @@ fun OrderDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (rejectReason.isNotBlank()) {
+                        if (rejectReason.trim().length >= 3) {
                             rejectDialog = false
-                            onTransition("rejected", rejectReason)
+                            if (refused.isEmpty() || refused.size == order.items.size) onTransition("rejected", rejectReason)
+                            else onAcceptSome(refused.sorted(), rejectReason)
                         }
                     }
                 ) { Text("Confirm Reject") }

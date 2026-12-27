@@ -148,10 +148,10 @@ export async function checkServiceability(pincode: string): Promise<Serviceabili
 
 export interface EkartLocation { name: string; phone: string; address: string; city?: string; state?: string; pin: string }
 
-export async function createShipment(payload: Record<string, any>): Promise<{ trackingId: string; wbn?: string; vendor?: string; remark?: string }> {
+export async function createShipment(payload: Record<string, any>): Promise<{ trackingId: string; barcodes: { wbn?: string; order?: string; cod?: string }; vendor?: string; remark?: string }> {
   const data = await ekartFetch('PUT', '/api/v1/package/create', payload);
   if (data?.status !== true || !data?.tracking_id) throw new EkartApiError(200, data);
-  return { trackingId: data.tracking_id, wbn: data?.barcodes?.wbn, vendor: data?.vendor, remark: data?.remark };
+  return { trackingId: data.tracking_id, barcodes: data.barcodes || {}, vendor: data?.vendor, remark: data?.remark };
 }
 
 export interface CourierEstimate { forwardPaise: number; rtoTotalPaise: number; courierGroup?: string; breakdown: any }

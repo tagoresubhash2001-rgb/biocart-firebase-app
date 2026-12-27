@@ -328,6 +328,7 @@ fun BioCartVendorAppRoot(
                     busy = state.actionBusy,
                     onBack = { navController.popBackStack() },
                     onTransition = { next, reason -> viewModel.transitionOrder(orderId, next, reason) },
+                    onAcceptSome = { rejected, reason -> viewModel.transitionOrder(orderId, "accepted", reason, rejected) },
                     onBookEkart = { w, l, wi, h -> viewModel.dispatchEkart(orderId, w, l, wi, h) },
                     onOpenShipping = { navController.navigate("shipping") { launchSingleTop = true } }
                 )

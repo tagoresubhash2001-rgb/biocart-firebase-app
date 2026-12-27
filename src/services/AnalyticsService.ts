@@ -291,8 +291,8 @@ export class AnalyticsService {
       cancelledOrdersCount: cancelled.length,
       refundedOrdersCount: refundedOrders.length,
       prepaidCollectionsPaise: sum(orders.filter((o) => !isCod(o)), (o) => n(o.totalAmountPaise)),
-      codAwaitingCollectionPaise: sum(orders.filter((o) => isCod(o) && !codReceived(o) && status(o) !== 'cancelled'), (o) => n(o.totalAmountPaise)),
-      codCollectedConfirmedPaise: sum(orders.filter((o) => isCod(o) && codReceived(o)), (o) => n(o.totalAmountPaise)),
+      codAwaitingCollectionPaise: sum(orders.filter((o) => isCod(o) && !codReceived(o) && status(o) !== 'cancelled'), (o) => n(o.totalAmountPaise) - n(o.rejectedAmountPaise)),
+      codCollectedConfirmedPaise: sum(orders.filter((o) => isCod(o) && codReceived(o)), (o) => n(o.totalAmountPaise) - n(o.rejectedAmountPaise)),
       grossProductSalesPaise: sum(orders, (o) => n(o.subtotalPaise)),
       netProductSalesPaise: sum(parts, (m) => m.itemsPaise - m.sellerCouponPaise - m.biocartCouponPaise),
       totalDiscountsPaise: vendorFunded + platformFunded,
@@ -489,6 +489,7 @@ export class AnalyticsService {
     for (const order of orders.filter(isConfirmedOrder)) {
       if (Array.isArray(order.items)) {
         for (const item of order.items) {
+          if (item.rejected) continue; // the seller could not supply it; the customer did not pay for it
           const cat = item.category || 'Organic Fertilizers';
           const price = Number(item.price || (item.pricePaise ? item.pricePaise / 100 : 0));
           const qty = item.quantity || 1;
@@ -526,6 +527,7 @@ export class AnalyticsService {
     for (const order of orders.filter(isConfirmedOrder)) {
       if (Array.isArray(order.items)) {
         for (const item of order.items) {
+          if (item.rejected) continue; // the seller could not supply it; the customer did not pay for it
           const id = item.productId || item.name || 'unknown';
           const cur = productMap.get(id) || {
             name: item.name || id,

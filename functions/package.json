@@ -5,7 +5,7 @@
   "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/courier.test.js test/ledger-flow.test.js test/catalog-notifications.test.js test/product-text.test.js test/ekart-phone.test.js test/seller-rules.test.js test/ekart-scenarios.test.js test/auth-rbac-onboarding.test.js test/staff-roles.test.js",
+    "test": "npm run build && node --test test/courier.test.js test/ledger-flow.test.js test/catalog-notifications.test.js test/product-text.test.js test/ekart-phone.test.js test/seller-rules.test.js test/ekart-scenarios.test.js test/auth-rbac-onboarding.test.js test/staff-roles.test.js test/order-items-label.test.js",
     "serve": "npm run build && firebase emulators:start --only functions",
     "shell": "npm run build && firebase functions:shell",
     "start": "npm run shell",
@@ -17,10 +17,12 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "bwip-js": "^4.11.4",
     "firebase-admin": "^14.4.0",
     "firebase-functions": "^7.3.2",
     "pdfkit": "^0.20.2",
-    "pdfkit-table": "^0.2.11"
+    "pdfkit-table": "^0.2.11",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",

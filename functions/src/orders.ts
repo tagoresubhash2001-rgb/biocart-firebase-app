@@ -21,14 +21,14 @@ import {
 } from './core';
 import { priceOrder, PricingCoupon, PricingLineInput, PricingResult } from './pricing';
 import {
-  bookOrderAllocation, bookEarningsEligible, bookSubOrderReversal, bookShippingReversal, bookCustomerRefund, EarningsState, shareAfterCourierPaise, bookCourierCharge,
+  bookOrderAllocation, bookEarningsEligible, bookSubOrderReversal, bookShippingReversal, bookCustomerRefund, EarningsState, shareAfterCourierPaise, bookCourierCharge, bookPartialReversal,
 } from './ledger';
 import { cashfreeRequest, CashfreeApiError } from './cashfreeApi';
 import { checkServiceability } from './ekartApi';
 import { unitWeightGrams } from './weight';
 import { sellableSizes, defaultSize, priceForSize } from './sizes';
 import { stockFlags } from './policyAdmin';
-import { buildCourierEstimate, productBoxCm, CourierRates } from './courierRates';
+import { buildCourierEstimate, normaliseCourierRates, productBoxCm, CourierRates } from './courierRates';
 
 interface CartItem { productId: string; quantity: number; variant: string | null }
 
@@ -707,6 +707,103 @@ export async function initiateRefund(req: RefundRequest): Promise<{ refundId: st
   return { refundId, status: doc.status, amountPaise: doc.amountPaise };
 }
 
+/** A seller order's money for the given lines, with the same formula as pricing.ts. */
+function moneyForItems(so: any, items: any[]) {
+  const sum = (f: (it: any) => number) => items.reduce((s, it) => s + f(it), 0);
+  const subtotalPaise = sum((it) => it.pricePaise * it.quantity);
+  const discount = sum((it) => Number(it.discountPaise) || 0);
+  const vendorFundedDiscountPaise = (Number(so.vendorFundedDiscountPaise) || 0) > 0 ? discount : 0;
+  const commissionBasePaise = subtotalPaise - vendorFundedDiscountPaise;
+  const commissionPaise = Math.round((commissionBasePaise * so.commissionRateBps) / 10000);
+  return {
+    subtotalPaise, vendorFundedDiscountPaise, platformFundedDiscountPaise: discount - vendorFundedDiscountPaise,
+    customerPaidPaise: subtotalPaise - discount, commissionBasePaise, commissionPaise, vendorPayablePaise: commissionBasePaise - commissionPaise,
+  };
+}
+
+/**
+ * The seller accepts a new order without some of its items. In one step: the order keeps only the accepted items
+ * (its money, weight, COD amount and courier hold are worked out again for them), and the refused items go back
+ * to stock and to the customer. The full refusal of an order stays with initiateRefund.
+ */
+async function acceptWithoutItems(req: { orderId: string; vendorId: string; refused: number[]; reason: string; actorUid: string; role: string }) {
+  const { orderId, vendorId, reason } = req;
+  const orderRef = db().collection('orders').doc(orderId);
+  const ref = orderRef.collection('vendor_orders').doc(vendorId);
+  const refundId = refundIdFor(orderId, [`${vendorId}#items`]);
+  const refundRef = db().collection('refunds').doc(refundId);
+  const result = await db().runTransaction(async (t) => {
+    const [os, ss] = await t.getAll(orderRef, ref);
+    const order = os.data(), so = ss.data();
+    if (!order || !so || so.status !== 'new' || so.earnings?.state !== 'pending') throw new HttpsError('aborted', 'This order was just updated. Please refresh.');
+    const all: any[] = so.items || [];
+    const kept = all.filter((_, i) => !req.refused.includes(i));
+    const refused = all.filter((_, i) => req.refused.includes(i));
+    const boxes = (await t.getAll(...kept.map((it) => db().collection('products').doc(it.productId)))).map((d) => productBoxCm(d.data()));
+
+    const before = moneyForItems(so, all), after = moneyForItems(so, kept);
+    const part = {
+      subtotalPaise: before.subtotalPaise - after.subtotalPaise, platformFundedDiscountPaise: before.platformFundedDiscountPaise - after.platformFundedDiscountPaise,
+      commissionPaise: before.commissionPaise - after.commissionPaise, vendorPayablePaise: before.vendorPayablePaise - after.vendorPayablePaise,
+    };
+    const amountPaise = before.customerPaidPaise - after.customerPaidPaise;
+    const cod = order.paymentMethod === 'cod';
+    const codAmountPaise = cod ? Math.max(0, (Number(so.fulfilment?.codAmountPaise) || 0) - amountPaise) : 0;
+
+    // A smaller parcel can cost less: the difference in the courier hold goes back to the seller.
+    const held = Math.round(Number(so.courierCharges?.forward) || 0);
+    const estimate = buildCourierEstimate(kept.map((it, i) => ({ quantity: it.quantity, unitWeightGrams: it.unitWeightGrams ?? null, ...(boxes[i] || {}) })),
+      normaliseCourierRates(so.courier?.ratesSnapshot), cod, codAmountPaise / 100);
+    const hold = so.courier?.status === 'held_estimate' ? Math.min(held, estimate.estimatedChargePaise) : held;
+    const courierChargePaise = (Number(so.courierChargePaise) || 0) - held + hold;
+    const net = Math.max(0, after.vendorPayablePaise - courierChargePaise);
+    const ts = nowIso();
+
+    bookPartialReversal(t, refundId, orderId, vendorId, part);
+    bookCourierCharge(t, orderId, vendorId, 'adjust', hold - held, 'pending', `_${refundId}`);
+    const restock = new Map<string, number>();
+    refused.forEach((it) => restock.set(it.productId, (restock.get(it.productId) || 0) + it.quantity));
+    restock.forEach((n, productId) => t.update(db().collection('inventory').doc(productId), { availableQuantity: FieldValue.increment(n), quantity: FieldValue.increment(n), updatedAt: ts }));
+
+    t.update(ref, {
+      items: kept, rejectedItems: refused.map((it) => ({ ...it, reason, rejectedAt: ts })), rejectedAmountPaise: amountPaise,
+      ...after, subtotal: rupees(after.subtotalPaise), commissionAmount: rupees(after.commissionPaise), commissionAmountPaise: after.commissionPaise, vendorPayable: rupees(after.vendorPayablePaise),
+      totalWeightGrams: kept.every((it) => (it.unitWeightGrams ?? 0) > 0) ? kept.reduce((s, it) => s + it.unitWeightGrams * it.quantity, 0) : null,
+      ...(so.courier?.status === 'held_estimate' ? {
+        courier: { ...so.courier, ...estimate, estimatedChargePaise: hold, estimatedCharge: rupees(hold), status: 'held_estimate', heldPaise: hold },
+        courierEstimateIncomplete: estimate.weightIncomplete, 'courierCharges.forward': hold, courierChargePaise,
+      } : {}),
+      netPayoutPaise: net, netPayout: rupees(net), 'fulfilment.codAmountPaise': codAmountPaise,
+      status: 'accepted', orderStatus: 'accepted', acceptedAt: ts, updatedAt: ts,
+      statusHistory: FieldValue.arrayUnion({ status: 'accepted', at: ts, by: req.actorUid, role: req.role, reason: `Accepted without ${refused.map((it) => it.name).join(', ')}: ${reason}`.slice(0, 500) }),
+    });
+
+    const onlinePaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partially_refunded';
+    const refundDue = onlinePaid && amountPaise > 0;
+    if (refundDue) bookCustomerRefund(t, refundId, orderId, amountPaise, true);
+    const isRefused = (line: any) => line.vendorId === vendorId && refused.some((it) => it.productId === line.productId && (it.variant || null) === (line.variant || null));
+    t.update(orderRef, {
+      items: (order.items || []).map((line: any) => (isRefused(line) ? { ...line, rejected: true, rejectionReason: reason } : line)),
+      rejectedAmountPaise: FieldValue.increment(amountPaise), refundIds: FieldValue.arrayUnion(refundId), updatedAt: ts,
+      ...(refundDue ? { refundedAmountPaise: FieldValue.increment(amountPaise), paymentStatus: 'partially_refunded' } : {}),
+    });
+    const status = refundDue ? 'pending_initiation' : 'not_required';
+    t.set(refundRef, {
+      refundId, orderId, userId: order.userId, vendorIds: [vendorId], itemNames: refused.map((it) => it.name), amountPaise, amount: rupees(amountPaise), includesShipping: false,
+      reason: `Seller could not supply: ${reason}`, requestedBy: req.actorUid, status, gateway: onlinePaid ? 'cashfree' : cod ? 'cod' : 'none', createdAt: ts, updatedAt: ts,
+    });
+    return { userId: String(order.userId || ''), names: refused.map((it) => String(it.name)), amountPaise, status, cod, refundDue };
+  });
+
+  if (result.refundDue) await callCashfreeRefund(refundId);
+  await recomputeParentStatus(orderId);
+  await syncProductStockFlags(orderId);
+  const { createItemsRejectedNotification } = await import('./vendorNotifications');
+  await createItemsRejectedNotification(orderId, vendorId, result.userId, result.names, rupees(result.amountPaise), result.cod).catch((e) => console.warn('items rejected notification failed', e));
+  const status = result.refundDue ? String((await refundRef.get()).data()?.status) : result.status;
+  return { refundId, status, amountPaise: result.amountPaise };
+}
+
 export async function callCashfreeRefund(refundId: string) {
   const ref = db().collection('refunds').doc(refundId);
   const r = (await ref.get()).data();
@@ -841,14 +938,19 @@ export const updateVendorOrderStatus = onCall({ region: REGION, secrets: [...CAS
   const orderId = String(request.data?.orderId || '');
   const vendorId = String(request.data?.vendorId || '');
   const next = String(request.data?.newStatus || '').toLowerCase();
+  // Items the seller cannot supply, by their place in the order's item list (accepting the rest).
+  const refusedRaw = request.data?.rejectedItems;
+  if (refusedRaw !== undefined && (!Array.isArray(refusedRaw) || refusedRaw.some((i) => !Number.isInteger(i) || i < 0))) throw new HttpsError('invalid-argument', 'Choose the items again.');
+  const refused: number[] = Array.from(new Set((refusedRaw as number[] | undefined) || []));
   // Rejecting refunds the customer, so staff need the cancel/refund level for it.
-  const admin = await isAdminOrStaff(caller, 'orders', next === 'rejected' ? 'full' : 'edit');
+  const admin = await isAdminOrStaff(caller, 'orders', next === 'rejected' || refused.length ? 'full' : 'edit');
   if (!admin && !(await callerOwnsApprovedVendor(caller, vendorId))) throw new HttpsError('permission-denied', 'An approved vendor account is required to process orders.');
   const ref = db().collection('orders').doc(orderId).collection('vendor_orders').doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Order not found for this store.');
   const so = snap.data()!;
   const cur = String(so.status || '');
+  if (refused.length && (next !== 'accepted' || cur !== 'new')) throw new HttpsError('failed-precondition', 'Items can be accepted or rejected one by one only while the order is new.');
   if (cur === next) return { success: true, orderId, vendorId, status: cur, unchanged: true };
   if (next === 'shipped') {
     if (so.awbNumber) return { success: true, orderId, vendorId, status: cur };
@@ -864,6 +966,15 @@ export const updateVendorOrderStatus = onCall({ region: REGION, secrets: [...CAS
     const refund = await initiateRefund({ orderId, vendorIds: [vendorId], reason: `Seller rejected: ${reason}`, actorUid: caller.uid, restock: true, markAs: 'rejected' });
     await ref.update({ rejectionReason: reason });
     return { success: true, orderId, vendorId, status: 'rejected', refund };
+  }
+  if (refused.length) {
+    const reason = String(request.data?.rejectionReason || '').trim().slice(0, 200);
+    if (reason.length < 3) throw new HttpsError('invalid-argument', 'Please give a reason for the items you cannot supply.');
+    const count = (so.items || []).length;
+    if (refused.some((i) => i >= count)) throw new HttpsError('invalid-argument', 'This order has changed. Please refresh and choose the items again.');
+    if (refused.length === count) throw new HttpsError('invalid-argument', 'To refuse every item, reject the whole order.');
+    const refund = await acceptWithoutItems({ orderId, vendorId, refused, reason, actorUid: caller.uid, role: admin ? 'admin' : 'vendor' });
+    return { success: true, orderId, vendorId, status: 'accepted', refund };
   }
   const ts = nowIso();
   await db().runTransaction(async (t) => {
@@ -940,7 +1051,7 @@ export const markCodRemitted = onCall({ region: REGION }, async (request) => {
     const subs = await t.get(orderRef.collection('vendor_orders'));
     // EKART pays out COD cash only for delivered parcels, so nothing may still be on its way.
     const states = subs.docs.map((d) => String(d.data().status));
-    if (!states.includes('delivered') || states.some((x) => !['delivered', 'cancelled', 'rto'].includes(x))) {
+    if (!states.includes('delivered') || states.some((x) => !['delivered', 'cancelled', 'rejected', 'rto'].includes(x))) {
       throw new HttpsError('failed-precondition', 'COD money can be marked as received only after the order is delivered.');
     }
     const ts = nowIso();

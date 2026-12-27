@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { formatPaise } from '../../utils/sellerMoney';
 import { SellerMoneyLines } from '../ui/SellerMoneyLines';
+import { OrderItemsChecklist } from '../ui/OrderItemsChecklist';
 import { AdminService } from '../../services/AdminService';
 import { functions, db } from '../../config/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
@@ -47,15 +48,20 @@ export const AdminOrders: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders]);
 
-  const callAction = async (name: string, payload: any, okMessage: string) => {
+  // Seller sub-order whose items are being accepted or rejected one by one
+  const [checklistFor, setChecklistFor] = useState<any | null>(null);
+
+  const callAction = async (name: string, payload: any, okMessage: string): Promise<boolean> => {
     try {
       setUpdatingStatus(true);
       const fn = httpsCallable<any, any>(functions, name);
       const res = await fn(payload);
       const refund = res.data?.refund || (res.data?.refundId ? res.data : null);
       addToast(refund ? `${okMessage} Refund ₹${(refund.amountPaise || 0) / 100}: ${refund.status}` : okMessage, 'success');
+      return true;
     } catch (err: any) {
       addToast(err?.message || 'Action failed', 'error');
+      return false;
     } finally {
       setUpdatingStatus(false);
     }
@@ -216,6 +222,13 @@ export const AdminOrders: React.FC = () => {
         </div>
       </div>
 
+      {checklistFor && selectedOrder && (
+        <OrderItemsChecklist
+          order={checklistFor} onClose={() => setChecklistFor(null)}
+          onSubmit={(d) => callAction('updateVendorOrderStatus', { orderId: selectedOrder.id, vendorId: checklistFor.id, ...d }, d.newStatus === 'rejected' ? 'Order rejected.' : 'Order accepted.')}
+        />
+      )}
+
       {/* Order Details Drawer */}
       {selectedOrder && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end">
@@ -282,12 +295,13 @@ export const AdminOrders: React.FC = () => {
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold uppercase text-[10px]">{so.status}</span>
                       </div>
                       <SellerMoneyLines order={so} />
+                      {so.rejectedItems?.length > 0 && <p className="text-red-700">Rejected by seller: {so.rejectedItems.map((it: any) => `${it.name} ×${it.quantity}`).join(', ')} ({so.rejectedItems[0].reason})</p>}
                       <div className="flex justify-between text-slate-500"><span>Earnings: {so.earnings?.state || '—'}</span><span>{so.awbNumber ? `AWB ${so.awbNumber}` : so.shipmentStatus}</span></div>
                       {so.needsAdminAction && <div className="text-amber-700 font-semibold">{so.needsAdminAction}</div>}
                       <div className="flex flex-wrap gap-2 pt-1">
                         {NEXT_STEP[so.status] && !so.awbNumber && ['paid', 'cod_pending'].includes(String(so.paymentStatus)) && (
                           <button
-                            data-need="edit" onClick={() => callAction('updateVendorOrderStatus', { orderId: selectedOrder.id, vendorId: so.id, newStatus: NEXT_STEP[so.status].status }, `Order moved to ${NEXT_STEP[so.status].status}.`)}
+                            data-need="edit" onClick={() => so.status === 'new' && (so.items || []).length > 1 && can('orders', 'full') ? setChecklistFor(so) : callAction('updateVendorOrderStatus', { orderId: selectedOrder.id, vendorId: so.id, newStatus: NEXT_STEP[so.status].status }, `Order moved to ${NEXT_STEP[so.status].status}.`)}
                             disabled={updatingStatus}
                             className="px-2 py-1 rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold disabled:opacity-40 cursor-pointer"
                           >{NEXT_STEP[so.status].label}</button>
@@ -327,7 +341,7 @@ export const AdminOrders: React.FC = () => {
                   {(selectedOrder.items || []).map((it: any, i: number) => (
                     <div key={i} className="flex justify-between items-center text-xs py-1.5 border-b border-slate-100 last:border-b-0">
                       <div>
-                        <p className="font-semibold text-slate-900">{it.name}</p>
+                        <p className="font-semibold text-slate-900">{it.name}{it.rejected && <span className="text-red-700"> · Rejected by seller</span>}</p>
                         <p className="text-[11px] text-slate-400">Qty: {it.qty || it.quantity || 1} • Rate: ₹{it.price || 0} • Vendor: {it.vendorId || 'biocart'}</p>
                       </div>
                       <span className="font-bold text-slate-800">{formatPaise((it.price || 0) * (it.qty || it.quantity || 1) * 100)}</span>
@@ -354,6 +368,12 @@ export const AdminOrders: React.FC = () => {
                   <span>Total Amount</span>
                   <span className="text-emerald-700">{formatPaise((selectedOrder.totalAmount || 0) * 100)}</span>
                 </div>
+                {selectedOrder.rejectedAmountPaise > 0 && (
+                  <div className="flex justify-between text-red-700">
+                    <span>{selectedOrder.paymentMethod === 'cod' ? 'Not collected (rejected items)' : 'Refund for rejected items'}</span>
+                    <span>-{formatPaise(selectedOrder.rejectedAmountPaise)}</span>
+                  </div>
+                )}
               </div>
 
               {/* Destination Address */}

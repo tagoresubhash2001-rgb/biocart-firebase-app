@@ -203,8 +203,7 @@ class VendorRepository(
                     val d = doc.data ?: emptyMap()
                     val st = d["status"]?.toString() ?: d["orderStatus"]?.toString() ?: "new"
                     if (st in listOf("awaiting_payment", "payment_expired")) return@mapNotNull null
-                    val rawItems = (d["items"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
-                    val items = rawItems.map { item ->
+                    fun itemsOf(field: String) = (d[field] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty().map { item ->
                         VendorOrderItem(
                             productId = item["productId"]?.toString().orEmpty(),
                             name = item["name"]?.toString().orEmpty(),
@@ -267,7 +266,8 @@ class VendorRepository(
                         rejectionReason = d["rejectionReason"]?.toString(),
                         createdAtMillis = created,
                         updatedAt = d["updatedAt"]?.toString().orEmpty(),
-                        items = items,
+                        items = itemsOf("items"),
+                        rejectedItems = itemsOf("rejectedItems"),
                         fulfilment = fulfilment
                     )
                 }.sortedByDescending { it.createdAtMillis }
@@ -496,13 +496,15 @@ class VendorRepository(
             .await()
     }
 
-    suspend fun updateOrderStatus(orderId: String, vendorId: String, newStatus: String, reason: String? = null) {
+    suspend fun updateOrderStatus(orderId: String, vendorId: String, newStatus: String, reason: String? = null, rejectedItems: List<Int> = emptyList()) {
         val payload = hashMapOf<String, Any>(
             "orderId" to orderId,
             "vendorId" to vendorId,
             "newStatus" to newStatus
         )
         if (!reason.isNullOrBlank()) payload["rejectionReason"] = reason.trim()
+        // Places of the refused items in the order's item list; the other items are accepted.
+        if (rejectedItems.isNotEmpty()) payload["rejectedItems"] = rejectedItems
         functions.getHttpsCallable("updateVendorOrderStatus").call(payload).await()
     }
 
