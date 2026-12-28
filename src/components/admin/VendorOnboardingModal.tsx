@@ -1,5 +1,5 @@
 import { DEFAULT_COMMISSION_BPS } from '../../config/businessConfig';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useStaffAccess } from '../../contexts/StaffAccessContext';
 import { VendorItem } from '../../types';
 import {
@@ -37,7 +37,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
   const { isStaff } = useStaffAccess();
   const [emailError, setEmailError] = useState<string | null>(null);
 
-  // Form state initialized from vendor or defaults
+  // AdminVendors mounts this window fresh for each opening, so the form holds the vendor from its first frame
   const [formData, setFormData] = useState<Partial<VendorItem>>({
     storeName: vendor?.storeName || '',
     ownerName: vendor?.ownerName || '',
@@ -95,71 +95,6 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
       codAvailable: true
     }
   });
-
-  // Re-synchronize form state whenever the modal opens or the active vendor changes
-  useEffect(() => {
-    if (isOpen) {
-      setActiveStep(1);
-      setEmailError(null);
-      setFormData({
-        storeName: vendor?.storeName || '',
-        ownerName: vendor?.ownerName || '',
-        email: vendor?.email || '',
-        phone: vendor?.phone || '',
-        logo: vendor?.logo || '',
-        description: vendor?.description || '',
-        website: vendor?.website || '',
-        legal: {
-          businessType: vendor?.legal?.businessType || 'proprietorship',
-          pan: vendor?.legal?.pan || '',
-          gstin: vendor?.legal?.gstin || '',
-          registrationNumber: vendor?.legal?.registrationNumber || '',
-          establishedYear: vendor?.legal?.establishedYear || ''
-        },
-        addresses: {
-          registeredAddress: {
-            addressLine1: vendor?.addresses?.registeredAddress?.addressLine1 || '',
-            addressLine2: vendor?.addresses?.registeredAddress?.addressLine2 || '',
-            landmark: vendor?.addresses?.registeredAddress?.landmark || '',
-            city: vendor?.addresses?.registeredAddress?.city || '',
-            state: vendor?.addresses?.registeredAddress?.state || '',
-            pinCode: vendor?.addresses?.registeredAddress?.pinCode || '',
-            country: vendor?.addresses?.registeredAddress?.country || 'India'
-          },
-          pickupAddress: {
-            addressLine1: vendor?.addresses?.pickupAddress?.addressLine1 || '',
-            addressLine2: vendor?.addresses?.pickupAddress?.addressLine2 || '',
-            landmark: vendor?.addresses?.pickupAddress?.landmark || '',
-            city: vendor?.addresses?.pickupAddress?.city || '',
-            state: vendor?.addresses?.pickupAddress?.state || '',
-            pinCode: vendor?.addresses?.pickupAddress?.pinCode || '',
-            country: vendor?.addresses?.pickupAddress?.country || 'India',
-            contactPerson: vendor?.addresses?.pickupAddress?.contactPerson || '',
-            contactPhone: vendor?.addresses?.pickupAddress?.contactPhone || ''
-          },
-          sameAsRegistered: vendor?.addresses?.sameAsRegistered ?? true
-        },
-        commission: {
-          baseRateBps: vendor?.commission?.baseRateBps ?? DEFAULT_COMMISSION_BPS
-        },
-        settlement: {
-          bankName: vendor?.settlement?.bankName || '',
-          accountNumber: '', // never pre-filled: the vendor record holds only a masked copy
-          beneficiaryName: (vendor as any)?.settlement?.beneficiaryName || '',
-          ifscCode: vendor?.settlement?.ifscCode || '',
-          accountType: vendor?.settlement?.accountType || 'current'
-        },
-        orderThresholds: vendor?.orderThresholds || {
-          useCustomThresholds: false,
-          minOrderValue: 199,
-          freeShippingThreshold: 499,
-          codMinValue: 299,
-          codMaxValue: 5000,
-          codAvailable: true
-        }
-      });
-    }
-  }, [isOpen, vendor]);
 
   if (!isOpen) return null;
 

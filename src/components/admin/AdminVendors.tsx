@@ -573,7 +573,7 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
       </div>
 
       {/* Comprehensive Multi-Step Vendor Onboarding Modal */}
-      <VendorOnboardingModal
+      {isModalOpen && <VendorOnboardingModal
         isOpen={isModalOpen}
         onClose={() => {
           setIsModalOpen(false);
@@ -582,7 +582,7 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
         vendor={editingVendor}
         onSave={handleSaveVendorModal}
         isSaving={isSaving}
-      />
+      />}
 
       {passwordVendor && (
         <VendorPasswordModal

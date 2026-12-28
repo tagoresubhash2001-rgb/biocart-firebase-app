@@ -15,11 +15,16 @@ export function variantWeightGrams(label: unknown): number | null {
   return r > 0 && r <= 100_000 ? r : null;
 }
 
-/** Weight of one unit of a product: chosen option first, then the product's own shipping weight. */
+/**
+ * Weight of one unit of a product. The product's packed weight belongs to its main size, so it wins for that size
+ * ("5 Liters" of perlite weighs 600 g, not 5 kg). Any other size is read from its label.
+ */
 export function unitWeightGrams(product: any, variant: string | null): number | null {
+  const explicit = Number(product?.shippingWeightGrams ?? product?.weightGrams);
+  const isMainSize = !!variant && variant === product?.selectedVariant;
+  if (isMainSize && Number.isFinite(explicit) && explicit > 0) return Math.round(explicit);
   const fromVariant = variantWeightGrams(variant);
   if (fromVariant) return fromVariant;
-  const explicit = Number(product?.shippingWeightGrams ?? product?.weightGrams);
   if (Number.isFinite(explicit) && explicit > 0) return Math.round(explicit);
   const kg = Number(product?.weightKg ?? product?.weight);
   if (Number.isFinite(kg) && kg > 0) return Math.round(kg < 50 ? kg * 1000 : kg);

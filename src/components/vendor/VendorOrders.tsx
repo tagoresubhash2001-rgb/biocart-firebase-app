@@ -18,6 +18,7 @@ import { BulkShippingLabelService } from '../../services/BulkShippingLabelServic
 import { VendorPackingSlipModal } from './VendorPackingSlipModal';
 import { ShipmentItem } from '../../types';
 import { sellerOrderStatusLabel } from '../../constants/orderStatus';
+import { suggestParcel } from '../../utils/parcelSuggestion';
 
 export type OrderWorkflowStatus = 'new' | 'accepted' | 'processing' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'rejected';
 export type ShipmentWorkflowStatus = 'pending' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'exception';
@@ -298,14 +299,17 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
       addToast('Mark the order as Packed first, then book EKART.', 'warning');
       return;
     }
-    const recordedGrams = Math.round(Number((order as any).totalWeightGrams || 0));
+    const parcel = suggestParcel(order);
+    const recordedGrams = parcel.weightGrams;
     const heldPaise = (order as any).courierCharges?.forward ?? (order as any).courierChargePaise ?? 0;
     const weightPromptMsg = recordedGrams > 0
-      ? `Packed parcel weight in grams (order items total ${recordedGrams} g / ${(recordedGrams / 1000).toFixed(2)} kg${heldPaise > 0 ? `, est. courier ₹${(heldPaise / 100).toFixed(2)}` : ''}):`
+      ? `Packed parcel weight in grams (suggested for this order: ${recordedGrams} g / ${(recordedGrams / 1000).toFixed(2)} kg${heldPaise > 0 ? `, est. courier ₹${(heldPaise / 100).toFixed(2)}` : ''}):`
       : 'Packed parcel weight in grams (e.g. 1200):';
     const weightInput = window.prompt(weightPromptMsg, String(recordedGrams > 0 ? recordedGrams : 1000));
     if (!weightInput) return;
-    const sizeInput = window.prompt('Parcel size in cm as Length x Width x Height (e.g. 20x15x10):', '20x15x10');
+    const sizeInput = window.prompt(parcel.size
+      ? `Suggested box for this order: ${parcel.size} cm (Length x Width x Height). Change it if your box is different:`
+      : 'Parcel size in cm as Length x Width x Height (e.g. 20x15x10):', parcel.size || '20x15x10');
     if (!sizeInput) return;
     const weightGrams = Math.round(Number(weightInput.replace(/[^0-9.]/g, '')));
     const [lengthCm, widthCm, heightCm] = sizeInput.toLowerCase().split(/[x*×, ]+/).map((n) => Math.round(Number(n)));

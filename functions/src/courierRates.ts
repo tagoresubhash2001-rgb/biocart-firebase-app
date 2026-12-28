@@ -152,6 +152,24 @@ export function estimateParcel(items: ParcelItem[], rates: CourierRates = DEFAUL
   return { actualGrams: grams + rates.packagingAllowanceGrams, ...box, weightIncomplete, dimensionsDefaulted: !best };
 }
 
+/**
+ * Box to suggest when the seller books the courier: one box that holds every unit of the order.
+ * The base is the longest and widest product box, the height is what the total volume needs.
+ * Null when a product has no box size on record, because a guess would look like a measurement.
+ */
+export function suggestBoxCm(items: ParcelItem[]): { lengthCm: number; widthCm: number; heightCm: number } | null {
+  let length = 0, width = 0, height = 0, volume = 0;
+  for (const it of items) {
+    const sides = [it.lengthCm, it.widthCm, it.heightCm].map((x) => Number(x));
+    if (!sides.every((x) => Number.isFinite(x) && x > 0)) return null;
+    const [l, w, h] = sides.sort((a, b) => b - a);
+    length = Math.max(length, l); width = Math.max(width, w); height = Math.max(height, h);
+    volume += l * w * h * Math.max(1, Math.round(Number(it.quantity) || 1));
+  }
+  if (!volume) return null;
+  return { lengthCm: Math.ceil(length), widthCm: Math.ceil(width), heightCm: Math.ceil(Math.max(height, volume / (length * width))) };
+}
+
 /** Box size of a product document, or null when it is not complete. */
 export function productBoxCm(p: any): { lengthCm: number; widthCm: number; heightCm: number } | null {
   const l = Number(p?.lengthCm ?? p?.dimensions?.lengthCm ?? p?.dimensions?.length);
@@ -168,6 +186,7 @@ export function buildCourierEstimate(items: ParcelItem[], rates: CourierRates, c
     carrier: 'ekart',
     estimatedGrams: parcel.actualGrams,
     estimatedBoxCm: { lengthCm: parcel.lengthCm, widthCm: parcel.widthCm, heightCm: parcel.heightCm },
+    suggestedBoxCm: suggestBoxCm(items),
     volumetricGrams: c.volumetricGrams,
     billableGrams: c.billableGrams,
     ratesSnapshot: { ...rates },

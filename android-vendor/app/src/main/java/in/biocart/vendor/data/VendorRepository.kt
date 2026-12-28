@@ -255,6 +255,10 @@ class VendorRepository(
                         courierPaise = courierPaise,
                         courierBillableGrams = (courierMap?.get("billableWeightGrams") as? Number)?.toLong() ?: 0L,
                         totalWeightGrams = (d["totalWeightGrams"] as? Number)?.toLong() ?: 0L,
+                        suggestedGrams = if (courierMap?.get("weightIncomplete") == true) 0L else (courierMap?.get("estimatedGrams") as? Number)?.toLong() ?: 0L,
+                        suggestedBoxCm = (courierMap?.get("suggestedBoxCm") as? Map<*, *>)?.let { box ->
+                            listOf("lengthCm", "widthCm", "heightCm").mapNotNull { (box[it] as? Number)?.toInt()?.takeIf { n -> n > 0 } }
+                        }?.takeIf { it.size == 3 }.orEmpty(),
                         vendorId = d["vendorId"]?.toString().orEmpty(),
                         status = st,
                         shipmentStatus = d["shipmentStatus"]?.toString() ?: "pending",

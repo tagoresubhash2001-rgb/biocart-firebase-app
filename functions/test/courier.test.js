@@ -99,3 +99,21 @@ test('full order: ₹1000 product, 20% commission, 1.5 kg parcel → payout ₹6
   assert.equal(pricing.shippingPaise, 9900);
   assert.equal(pricing.totalVendorPayablePaise, 80000);
 });
+
+test('suggested box holds every unit; none when a product has no size', () => {
+  const box = (l, w, h, quantity = 1) => ({ quantity, unitWeightGrams: 100, lengthCm: l, widthCm: w, heightCm: h });
+  assert.deepEqual(c.suggestBoxCm([box(20, 15, 5)]), { lengthCm: 20, widthCm: 15, heightCm: 5 });
+  assert.deepEqual(c.suggestBoxCm([box(20, 15, 5, 3)]), { lengthCm: 20, widthCm: 15, heightCm: 15 });
+  assert.deepEqual(c.suggestBoxCm([box(30, 20, 10), box(10, 12, 8, 5)]), { lengthCm: 30, widthCm: 20, heightCm: 18 });
+  assert.equal(c.suggestBoxCm([box(20, 15, 5), { quantity: 1, unitWeightGrams: 90 }]), null);
+  assert.deepEqual(c.buildCourierEstimate([box(20, 15, 5, 3)], R, false, 0).suggestedBoxCm, { lengthCm: 20, widthCm: 15, heightCm: 15 });
+});
+
+test('packed weight on the product wins for its main size, other sizes use their label', () => {
+  const { unitWeightGrams } = require('../lib/weight');
+  const perlite = { selectedVariant: '5 Liters', weightGrams: 600 };
+  assert.equal(unitWeightGrams(perlite, '5 Liters'), 600);
+  assert.equal(unitWeightGrams(perlite, '10 Liters'), 10000);
+  assert.equal(unitWeightGrams({ selectedVariant: '1kg' }, '1kg'), 1000);
+  assert.equal(unitWeightGrams({ selectedVariant: '3-Piece Hand Set', weightGrams: 800 }, '3-Piece Hand Set'), 800);
+});

@@ -94,6 +94,10 @@ data class VendorOrder(
     val courierPaise: Long = 0L,
     val courierBillableGrams: Long = 0L,
     val totalWeightGrams: Long = 0L,
+    /** Packed weight worked out from the products; 0 when a product has no weight on record. */
+    val suggestedGrams: Long = 0L,
+    /** Length, width, height in cm; empty when a product has no box size on record. */
+    val suggestedBoxCm: List<Int> = emptyList(),
     val vendorId: String = "",
     val status: String = "new",
     val shipmentStatus: String = "pending",

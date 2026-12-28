@@ -10,6 +10,7 @@ import { httpsCallable } from 'firebase/functions';
 import { ShoppingBag, Search, ExternalLink, Package, Filter, X, Eye, Truck, CheckCircle, Clock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStaffAccess } from '../../contexts/StaffAccessContext';
+import { suggestParcel } from '../../utils/parcelSuggestion';
 
 /** The seller's next step, for when BioCart moves an order along for them. Shipping is a separate step (EKART booking). */
 const NEXT_STEP: Record<string, { status: string; label: string }> = {
@@ -69,7 +70,11 @@ export const AdminOrders: React.FC = () => {
   };
 
   const bookCourier = (so: any) => {
-    const answer = window.prompt('Packed parcel: weight in grams, then length x width x height in cm. Example: 1200, 20x15x10', so.totalWeightGrams ? `${so.totalWeightGrams}, ` : '');
+    const parcel = suggestParcel(so);
+    const suggested = parcel.weightGrams > 0 ? `${parcel.weightGrams}, ${parcel.size || ''}` : '';
+    const answer = window.prompt(parcel.size
+      ? 'Suggested parcel for these products: weight in grams, then length x width x height in cm. Change it if your box is different.'
+      : 'Packed parcel: weight in grams, then length x width x height in cm. Example: 1200, 20x15x10', suggested);
     if (answer === null) return;
     const [weightGrams, lengthCm, widthCm, heightCm] = (answer.match(/\d+(\.\d+)?/g) || []).map((n) => Math.round(Number(n)));
     if (![weightGrams, lengthCm, widthCm, heightCm].every((n) => n > 0)) { addToast('Enter weight and all three sizes, for example 1200, 20x15x10.', 'warning'); return; }

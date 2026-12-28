@@ -39,16 +39,17 @@ fun OrderDetailScreen(
     // New order with several items: which ones the seller can send (all, until unticked)
     val refused = remember(order?.orderNumber, order?.items?.size) { mutableStateListOf<Int>() }
     var ekartDialog by remember { mutableStateOf(false) }
-    val defaultWeight = remember(order?.orderNumber, order?.totalWeightGrams, order?.courierBillableGrams) {
-        val g = (order?.totalWeightGrams ?: 0L).takeIf { it > 0L }
+    val defaultWeight = remember(order?.orderNumber, order?.totalWeightGrams, order?.suggestedGrams, order?.courierBillableGrams) {
+        val g = maxOf(order?.suggestedGrams ?: 0L, order?.totalWeightGrams ?: 0L).takeIf { it > 0L }
             ?: (order?.courierBillableGrams ?: 0L).takeIf { it > 0L }
             ?: 1000L
         g.toString()
     }
     var weightGrams by remember(order?.orderNumber, defaultWeight) { mutableStateOf(defaultWeight) }
-    var lengthCm by remember { mutableStateOf("20") }
-    var widthCm by remember { mutableStateOf("15") }
-    var heightCm by remember { mutableStateOf("10") }
+    val box = order?.suggestedBoxCm.orEmpty()
+    var lengthCm by remember(order?.orderNumber, box) { mutableStateOf((box.getOrNull(0) ?: 20).toString()) }
+    var widthCm by remember(order?.orderNumber, box) { mutableStateOf((box.getOrNull(1) ?: 15).toString()) }
+    var heightCm by remember(order?.orderNumber, box) { mutableStateOf((box.getOrNull(2) ?: 10).toString()) }
 
     if (order == null) {
         Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
@@ -282,6 +283,9 @@ fun OrderDetailScreen(
                         val kgText = "%.2f kg".format(recG / 1000.0)
                         val feeText = if (order.courierPaise > 0L) " · Est. EKART ₹${"%.2f".format(order.courierPaise / 100.0)}" else ""
                         Text("Recorded parcel: $recG g ($kgText)$feeText", fontSize = 11.sp, color = BioCartMuted)
+                    }
+                    if (box.isNotEmpty()) {
+                        Text("Suggested box: ${box.joinToString(" × ")} cm. Change it if your box is different.", fontSize = 11.sp, color = BioCartMuted)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = lengthCm, onValueChange = { lengthCm = it }, label = { Text("L (cm)") }, modifier = Modifier.weight(1f))
