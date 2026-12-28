@@ -4,9 +4,9 @@ import { usePageCMS } from '../../hooks/usePageCMS';
 import { INITIAL_BLOG_POSTS } from '../../data/initialBlogs';
 import { AdminService } from '../../services/AdminService';
 import { BlogPost } from '../../types/blog';
-import { buildSeoTitle, buildSeoDescription, productQuantityLabel } from '../../utils/productText';
-
-const CANONICAL_DOMAIN = 'https://biocart.in';
+import { buildSeoDescription, productQuantityLabel } from '../../utils/productText';
+import { SITE_URL as CANONICAL_DOMAIN, absoluteUrl, categoryPath, productPath } from '../../utils/siteUrls';
+import { BRAND_FAQS, HOME_DESCRIPTION, HOME_TITLE, ORGANIZATION_SCHEMA, WEBSITE_SCHEMA, faqSchema } from '../../data/brandFacts';
 
 /** Tabs whose page record has another name. */
 const PAGE_OF_TAB: Record<string, string> = { about: 'about-us', contact: 'contact-us', shop: 'shop-catalog' };
@@ -15,11 +15,14 @@ const NOT_CMS_PAGES = [
 ];
 
 export const SEOManager: React.FC = () => {
-  const { currentTab, subView, activeProductDetails, selectedCategory, activeBlogSlug } = useApp();
+  const { currentTab, subView, activeProductDetails: openProduct, productLoading, selectedCategory, activeBlogSlug } = useApp();
+  // The product opened last is remembered; it describes the page only while its own page is showing.
+  const onProductPage = currentTab === 'product-details' && !subView;
+  const activeProductDetails = onProductPage ? openProduct : null;
   const [currentBlog, setCurrentBlog] = useState<BlogPost | null>(null);
   // The page as it is on the site now, with the title and description typed in the page editor.
   const pageKey = subView || NOT_CMS_PAGES.includes(currentTab) ? '' : PAGE_OF_TAB[currentTab] || currentTab;
-  const { cmsData: cmsPage, customised, hidden: pageHidden } = usePageCMS(pageKey);
+  const { cmsData: cmsPage, customised, hidden: pageHidden, loading: pageLoading } = usePageCMS(pageKey);
 
   // Subscribe/Fetch blog metadata if on a blog post page
   useEffect(() => {
@@ -44,8 +47,8 @@ export const SEOManager: React.FC = () => {
 
   useEffect(() => {
     // Default BioCart Global Brand SEO
-    let title = 'BioCart | Buy Organic Fertilizer, Vermicompost & Gardening Products Online India';
-    let description = 'Shop 100% natural organic fertilizers, double-screened vermicompost, nutrient potting mixes, and neem oil pest control. Pan-India doorstep delivery directly from BioCart.';
+    let title = HOME_TITLE;
+    let description = HOME_DESCRIPTION;
     let ogImage = `${CANONICAL_DOMAIN}/assets/biocart_logo_official.png`;
     let ogType = 'website';
     let cleanPath = currentTab === 'home' ? '/' : `/${currentTab}`;
@@ -54,12 +57,16 @@ export const SEOManager: React.FC = () => {
     if (activeProductDetails) {
       // 1. Product Detail Page SEO
       const seoInput = { name: activeProductDetails.name, category: activeProductDetails.category, quantityLabel: productQuantityLabel(activeProductDetails), description: activeProductDetails.shortDescription || activeProductDetails.description };
-      title = activeProductDetails.seoTitle || buildSeoTitle(seoInput);
+      const size = String(activeProductDetails.quantityLabel || '').trim();
+      title = activeProductDetails.seoTitle || `${activeProductDetails.name}${size && !activeProductDetails.name.toLowerCase().includes(size.toLowerCase()) ? ` – ${size}` : ''} | BioCart`;
       description = activeProductDetails.seoDescription || buildSeoDescription(seoInput);
-      ogImage = activeProductDetails.image.startsWith('http') ? activeProductDetails.image : `${CANONICAL_DOMAIN}${activeProductDetails.image}`;
-      cleanPath = `/product-details?product=${activeProductDetails.id}`;
+      ogImage = absoluteUrl(activeProductDetails.image || '/assets/biocart_logo_official.png');
+      cleanPath = productPath(activeProductDetails);
       ogType = 'product';
-      noIndex = activeProductDetails.noIndex || false;
+      noIndex = activeProductDetails.noIndex || /^\s*test\b/i.test(activeProductDetails.name);
+    } else if (onProductPage) {
+      title = 'Product | BioCart';
+      noIndex = !productLoading; // there is no such product on sale
     } else if (currentTab === 'blogs' && activeBlogSlug && currentBlog) {
       // 2. Individual Published Blog Post SEO
       title = currentBlog.seo?.title || `${currentBlog.title} | BioCart Agriculture Knowledge`;
@@ -88,18 +95,30 @@ export const SEOManager: React.FC = () => {
       description = 'Manage large-scale bulk freight dispatches, agricultural supply chain tracking, and wholesale invoices for BioCart distributors.';
       cleanPath = '/distributor-portal';
     } else if (currentTab === 'shop') {
-      const catText = selectedCategory !== 'All' ? ` ${selectedCategory}` : '';
       const saved = customised && selectedCategory === 'All' ? cmsPage?.seo : undefined;
-      title = saved?.title || `Buy Organic${catText} Online India | BioCart Garden Supplies`;
-      description = saved?.description || `Browse our certified ${selectedCategory.toLowerCase() !== 'all' ? selectedCategory.toLowerCase() + ' ' : ''}gardening collection. Soil conditioners, biofertilizers, low-EC cocopeat, and non-toxic pest protection.`;
+      title = saved?.title || (selectedCategory !== 'All' ? `Buy ${selectedCategory} Online in India | BioCart` : 'Shop All Products | BioCart');
+      description = saved?.description || (selectedCategory !== 'All' ? `${selectedCategory} on BioCart, delivered across India.` : 'All products on BioCart: organic fertilizers, potting mix, plant care, seeds, gardening accessories and instant foods, delivered across India.');
       ogImage = 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?q=80&w=1200&auto=format&fit=crop';
-      cleanPath = selectedCategory !== 'All' ? `/shop?category=${encodeURIComponent(selectedCategory)}` : '/shop';
+      cleanPath = categoryPath(selectedCategory);
+    } else if (['vendor-login', 'admin-login', 'customer-login'].includes(currentTab)) {
+      title = 'Sign in | BioCart';
+      noIndex = true;
+    } else if (currentTab === 'vendor-onboarding') {
+      title = 'Sell on BioCart | Register Your Store';
+      description = 'Farmers, makers and shops can sell organic and healthy-living products across India on BioCart. Apply online, add your products and open your store.';
     } else if (cmsPage) {
       title = cmsPage.seo?.title || `${cmsPage.title} | BioCart Organic Horticulture`;
       description = cmsPage.seo?.description || cmsPage.description || description;
       cleanPath = cmsPage.id === 'home' ? '/' : `/${cmsPage.slug || cmsPage.id}`;
       if (cmsPage.seo?.ogImage) ogImage = cmsPage.seo.ogImage;
       noIndex = pageHidden;
+      if (cmsPage.id === 'home') {
+        // The title the site was first filled with does not say that this is the official shop.
+        if (/Pure Organic & Regenerative Agriculture Inputs$/.test(title)) { title = HOME_TITLE; description = HOME_DESCRIPTION; }
+      }
+    } else if (pageKey && !pageLoading) {
+      title = 'Page not found | BioCart';
+      noIndex = true;
     }
 
     // Apply document title
@@ -142,7 +161,7 @@ export const SEOManager: React.FC = () => {
     
     // Don't index private admin or vendor portal views, or private user routes
     const isPrivate = noIndex || ['admin', 'vendor'].includes(subView || '') || ['admin', 'vendor'].includes(currentTab);
-    setMetaTag('name', 'robots', isPrivate ? 'noindex, nofollow' : 'index, follow');
+    setMetaTag('name', 'robots', isPrivate ? 'noindex, nofollow' : 'index, follow, max-image-preview:large');
 
     // Canonical URL strictly anchored to production domain
     let canonicalUrl = `${CANONICAL_DOMAIN}${cleanPath}`;
@@ -166,7 +185,7 @@ export const SEOManager: React.FC = () => {
     setMetaTag('property', 'og:image', ogImage);
     setMetaTag('property', 'og:url', canonicalUrl);
     setMetaTag('property', 'og:type', ogType);
-    setMetaTag('property', 'og:site_name', 'BioCart Organic Gardening');
+    setMetaTag('property', 'og:site_name', 'BioCart');
 
     // Twitter Cards
     setMetaTag('name', 'twitter:card', 'summary_large_image');
@@ -196,38 +215,8 @@ export const SEOManager: React.FC = () => {
     };
 
     // 1. Organization & WebSite Schemas
-    injectJsonLd('schema-organization', {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: 'BioCart',
-      legalName: 'Sindulis Innovative Solutions',
-      url: CANONICAL_DOMAIN,
-      logo: `${CANONICAL_DOMAIN}/assets/biocart_logo_official.png`,
-      description: 'BioCart is India\'s premier certified organic gardening, biofertilizer, and sustainable horticulture input brand.',
-      address: {
-        '@type': 'PostalAddress',
-        addressCountry: 'IN',
-        addressRegion: 'Andhra Pradesh'
-      },
-      contactPoint: {
-        '@type': 'ContactPoint',
-        contactType: 'customer service',
-        availableLanguage: ['en', 'hi', 'te'],
-        email: 'support@biocart.in'
-      }
-    });
-
-    injectJsonLd('schema-website', {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      url: CANONICAL_DOMAIN,
-      name: 'BioCart Organic Horticulture',
-      potentialAction: {
-        '@type': 'SearchAction',
-        target: `${CANONICAL_DOMAIN}/shop?q={search_term_string}`,
-        'query-input': 'required name=search_term_string'
-      }
-    });
+    injectJsonLd('schema-organization', ORGANIZATION_SCHEMA);
+    injectJsonLd('schema-website', WEBSITE_SCHEMA);
 
     // 2. BreadcrumbList Schema
     const breadcrumbs: { name: string; item: string }[] = [{ name: 'Home', item: `${CANONICAL_DOMAIN}/` }];
@@ -236,7 +225,7 @@ export const SEOManager: React.FC = () => {
       breadcrumbs.push({ name: 'Shop', item: `${CANONICAL_DOMAIN}/shop` });
       breadcrumbs.push({
         name: activeProductDetails.category,
-        item: `${CANONICAL_DOMAIN}/shop?category=${encodeURIComponent(activeProductDetails.category)}`
+        item: `${CANONICAL_DOMAIN}${categoryPath(activeProductDetails.category)}`
       });
       breadcrumbs.push({
         name: activeProductDetails.name,
@@ -253,10 +242,10 @@ export const SEOManager: React.FC = () => {
       if (selectedCategory && selectedCategory !== 'All') {
         breadcrumbs.push({
           name: selectedCategory,
-          item: `${CANONICAL_DOMAIN}/shop?category=${encodeURIComponent(selectedCategory)}`
+          item: `${CANONICAL_DOMAIN}${categoryPath(selectedCategory)}`
         });
       }
-    } else if (cmsPage) {
+    } else if (cmsPage && cmsPage.id !== 'home') {
       breadcrumbs.push({ name: cmsPage.title, item: canonicalUrl });
     }
 
@@ -277,37 +266,27 @@ export const SEOManager: React.FC = () => {
 
     // 3. Product Schema (Only on product details page)
     if (activeProductDetails) {
-      const prodImg = activeProductDetails.image.startsWith('http') 
-        ? activeProductDetails.image 
-        : `${CANONICAL_DOMAIN}${activeProductDetails.image}`;
-
       const productSchema: Record<string, any> = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: activeProductDetails.name,
         image: activeProductDetails.images && activeProductDetails.images.length > 0
-          ? activeProductDetails.images.map(img => img.startsWith('http') ? img : `${CANONICAL_DOMAIN}${img}`)
-          : [prodImg],
+          ? activeProductDetails.images.map(absoluteUrl)
+          : [ogImage],
         description: activeProductDetails.description || activeProductDetails.shortDescription,
         sku: activeProductDetails.sku || activeProductDetails.id,
-        brand: {
-          '@type': 'Brand',
-          name: 'BioCart'
-        },
+        category: activeProductDetails.category,
+        ...((activeProductDetails.vendorId || 'biocart') === 'biocart' ? { brand: { '@type': 'Brand', name: 'BioCart' } } : {}),
         offers: {
           '@type': 'Offer',
           url: canonicalUrl,
           priceCurrency: 'INR',
           price: activeProductDetails.price,
-          priceValidUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
           itemCondition: 'https://schema.org/NewCondition',
           availability: activeProductDetails.inStock !== false && activeProductDetails.stockStatus !== 'Out of Stock'
             ? 'https://schema.org/InStock'
             : 'https://schema.org/OutOfStock',
-          seller: {
-            '@type': 'Organization',
-            name: 'BioCart'
-          }
+          seller: { '@id': `${CANONICAL_DOMAIN}/#organization` }
         }
       };
 
@@ -342,18 +321,8 @@ export const SEOManager: React.FC = () => {
         image: [blogCover],
         datePublished: currentBlog.publishedAt || currentBlog.createdAt,
         dateModified: currentBlog.updatedAt || currentBlog.createdAt,
-        author: {
-          '@type': 'Person',
-          name: currentBlog.author?.name || 'BioCart Agronomy Team'
-        },
-        publisher: {
-          '@type': 'Organization',
-          name: 'BioCart',
-          logo: {
-            '@type': 'ImageObject',
-            url: `${CANONICAL_DOMAIN}/assets/biocart_logo_official.png`
-          }
-        }
+        author: { '@id': `${CANONICAL_DOMAIN}/#organization` },
+        publisher: { '@id': `${CANONICAL_DOMAIN}/#organization` }
       };
 
       injectJsonLd('schema-article', articleSchema);
@@ -379,10 +348,11 @@ export const SEOManager: React.FC = () => {
 
     } else {
       removeJsonLd('schema-article');
-      removeJsonLd('schema-faq');
+      if (currentTab === 'home' && !subView) injectJsonLd('schema-faq', faqSchema(BRAND_FAQS));
+      else removeJsonLd('schema-faq');
     }
 
-  }, [currentTab, subView, activeProductDetails, selectedCategory, activeBlogSlug, currentBlog, cmsPage, customised, pageHidden]);
+  }, [currentTab, subView, activeProductDetails, productLoading, pageKey, pageLoading, selectedCategory, activeBlogSlug, currentBlog, cmsPage, customised, pageHidden]);
 
   return null;
 };

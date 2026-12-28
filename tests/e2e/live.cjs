@@ -67,7 +67,7 @@ async function pickLiveProduct() {
       await go('/shop');
       if (!productPath) {
         // find a real product id from the catalogue the page loaded (read-only)
-        const href = await page.evaluate(() => [...document.querySelectorAll('a[href*="product-details"]')].map((a) => a.getAttribute('href'))[0] || null);
+        const href = await page.evaluate(() => [...document.querySelectorAll('a[href*="/product/"]')].map((a) => a.getAttribute('href'))[0] || null);
         productPath = href;
       }
     });

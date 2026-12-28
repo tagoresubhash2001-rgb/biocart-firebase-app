@@ -39,6 +39,20 @@ interface SharedProducts {
   subs: Set<{ cb: (p: Product[]) => void; onError?: (e: Error) => void }>;
 }
 
+/**
+ * The settings record was first filled with sample contact details: a phone, an address, an email at a domain
+ * and social pages that are not BioCart's. They must not reach shoppers, so BioCart's own details are used until an admin
+ * types others.
+ */
+const SAMPLE_CONTACTS = ['Bio-Innovation Park, Hyderabad, India', 'support@biocart.com', '+91 (800) 246-2278'];
+const SAMPLE_SOCIAL = /^https?:\/\/(www\.)?(facebook|twitter|instagram|youtube|linkedin)\.com\/(company\/)?biocart\/?$/i;
+const withoutSampleContacts = (d: StoreSettings): StoreSettings => {
+  const kept = { ...d };
+  for (const k of ['address', 'contactEmail', 'contactPhone'] as const) if (SAMPLE_CONTACTS.includes(String(kept[k] || '').trim())) delete (kept as Partial<StoreSettings>)[k];
+  if (d.socialLinks) kept.socialLinks = Object.fromEntries(Object.entries(d.socialLinks).filter(([, url]) => !SAMPLE_SOCIAL.test(String(url || '').trim()))) as StoreSettings['socialLinks'];
+  return kept;
+};
+
 // Default Centralized BioCart Settings
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   businessName: 'BioCart Sustainable Marketplace',
@@ -47,11 +61,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   contactEmail: 'biocart.2025@gmail.com',
   contactPhone: '+91 9494080479',
     socialLinks: {
-    facebook: 'https://facebook.com/biocart',
+    facebook: '',
     instagram: 'https://www.instagram.com/bio_cart/?hl=en',
-    twitter: 'https://twitter.com/biocart',
-    youtube: 'https://youtube.com/biocart',
-    linkedin: 'https://linkedin.com/company/biocart'
+    twitter: '',
+    youtube: '',
+    linkedin: ''
   },
   currency: '₹',
   freeShippingThreshold: 1499,
@@ -468,7 +482,7 @@ export class AdminService {
     const docRef = doc(db, 'settings', 'general');
     return onSnapshot(docRef, (snapshot) => {
       if (snapshot.exists()) {
-        const d = snapshot.data() as StoreSettings;
+        const d = withoutSampleContacts(snapshot.data() as StoreSettings);
         callback({
           ...DEFAULT_STORE_SETTINGS,
           ...d,

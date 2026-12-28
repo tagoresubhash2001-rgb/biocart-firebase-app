@@ -81,13 +81,52 @@
                                                             "value":  "public, max-age=600"
                                                         }
                                                     ],
-                                        "source":  "/@(sitemap.xml|robots.txt)"
+                                        "source":  "/@(sitemap.xml|sitemap-pages.xml|sitemap-products.xml|robots.txt|llms.txt)"
+                                    },
+                                    {
+                                        "headers":  [
+                                                        {
+                                                            "key":  "Cache-Control",
+                                                            "value":  "public, max-age=0, s-maxage=600"
+                                                        }
+                                                    ],
+                                        "source":  "/@(product|category)/**"
                                     }
                                 ],
+                    "cleanUrls":  true,
+                    "trailingSlash":  false,
                     "rewrites":  [
                                      {
+                                         "source":  "/product/**",
+                                         "function":  {
+                                                          "functionId":  "storefrontPage",
+                                                          "region":  "asia-southeast1"
+                                                      }
+                                     },
+                                     {
+                                         "source":  "/category/**",
+                                         "function":  {
+                                                          "functionId":  "storefrontPage",
+                                                          "region":  "asia-southeast1"
+                                                      }
+                                     },
+                                     {
+                                         "source":  "/product-details",
+                                         "function":  {
+                                                          "functionId":  "storefrontPage",
+                                                          "region":  "asia-southeast1"
+                                                      }
+                                     },
+                                     {
+                                         "source":  "/sitemap-products.xml",
+                                         "function":  {
+                                                          "functionId":  "storefrontPage",
+                                                          "region":  "asia-southeast1"
+                                                      }
+                                     },
+                                     {
                                          "source":  "!/assets/**",
-                                         "destination":  "/index.html"
+                                         "destination":  "/app.html"
                                      }
                                  ]
                 },

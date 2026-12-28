@@ -1355,7 +1355,7 @@ export const INITIAL_CMS_PAGES: CMSPage[] = [
             <p>BioCart processes and formulations are designed to comply with National Programme for Organic Production (NPOP) guidelines and Fertilizer Control Order (FCO) quality parameters. Our products are free of synthetic chemical additives, sewage sludge, or toxic industrial fillers.</p>
 
             <h3>3. Batch Certificate of Analysis (COA)</h3>
-            <p>Every commercial production batch is assigned a unique batch tracking number. Commercial nurseries, export partners, and institutional buyers can request technical Certificates of Analysis (COA) covering EC salinity, pH balance, and microbial counts by contacting <strong>compliance@biocart.co.in</strong>.</p>
+            <p>Every commercial production batch is assigned a unique batch tracking number. Commercial nurseries, export partners, and institutional buyers can request technical Certificates of Analysis (COA) covering EC salinity, pH balance, and microbial counts by contacting <strong>biocart.2025@gmail.com</strong>.</p>
           `
         }
       }

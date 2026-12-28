@@ -110,6 +110,7 @@ export const Shop: React.FC = () => {
   }, [realtimeCategories]);
 
   const allProducts = realtimeProducts.filter(isShopVisible);
+  const categoryAbout = (realtimeCategories.length ? realtimeCategories : MASTER_CATEGORIES).find((c) => c.name === selectedCategory)?.description;
 
 
   const filteredProducts = useMemo(() => {
@@ -182,7 +183,7 @@ export const Shop: React.FC = () => {
             transition={{ duration: 0.8, delay: 0.1 }}
             className="font-serif font-bold text-4xl md:text-6xl text-white leading-[1.15] tracking-tight"
           >
-            {heroTitle || (
+            {selectedCategory !== 'All' ? selectedCategory : heroTitle || (
               <>
                 Sustainable <br />
                 <span className="text-emerald-400 font-sans font-extrabold italic">Biodegradable Materials</span>
@@ -195,7 +196,7 @@ export const Shop: React.FC = () => {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="text-sm md:text-lg text-slate-200 max-w-xl mx-auto leading-relaxed tracking-wide"
           >
-            {hero.subtitle || 'Browse our professionally curated collection of organic-certified gardening materials and plastic-free plant supplies.'}
+            {(selectedCategory !== 'All' && categoryAbout) || hero.subtitle || 'Browse our professionally curated collection of organic-certified gardening materials and plastic-free plant supplies.'}
           </motion.p>
 
           <motion.div

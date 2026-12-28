@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AboutBrand } from '../components/ui/AboutBrand';
 import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { useHomepageCMS } from '../hooks/useHomepageCMS';
@@ -187,7 +188,7 @@ export const Home: React.FC = () => {
                 <button
                   key={pr.id}
                   type="button"
-                  onClick={() => setActiveProductDetails(product!)}
+                  onClick={() => { setActiveProductDetails(product!); setTab('product-details'); }}
                   className="text-left flex items-center gap-4 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/50 bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/40 dark:to-charcoal-900 hover:shadow-lg transition-shadow cursor-pointer"
                   id={`home-promo-${pr.id}`}
                 >
@@ -523,6 +524,8 @@ export const Home: React.FC = () => {
           </div>
         </section>
       )}
+
+      <AboutBrand />
     </div>
   );
 };

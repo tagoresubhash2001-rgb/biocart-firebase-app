@@ -5,6 +5,7 @@ import { productQuantityLabel } from '../../utils/productText';
 import { Product } from '../../types';
 import { SafeImage } from './SafeImage';
 import { isThemedImage } from '../../utils/imageTheme';
+import { linkProps, productPath } from '../../utils/siteUrls';
 
 interface ProductCardProps {
   product: Product;
@@ -129,12 +130,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
 
           {/* Title */}
-          <h4 
-            onClick={() => onQuickView(product)}
+          <h4
             className="font-display font-bold text-sm sm:text-base text-charcoal-900 dark:text-white line-clamp-1 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors cursor-pointer"
             title={product.name}
           >
-            {product.name}
+            <a {...linkProps(productPath(product), () => onQuickView(product))}>{product.name}</a>
           </h4>
 
           {/* Short Description */}

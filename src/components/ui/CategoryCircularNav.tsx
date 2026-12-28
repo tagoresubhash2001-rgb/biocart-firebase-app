@@ -2,6 +2,7 @@ import React from 'react';
 import { optimizedImage, retryOriginal } from '../../utils/optimizedImage';
 import { motion } from 'motion/react';
 import { CategoryItem } from '../../types';
+import { categoryPath, linkProps } from '../../utils/siteUrls';
 
 export interface CategoryCircularNavProps {
   categories: CategoryItem[];
@@ -66,17 +67,16 @@ export const CategoryCircularNav: React.FC<CategoryCircularNavProps> = ({
         const safeSlug = cat.name.replace(/\s+/g, '-').toLowerCase();
 
         return (
-          <motion.button
+          <motion.a
             key={cat.id || cat.name}
-            type="button"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 200, damping: 20, delay: idx * 0.02 }}
-            onClick={() => onSelectCategory(cat.name)}
+            {...linkProps(categoryPath(cat.name), () => onSelectCategory(cat.name))}
             className="flex flex-col items-center gap-2.5 shrink-0 group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-2xl p-1 bg-transparent border-0"
             id={`${idPrefix}-item-${safeSlug}`}
             aria-label={`Select ${cat.name} category`}
-            aria-pressed={isActive}
+            aria-current={isActive ? 'page' : undefined}
           >
             {/* Circular Image Container */}
             <div 
@@ -113,7 +113,7 @@ export const CategoryCircularNav: React.FC<CategoryCircularNavProps> = ({
             >
               {cat.name}
             </span>
-          </motion.button>
+          </motion.a>
         );
       })}
     </div>

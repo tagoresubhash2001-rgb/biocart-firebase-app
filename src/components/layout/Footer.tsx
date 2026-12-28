@@ -12,6 +12,7 @@ import {
   Facebook, Twitter, Linkedin, Youtube, Sprout 
 } from 'lucide-react';
 import { BioCartLogo } from '../ui/BioCartLogo';
+import { categoryPath, linkProps } from '../../utils/siteUrls';
 
 export const Footer: React.FC = () => {
   const { cms } = useHomepageCMS();
@@ -288,17 +289,18 @@ export const Footer: React.FC = () => {
                   { label: 'Blogs', tab: 'blogs' },
                 ].map((item, idx) => (
                   <li key={idx}>
-                    <button 
-                      onClick={() => {
+                    <a
+                      {...linkProps(item.tab === 'home' ? '/' : `/${item.tab}`, () => {
+                        if (item.tab === 'shop') setSelectedCategory('All');
                         setTab(item.tab as any);
                         setSubView(null);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }} 
+                      })}
                       className="footer-link group/link"
                     >
                       <span className="footer-link-text font-semibold text-slate-800 dark:text-slate-200">{item.label}</span>
                       <span className="absolute bottom-0 left-0 w-0 h-[2px] bg-emerald-600 dark:bg-emerald-400 group-hover/link:w-full transition-all duration-300" />
-                    </button>
+                    </a>
                   </li>
                 ))}
               </ul>
@@ -315,13 +317,13 @@ export const Footer: React.FC = () => {
                   .filter((cat) => cat.active !== false && !cat.parentId)
                   .map((item) => (
                     <li key={item.id}>
-                      <button 
-                        onClick={() => handleCategoryClick(item.name)} 
+                      <a
+                        {...linkProps(categoryPath(item.name), () => handleCategoryClick(item.name))}
                         className="footer-link group/link"
                       >
                         <span className="footer-link-text">{item.name}</span>
                         <span className="absolute bottom-0 left-0 w-0 h-[2px] bg-emerald-600 dark:bg-emerald-400 group-hover/link:w-full transition-all duration-300" />
-                      </button>
+                      </a>
                     </li>
                   ))}
               </ul>
@@ -342,8 +344,8 @@ export const Footer: React.FC = () => {
                   { label: 'Contact Agri-Expert', topic: 'contact-agri-expert' }
                 ].map((item, idx) => (
                   <li key={idx}>
-                    <button 
-                      onClick={() => handleSupportClick(item.topic)} 
+                    <a
+                      {...linkProps(`/${item.topic}`, () => handleSupportClick(item.topic))}
                       className={`footer-link group/link text-left font-medium relative pb-1 ${
                         item.topic === 'soil-consultation' 
                           ? 'text-emerald-700 dark:text-emerald-400 font-bold' 
@@ -352,7 +354,7 @@ export const Footer: React.FC = () => {
                     >
                       <span className="footer-link-text">{item.label}</span>
                       <span className="absolute bottom-0 left-0 w-0 h-[2px] bg-emerald-600 dark:bg-emerald-400 group-hover/link:w-full transition-all duration-300" />
-                    </button>
+                    </a>
                   </li>
                 ))}
               </ul>
@@ -458,11 +460,11 @@ export const Footer: React.FC = () => {
             <div className="flex gap-4" id="social-circular-buttons">
               {[
                 { name: 'Instagram', icon: Instagram, href: settings.socialLinks?.instagram || 'https://www.instagram.com/bio_cart/?hl=en' },
-                { name: 'Facebook', icon: Facebook, href: settings.socialLinks?.facebook || 'https://facebook.com/biocart' },
-                { name: 'Twitter', icon: Twitter, href: settings.socialLinks?.twitter || 'https://twitter.com/biocart' },
-                { name: 'LinkedIn', icon: Linkedin, href: settings.socialLinks?.linkedin || 'https://linkedin.com/company/biocart' },
-                { name: 'YouTube', icon: Youtube, href: settings.socialLinks?.youtube || 'https://youtube.com/biocart' }
-              ].map((social, idx) => {
+                { name: 'Facebook', icon: Facebook, href: settings.socialLinks?.facebook },
+                { name: 'Twitter', icon: Twitter, href: settings.socialLinks?.twitter },
+                { name: 'LinkedIn', icon: Linkedin, href: settings.socialLinks?.linkedin },
+                { name: 'YouTube', icon: Youtube, href: settings.socialLinks?.youtube }
+              ].filter((social) => social.href).map((social, idx) => {
                 const IconComponent = social.icon;
                 return (
                   <a 
@@ -487,8 +489,8 @@ export const Footer: React.FC = () => {
               © 2026 BioCart. SINDULIS INNOVATIVE SOLUTIONS (Udyam: UDYAM-AP-23-0104910). All Rights Reserved.
             </p>
             <div className="flex flex-wrap justify-center gap-4 md:gap-6 text-charcoal-500 dark:text-slate-400 font-medium" id="copyright-bar-links">
-              <span onClick={() => { setTab('privacy-policy'); setSubView(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-emerald-700 dark:hover:text-white cursor-pointer transition-colors">Privacy Policy</span>
-              <span onClick={() => { setTab('terms-of-service'); setSubView(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-emerald-700 dark:hover:text-white cursor-pointer transition-colors">Terms of Service</span>
+              <a {...linkProps('/privacy-policy', () => handleSupportClick('privacy-policy'))} className="hover:text-emerald-700 dark:hover:text-white cursor-pointer transition-colors">Privacy Policy</a>
+              <a {...linkProps('/terms-of-service', () => handleSupportClick('terms-of-service'))} className="hover:text-emerald-700 dark:hover:text-white cursor-pointer transition-colors">Terms of Service</a>
               <span onClick={() => { setTab('contact-us'); setSubView(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-emerald-700 dark:hover:text-white cursor-pointer transition-colors text-emerald-600 dark:text-emerald-400 font-bold">GST Invoice Request</span>
             </div>
           </div>

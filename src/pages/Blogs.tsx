@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { linkProps } from '../utils/siteUrls';
 import { useApp } from '../context/AppContext';
 import { AdminService } from '../services/AdminService';
 import { INITIAL_BLOG_POSTS } from '../data/initialBlogs';
@@ -565,7 +566,7 @@ export const BlogsPage: React.FC = () => {
                     </div>
 
                     <h2 className="text-xl font-bold font-serif text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-2">
-                      {post.title}
+                      <a {...linkProps(`/blogs/${post.slug}`, () => setTab('blogs', { blogSlug: post.slug }))}>{post.title}</a>
                     </h2>
                     <p className="text-sm text-slate-600 line-clamp-3 leading-relaxed">
                       {post.excerpt}

@@ -129,7 +129,7 @@ export function newSection(type: SectionType, order: number, pageTitle: string):
 /** Addresses that belong to screens of the site and can't be used by a new page. */
 const RESERVED_SLUGS = [
   'home', 'shop', 'about', 'about-us', 'contact', 'contact-us', 'blogs', 'blog', 'admin', 'vendor', 'dashboard', 'dealer-portal',
-  'distributor-portal', 'product-details', 'vendor-onboarding', 'vendor-login', 'admin-login', 'customer-login', '404', 'assets',
+  'distributor-portal', 'product-details', 'vendor-onboarding', 'vendor-login', 'admin-login', 'customer-login', '404', 'assets', 'app', 'product', 'category',
   'organic-fertilizers', 'coir-potting-mix', 'potting-mix', 'plant-care-solutions', 'plant-care', 'organic-seeds', 'seeds',
   'gardening-gear', 'gardening-accessories', 'healthy-living',
 ];

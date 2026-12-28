@@ -17,6 +17,8 @@ import {
 import { AdminService } from '../../services/AdminService';
 import { Product } from '../../types';
 import { ProductCard } from './ProductCard';
+import { BioCartLoader } from './BioCartLoader';
+import { categoryPath, linkProps } from '../../utils/siteUrls';
 import { isPubliclyVisible } from '../../utils/productVisibility';
 import { productQuantityLabel } from '../../utils/productText';
 import { defaultSize, sellableSizes, sizePricing } from '../../utils/productSizes';
@@ -26,11 +28,13 @@ export const ProductDetails: React.FC = () => {
   const {
     activeProductDetails,
     setActiveProductDetails,
+    productLoading,
     addToCart,
     toggleWishlist,
     wishlist,
     setCartOpen,
     addToast,
+    setSelectedCategory,
     setTab
   } = useApp();
 
@@ -163,6 +167,10 @@ export const ProductDetails: React.FC = () => {
     return [...sameCategory, ...relatedFallback.slice(0, needed)];
   }, [realtimeProducts, product]);
 
+  if (!activeProductDetails && productLoading) {
+    return <div className="flex items-center justify-center min-h-[60vh]"><BioCartLoader message="Loading product..." size="md" /></div>;
+  }
+
   if (!activeProductDetails) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6">
@@ -274,11 +282,11 @@ export const ProductDetails: React.FC = () => {
       {/* Breadcrumb Navigation */}
       <nav aria-label="Breadcrumb" className="flex items-center justify-between text-xs font-semibold text-slate-500 pb-2 border-b border-slate-100 dark:border-white/5">
         <div className="flex items-center gap-2">
-          <button onClick={() => setTab('home')} className="hover:text-emerald-600 transition-colors cursor-pointer">Home</button>
+          <a {...linkProps('/', () => setTab('home'))} className="hover:text-emerald-600 transition-colors cursor-pointer">Home</a>
           <span>/</span>
-          <button onClick={() => setTab('shop')} className="hover:text-emerald-600 transition-colors cursor-pointer">Shop</button>
+          <a {...linkProps('/shop', () => { setSelectedCategory('All'); setTab('shop'); })} className="hover:text-emerald-600 transition-colors cursor-pointer">Shop</a>
           <span>/</span>
-          <span className="text-nature-700 dark:text-nature-400 font-bold">{product.category}</span>
+          <a {...linkProps(categoryPath(product.category), () => { setSelectedCategory(product.category); setTab('shop'); })} className="text-nature-700 dark:text-nature-400 font-bold hover:text-emerald-600">{product.category}</a>
         </div>
         <button 
           onClick={() => setTab('shop')} 
@@ -970,6 +978,7 @@ export const ProductDetails: React.FC = () => {
                 onToggleWishlist={toggleWishlist}
                 onQuickView={(p) => {
                   setActiveProductDetails(p);
+                  setTab('product-details');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 onAddToCart={(p) => addToCart(p, 1)}

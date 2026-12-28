@@ -1215,3 +1215,5 @@ export { submitProductReview, onReviewWritten } from './reviews';
 export { requestReturn, decideReturnRequest } from './returns';
 export { publishVendorAppRelease, toggleVendorAppRelease } from './appReleases';
 export { manageStaff, staffAttendance } from './staff';
+// Product and category pages for search engines and link previews
+export { storefrontPage } from './storefront';

@@ -1,10 +1,9 @@
+# All search engines and AI assistants may read the public pages of BioCart.
 User-agent: *
 Allow: /
-
-# Private Administrative & Operational Portals
 Disallow: /admin
-Disallow: /vendor
+Disallow: /vendor$
+Disallow: /vendor/
 Disallow: /dashboard
 
-# Sitemaps
 Sitemap: https://biocart.in/sitemap.xml

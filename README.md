@@ -32,7 +32,7 @@ parcels with EKART.
 | `functions/scripts/` | Helper scripts that are run by hand and never deployed |
 | `src/`, `public/`, `index.html` | **Old** website code. Do not deploy it. |
 | `firestore.rules`, `storage.rules` | Security rules as last saved in git. They may be older than the live rules — do not deploy them without checking. |
-| `scripts/generate-sitemap.ts` | Used by the website build |
+| `scripts/prerender.ts` | Runs at the end of every website build: page text for search engines, sitemap, llms.txt |
 | `scripts/archive/` | Old one-off scripts, kept for reference only |
 | `docs/` | Documentation |
 

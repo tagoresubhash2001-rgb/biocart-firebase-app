@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { Leaf, Heart, ShoppingBag, User, Menu, X, Search } from 'lucide-react';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import { opensAdminConsole } from '../../utils/authz';
+import { linkProps } from '../../utils/siteUrls';
 
 export const DynamicIslandNav: React.FC = () => {
   const {
@@ -20,6 +21,7 @@ export const DynamicIslandNav: React.FC = () => {
     setAuthModalOpen,
     searchQuery,
     setSearchQuery,
+    setSelectedCategory,
   } = useApp();
 
   const [isScrolled, setIsScrolled] = useState(false);
@@ -97,6 +99,7 @@ export const DynamicIslandNav: React.FC = () => {
   }, [setTab, setSubView]);
 
   const handleNavLinkClick = useCallback((tab: any) => {
+    if (tab === 'shop') setSelectedCategory('All'); // the Shop link is the whole shop
     setTab(tab);
     setSubView(null);
   }, [setTab, setSubView]);
@@ -156,9 +159,9 @@ export const DynamicIslandNav: React.FC = () => {
         {navLinks.map((link) => {
           const isActive = currentTab === link.tab && subView === null;
           return (
-            <button
+            <a
               key={link.tab}
-              onClick={() => handleNavLinkClick(link.tab)}
+              {...linkProps(link.tab === 'home' ? '/' : `/${link.tab}`, () => handleNavLinkClick(link.tab))}
               className={`relative px-4 py-2 text-sm font-semibold rounded-full transition-colors cursor-pointer ${
                 isActive
                   ? 'text-white !text-white'
@@ -174,7 +177,7 @@ export const DynamicIslandNav: React.FC = () => {
                 />
               )}
               <span className={isActive ? 'text-white !text-white' : ''}>{link.label}</span>
-            </button>
+            </a>
           );
         })}
       </div>
@@ -430,9 +433,9 @@ export const DynamicIslandNav: React.FC = () => {
                 {navLinks.map((link) => {
                   const isActive = currentTab === link.tab && subView === null;
                   return (
-                    <button
+                    <a
                       key={link.tab}
-                      onClick={() => handleMobileNavLinkClick(link.tab)}
+                      {...linkProps(link.tab === 'home' ? '/' : `/${link.tab}`, () => handleMobileNavLinkClick(link.tab))}
                       className={`w-full text-left py-3 px-4 rounded-xl font-medium text-lg transition-colors ${
                         isActive
                           ? 'bg-nature-50 dark:bg-nature-950/40 text-nature-800 dark:text-nature-400 border-l-4 border-emerald-800'
@@ -441,7 +444,7 @@ export const DynamicIslandNav: React.FC = () => {
                       id={`mobile-nav-link-${link.tab}`}
                     >
                       {link.label}
-                    </button>
+                    </a>
                   );
                 })}
               </div>

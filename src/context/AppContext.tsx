@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Product } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { WishlistService } from '../services/WishlistService';
+import { MASTER_CATEGORIES } from '../data/categoryCatalog';
+import { categoryBySlug, categoryPath, productIdFromUrl, productPath, slugify } from '../utils/siteUrls';
 import { AdminService } from '../services/AdminService';
 import { isPubliclyVisible } from '../utils/productVisibility';
 import { cartLineKey, sellableSizes, toCartLine } from '../utils/productSizes';
@@ -59,6 +61,8 @@ interface AppContextType {
   addToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   removeToast: (id: string) => void;
   setActiveProductDetails: (product: Product | null) => void;
+  /** The product in the address is still being read. */
+  productLoading: boolean;
   setSearchQuery: (query: string) => void;
   setSelectedCategory: (category: string) => void;
   setActiveOrderTrackId: (trackId: string | null) => void;
@@ -173,14 +177,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [wishlist, user?.uid]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [activeProductDetails, setActiveProductDetails] = useState<Product | null>(() => {
+  const [activeProductDetails, setActiveProductState] = useState<Product | null>(() => {
     try {
       const saved = localStorage.getItem('biocart-active-product');
-      return saved ? JSON.parse(saved) : null;
+      const product: Product | null = saved ? JSON.parse(saved) : null;
+      // An address that names another product must not show the one opened last time.
+      const wanted = productIdFromUrl(window.location.pathname, window.location.search);
+      return wanted && product?.id !== wanted ? null : product;
     } catch {
       return null;
     }
   });
+  const [productLoading, setProductLoading] = useState(() => !!productIdFromUrl(window.location.pathname, window.location.search));
+  const activeProductRef = React.useRef<Product | null>(activeProductDetails);
+  const setActiveProductDetails = (product: Product | null) => {
+    activeProductRef.current = product;
+    setProductLoading(false);
+    setActiveProductState(product);
+  };
 
   useEffect(() => {
     try {
@@ -223,7 +237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const changed = removed.length > 0 || next.length !== prev.length || next.some((n, i) => n.price !== prev[i]?.price || n.inStock !== prev[i]?.inStock || n.name !== prev[i]?.name || n.cartSize !== prev[i]?.cartSize || n.image !== prev[i]?.image);
         return changed ? next : prev;
       });
-      setActiveProductDetails((cur) => {
+      setActiveProductState((cur) => {
         if (!cur) return cur;
         const live = byId.get(cur.id);
         return live ? { ...cur, ...live } : cur;
@@ -234,7 +248,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategoryState] = useState('All');
+  const selectedCategoryRef = React.useRef('All');
+  const setSelectedCategory = (category: string) => {
+    selectedCategoryRef.current = category || 'All';
+    setSelectedCategoryState(category || 'All');
+    // On the shop page the address follows the chosen category.
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    const path = categoryPath(category);
+    if ((parts[0] === 'shop' || parts[0] === 'category') && window.location.pathname !== path) window.history.pushState(null, '', path);
+  };
   const [activeOrderTrackId, setActiveOrderTrackId] = useState<string | null>(null);
   const [activeBlogSlug, setActiveBlogSlug] = useState<string | null>(null);
   const [isCartOpen, setCartOpen] = useState(false);
@@ -283,24 +306,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveBlogSlug(null);
         }
       } else {
+        const productId = productIdFromUrl(window.location.pathname, window.location.search);
+        const tab = productId || pathname === 'product' ? 'product-details' : pathname === 'category' ? 'shop' : pathname;
         setSubViewState(null);
         activeBlogSlugRef.current = null;
         setActiveBlogSlug(null);
-        currentTabRef.current = pathname;
-        setCurrentTabState(pathname);
+        currentTabRef.current = tab;
+        setCurrentTabState(tab);
+
+        if (tab === 'shop') {
+          const show = (name: string) => { selectedCategoryRef.current = name; setSelectedCategoryState(name); };
+          const slug = pathname === 'category' ? (pathSegments[1] || '').toLowerCase() : slugify(new URLSearchParams(window.location.search).get('category') || '');
+          const known = slug ? categoryBySlug(slug, MASTER_CATEGORIES) : undefined;
+          show(known?.name || 'All');
+          if (slug && !known) {
+            // A category the admin added
+            const unsub = AdminService.subscribeToCategories((list) => {
+              if (!list.length) return;
+              const path = window.location.pathname;
+              const match = categoryBySlug(slug, list);
+              if (match && (path === `/category/${slug}` || path === '/shop')) show(match.name);
+              setTimeout(() => unsub(), 0);
+            });
+          }
+        }
 
         // If navigating to product-details with a product query param, hydrate activeProductDetails
-        if (pathname === 'product-details') {
-          const urlParams = new URLSearchParams(window.location.search);
-          const productId = urlParams.get('product');
+        if (tab === 'product-details') {
           if (productId) {
+            if (activeProductRef.current?.id !== productId) {
+              setActiveProductDetails(null);
+              setProductLoading(true);
+            }
+            const stillWanted = () => productIdFromUrl(window.location.pathname, window.location.search) === productId;
             AdminService.getProductById(productId).then(remoteProd => {
+              if (!stillWanted()) return;
               if (remoteProd && isPubliclyVisible(remoteProd)) {
                 setActiveProductDetails(remoteProd);
               } else if (import.meta.env.VITE_USE_SEED_FALLBACK === 'true') {
                 import('../data/seedData').then(({ SEED_PRODUCTS }) => { const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId); if (canonicalMatch) setActiveProductDetails(canonicalMatch); });
               }
+              else setActiveProductDetails(null);
             }).catch(() => {
+              if (stillWanted()) setProductLoading(false);
               if (import.meta.env.VITE_USE_SEED_FALLBACK === 'true') {
                 import('../data/seedData').then(({ SEED_PRODUCTS }) => { const canonicalMatch = SEED_PRODUCTS.find(p => p.id === productId || p.sku === productId); if (canonicalMatch) setActiveProductDetails(canonicalMatch); });
               }
@@ -319,11 +367,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  /** The address of a page of the site; a product and a category have their own. */
+  const pathOfTab = (tab: string) => {
+    if (tab === 'home') return '/';
+    if (tab === 'shop') return categoryPath(selectedCategoryRef.current);
+    if (tab === 'product-details' && activeProductRef.current) return productPath(activeProductRef.current);
+    return `/${tab}`;
+  };
+
   const setTab = (tab: string, meta?: { blogSlug?: string }) => {
     currentTabRef.current = tab;
     setCurrentTabState(tab);
     setSubViewState(null);
-    let targetPath = tab === 'home' ? '/' : `/${tab}`;
+    let targetPath = pathOfTab(tab);
     if (tab === 'blogs' && meta?.blogSlug) {
       activeBlogSlugRef.current = meta.blogSlug;
       setActiveBlogSlug(meta.blogSlug);
@@ -354,7 +410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       const latestTab = currentTabRef.current;
       const latestSlug = activeBlogSlugRef.current;
-      const targetPath = latestTab === 'home' ? '/' : (latestTab === 'blogs' && latestSlug ? `/blogs/${latestSlug}` : `/${latestTab}`);
+      const targetPath = latestTab === 'blogs' && latestSlug ? `/blogs/${latestSlug}` : pathOfTab(latestTab);
       if (window.location.pathname !== targetPath) {
         window.history.pushState(null, '', targetPath);
       }
@@ -546,6 +602,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast,
         removeToast,
         setActiveProductDetails,
+        productLoading,
         setSearchQuery,
         setSelectedCategory,
         setActiveOrderTrackId,
