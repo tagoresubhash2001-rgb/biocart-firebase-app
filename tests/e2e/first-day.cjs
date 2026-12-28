@@ -160,6 +160,26 @@ const callFn = async (name, data, account) => {
     await db.doc(`orders/${id}`).set({ id, orderNumber: id, userId: ACCOUNTS.customer.uid, customerName: 'Test Customer', status: 'delivered', orderStatus: 'delivered', paymentMethod: 'cashfree', paymentStatus: 'paid', subtotal: 650, subtotalPaise: 65000, totalAmount: 650, totalAmountPaise: 65000, shippingAmount: 0, discountAmount: 0, vendorIds: [V.uid], items, shippingAddress: { name: 'Test Customer', phone: '9876500001', address: '12 Main Road', city: 'Guntur', state: 'Andhra Pradesh', zip: '522001' }, createdAt: at, updatedAt: at });
     await db.doc(`orders/${id}/vendor_orders/${V.uid}`).set({ vendorId: V.uid, vendorStoreName: 'Fresh Kitchen', orderNumber: id, userId: ACCOUNTS.customer.uid, status: 'delivered', orderStatus: 'delivered', paymentMethod: 'cashfree', paymentStatus: 'paid', items, subtotalPaise: 65000, customerPaidPaise: 65000, deliveredAt: at, createdAt: at, updatedAt: at });
   };
+  await step('DAY-06B', 'The big headings of Home and Shop can be read, with no button over the text', async () => {
+    const ts2 = new Date().toISOString();
+    for (const n of [1, 2]) await db.doc(`banners/fd-${n}`).set({ id: `fd-${n}`, title: 'Regenerative Agriculture Pure Organic Inputs', subtitle: 'Direct from producers across India', image: '/assets/products/prod_vermicompost.png', active: true, displayOrder: n, isTest: true, createdAt: ts2 });
+    for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop-site', { width: 980, height: 1900 }], ['laptop', { width: 1207, height: 910 }]]) {
+      const page = await (await browser.newContext({ viewport })).newPage(); screen = page;
+      await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(5000);
+      await page.screenshot({ path: path.join(OUT, `home-${name}.png`) });
+      const covered = await page.evaluate(() => {
+        const box = (e) => e.getBoundingClientRect(), hero = document.querySelector('#hero-section');
+        const controls = [...hero.querySelectorAll('[aria-label="Previous Slide"], [aria-label="Next Slide"], [aria-label^="Go to slide"]')];
+        const content = [hero.querySelector('h1'), ...[...hero.querySelectorAll('button')].filter((b) => !b.getAttribute('aria-label'))];
+        if (!controls.length) return ['no slide controls'];
+        return content.filter((c) => controls.some((k) => { const a = box(k), b = box(c); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; })).map((c) => c.innerText.trim());
+      });
+      expect(!covered.length, `${name}: covered by the slide controls: ${covered.join(', ')}`);
+      await page.goto(`${base}/shop`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, `shop-${name}.png`) });
+      await page.context().close();
+    }
+  });
   await seedOrder('BC-RET-1', 2); await seedOrder('BC-RET-OLD', 9);
   const customer = await open(ACCOUNTS.customer, { width: 390, height: 844 }, '/dashboard');
   await step('DAY-07', 'A customer asks for a return with a photo', async () => {

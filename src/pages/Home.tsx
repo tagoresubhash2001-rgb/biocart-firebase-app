@@ -210,7 +210,7 @@ export const Home: React.FC = () => {
 
   const heroSection = (
       <section 
-        className="cinematic-hero relative flex items-center justify-center pt-24 md:pt-28 pb-16 md:pb-20 px-4 sm:px-8 overflow-hidden group select-none h-[540px] sm:h-[580px] lg:h-[640px] w-full" 
+        className="cinematic-hero relative flex items-center justify-center pt-24 md:pt-28 pb-28 px-4 sm:px-8 overflow-hidden group select-none min-h-[540px] sm:min-h-[580px] lg:min-h-[640px] w-full" 
         id="hero-section"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
@@ -303,7 +303,7 @@ export const Home: React.FC = () => {
 
         {/* Carousel Navigation Arrows */}
         {activeBanners.length > 1 && (
-          <div className="absolute inset-y-0 inset-x-4 md:inset-x-8 flex items-center justify-between pointer-events-none z-20">
+          <div className="absolute bottom-6 inset-x-4 md:inset-x-8 2xl:bottom-auto 2xl:inset-y-0 flex items-center justify-between pointer-events-none z-20">
             <button
               onClick={prevBanner}
               className="p-3 rounded-full bg-black/40 hover:bg-black/70 text-white/90 border border-white/20 transition-all pointer-events-auto backdrop-blur-sm hover:scale-110 active:scale-95"

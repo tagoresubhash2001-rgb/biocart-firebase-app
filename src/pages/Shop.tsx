@@ -185,7 +185,7 @@ export const Shop: React.FC = () => {
             {heroTitle || (
               <>
                 Sustainable <br />
-                <span className="gradient-text-green font-sans font-extrabold italic drop-shadow-[0_2px_15px_rgba(34,197,94,0.3)]">Biodegradable Materials</span>
+                <span className="text-emerald-400 font-sans font-extrabold italic">Biodegradable Materials</span>
               </>
             )}
           </motion.h1>
