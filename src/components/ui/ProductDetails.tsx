@@ -254,9 +254,9 @@ export const ProductDetails: React.FC = () => {
   const handleAddBundleToCart = () => {
     if (activeBundleProducts.length === 0) return;
     activeBundleProducts.forEach((item) => {
-      addToCart(item, 1);
+      addToCart(item, 1, undefined, true);
     });
-    addToast(`Successfully added the curated bundle (${activeBundleProducts.length} items) to your cart!`, 'success');
+    addToast(`Added ${activeBundleProducts.length} items to your cart`, 'success');
     setCartOpen(true);
   };
 

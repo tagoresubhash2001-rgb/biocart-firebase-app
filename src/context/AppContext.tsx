@@ -47,7 +47,8 @@ interface AppContextType {
   setActiveBlogSlug: (slug: string | null) => void;
 
   toggleTheme: () => void;
-  addToCart: (product: Product, quantity?: number, size?: string) => void;
+  /** quiet: the caller shows its own message, e.g. one for a whole bundle */
+  addToCart: (product: Product, quantity?: number, size?: string, quiet?: boolean) => void;
   /** lineKey: cartLineKey(item), so two sizes of one product are two lines. */
   updateCartQuantity: (lineKey: string, quantity: number) => void;
   removeFromCart: (lineKey: string) => void;
@@ -426,7 +427,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme('light');
   };
 
-  const addToCart = (product: Product, quantity: number = 1, size?: string) => {
+  const addToCart = (product: Product, quantity: number = 1, size?: string, quiet = false) => {
     const line = toCartLine(product, quantity, size);
     const key = cartLineKey(line);
     const inCart = cart.find((item) => cartLineKey(item) === key)?.quantityInCart || 0;
@@ -441,6 +442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return [...prevCart, line];
     });
+    if (quiet) return;
     if (inCart > 0) {
       addToast(`Updated quantity of ${line.name} to ${inCart + quantity}`, 'success');
     } else {
