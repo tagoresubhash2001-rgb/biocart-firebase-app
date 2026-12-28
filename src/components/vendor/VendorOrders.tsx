@@ -308,7 +308,7 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
     const weightInput = window.prompt(weightPromptMsg, String(recordedGrams > 0 ? recordedGrams : 1000));
     if (!weightInput) return;
     const sizeInput = window.prompt(parcel.size
-      ? `Suggested box for this order: ${parcel.size} cm (Length x Width x Height). Change it if your box is different:`
+      ? `Parcel size in cm as Length x Width x Height. Suggested for this order: ${parcel.size}. Change it if your box is different:`
       : 'Parcel size in cm as Length x Width x Height (e.g. 20x15x10):', parcel.size || '20x15x10');
     if (!sizeInput) return;
     const weightGrams = Math.round(Number(weightInput.replace(/[^0-9.]/g, '')));

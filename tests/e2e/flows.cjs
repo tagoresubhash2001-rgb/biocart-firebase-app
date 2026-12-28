@@ -397,6 +397,8 @@ const cartText = async (page, mustInclude) => {
     const so = (await db.doc(`orders/${orderId}/vendor_orders/biocart`).get()).data();
     const sh = (await db.doc(`shipments/ekart_${orderId}_biocart`).get()).data() || {};
     expect(so.status === 'packed' && !so.awbNumber && !sh.awb, `order ${so.status}, awb ${so.awbNumber || sh.awb}`);
+    expect(so.courier.estimatedGrams === 1500 && so.courier.suggestedBoxCm.heightCm === 10, `order carries ${so.courier.estimatedGrams} g, ${JSON.stringify(so.courier.suggestedBoxCm)}`);
+    expect(dialogs.some((d) => /1500 g/.test(JSON.stringify(d))) && dialogs.some((d) => /Suggested for this order: 20x15x10/.test(JSON.stringify(d))), `weight and box not suggested: ${JSON.stringify(dialogs)}`);
     expect(vlog.pageErrors.length === 0, 'page crashed: ' + vlog.pageErrors[0]);
     return `toast shows: "…Shipment creation is blocked. Please complete the onboarding process…"; order still Packed; no AWB; prompts asked: ${dialogs.length}`;
   });
