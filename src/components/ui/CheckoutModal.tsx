@@ -13,7 +13,7 @@ import { ShippingService, PincodeCheckResult } from '../../services/ShippingServ
 import { CouponService, CouponValidationResult } from '../../services/CouponService';
 import { CouponEntity } from '../../types/backend';
 import { Tag } from 'lucide-react';
-import { openCashfreeCheckout, isCashfreeReady, paymentReturnId, clearPaymentReturn } from '../../services/cashfreeCheckout';
+import { openCashfreeCheckout, ensureCashfreeReady, paymentReturnId, clearPaymentReturn } from '../../services/cashfreeCheckout';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -324,7 +324,7 @@ export const CheckoutModal: React.FC = () => {
     }
     const paymentSessionId = cfRes?.data?.paymentSessionId;
     if (!paymentSessionId) throw new Error('Could not start the secure payment. Please try again.');
-    if (!isCashfreeReady()) {
+    if (!(await ensureCashfreeReady())) {
       setPendingMessage('The payment window could not load (check your internet or ad-blocker) — tap "Retry payment".');
       setStep('pending');
       return;

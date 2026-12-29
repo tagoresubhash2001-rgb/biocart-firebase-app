@@ -156,8 +156,21 @@ export const cashfreePaymentWebhook = onRequest({ region: REGION, secrets: CASHF
   try {
     if (!orderId) throw new Error('missing order id');
     if (isFeeOrderId(orderId)) {
-      // Vendor onboarding fee, not a customer order: only a confirmed payment changes anything.
-      if (type.startsWith('PAYMENT_SUCCESS')) await syncFeePayment(orderId, 'webhook');
+      // Vendor onboarding fee, not a customer order: only a confirmed payment marks it paid.
+      if (type.startsWith('PAYMENT_SUCCESS')) {
+        await syncFeePayment(orderId, 'webhook');
+      } else if (type.startsWith('PAYMENT_FAILED') || type.startsWith('PAYMENT_USER_DROPPED')) {
+        const payRef = db().collection('vendor_fee_payments').doc(orderId);
+        const snap = await payRef.get();
+        if (snap.exists && snap.data()?.status !== 'paid') {
+          await payRef.set({
+            lastAttemptStatus: type.startsWith('PAYMENT_FAILED') ? 'failed' : 'dropped',
+            lastAttemptAt: nowIso(),
+            lastAttemptMessage: String(body?.data?.payment?.payment_message || '').slice(0, 200) || null,
+            updatedAt: nowIso(),
+          }, { merge: true });
+        }
+      }
     } else if (type.startsWith('PAYMENT_SUCCESS')) {
       // Never trust the webhook body for money: re-read the order from Cashfree.
       await syncOrderPaymentFromCashfree(orderId, 'webhook');

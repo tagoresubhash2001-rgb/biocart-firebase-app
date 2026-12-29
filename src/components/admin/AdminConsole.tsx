@@ -25,6 +25,7 @@ import { AdminPayouts } from './AdminPayouts';
 import { AdminFinancials } from './AdminFinancials';
 import { VendorCatalogApprovals } from './VendorCatalogApprovals';
 import { AdminAppReleases } from './AdminAppReleases';
+import { AdminApkDownload } from './AdminApkDownload';
 import { AuthGuard } from '../../guards/AuthGuard';
 import { RoleGuard } from '../../guards/RoleGuard';
 import { StaffAccessProvider, useStaffAccess } from '../../contexts/StaffAccessContext';
@@ -33,7 +34,7 @@ import { BioCartLoading } from '../ui/BioCartLoading';
 const VALID_SECTIONS: AdminSection[] = [
   'dashboard', 'financials', 'products', 'categories', 'pages', 'blogs', 'reviews',
   'vendors', 'app-releases', 'payouts', 'agents', 'customers', 'orders', 'shipments', 'settings', 'audit-logs',
-  'faqs', 'inventory', 'coupons', 'promotions', 'promotional-ribbons', 'contact-messages', 'users', 'vendor-catalog-approvals'
+  'faqs', 'inventory', 'coupons', 'promotions', 'promotional-ribbons', 'contact-messages', 'users', 'vendor-catalog-approvals', 'admin-apk'
 ];
 
 /** For staff: their own dashboard, only the sections their role has on, and a clear message for the rest. */
@@ -41,7 +42,7 @@ const SectionAccess: React.FC<{ section: AdminSection; onNavigate: (s: AdminSect
   const { isStaff, ready, role, canOpen, sectionLevel } = useStaffAccess();
   if (!isStaff) return <>{children}</>;
   if (!ready) return <BioCartLoading message="Opening your dashboard..." subMessage="Checking your role" />;
-  if (!role || !canOpen(section)) {
+  if (!role || (section !== 'admin-apk' && !canOpen(section))) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center max-w-lg mx-auto" data-testid="staff-no-access">
         <h1 className="font-bold text-slate-900">{role ? 'This page is not part of your role' : 'Your access is switched off'}</h1>
@@ -126,6 +127,8 @@ export const AdminConsole: React.FC = () => {
             return <AdminVendors onOpenSubmission={(id) => { handleSelectSection('vendor-catalog-approvals'); setOpenSubmission(id); }} />;
           case 'app-releases':
             return <AdminAppReleases />;
+          case 'admin-apk':
+            return <AdminApkDownload />;
           case 'payouts':
             return <AdminPayouts />;
           case 'agents':

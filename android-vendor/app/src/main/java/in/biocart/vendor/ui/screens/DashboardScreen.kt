@@ -73,7 +73,7 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                         Text("Pay onboarding fee to go live", fontWeight = FontWeight.Bold, color = `in`.biocart.vendor.ui.theme.Plum, fontSize = 13.sp)
-                        Text("One-time ₹5,000 (coupon RTIH gives 50% off). Tap to pay securely on biocart.in.", fontSize = 12.sp, color = BioCartMuted)
+                        Text("Tap to view the current fee, apply any onboarding coupon, and pay securely in your browser.", fontSize = 12.sp, color = BioCartMuted)
                     }
                 }
             }

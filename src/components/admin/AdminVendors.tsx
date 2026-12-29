@@ -29,6 +29,7 @@ import { VendorProductsModal } from './VendorProductsModal';
 import { VendorDetailsDrawer } from './VendorDetailsDrawer';
 import { VendorIndividualDashboardModal } from './VendorIndividualDashboardModal';
 import { VendorReviewModal } from './VendorReviewModal';
+import { VendorPaymentSettings } from './VendorPaymentSettings';
 import { resolveVendorLifecycle, VendorLifecycleStatus } from '../../utils/authz';
 import { VendorPasswordModal } from './VendorPasswordModal';
 import { DEFAULT_COMMISSION_BPS } from '../../config/businessConfig';
@@ -60,7 +61,7 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
   const [detailVendor, setDetailVendor] = useState<VendorItem | null>(null);
   const [dashboardVendor, setDashboardVendor] = useState<VendorItem | null>(null);
   const [reviewVendor, setReviewVendor] = useState<any | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'DELETED' | VendorLifecycleStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'DELETED' | 'PAYMENT_SETTINGS' | VendorLifecycleStatus>('all');
 
   useEffect(() => {
     return AdminService.subscribeToVendors((list) => setVendors(list));
@@ -351,11 +352,13 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
           ['REJECTED', 'Rejected'],
           ['SUSPENDED', 'Suspended'],
           ['DELETED', 'Deleted'],
+          ...(!isStaff ? [['PAYMENT_SETTINGS', 'Payment Settings'] as const] : []),
         ] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setStatusFilter(key)}
+            data-testid={`vendor-tab-${key}`}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
               statusFilter === key
                 ? 'bg-emerald-700 text-white border-emerald-700'
@@ -366,6 +369,11 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
           </button>
         ))}
       </div>
+
+      {statusFilter === 'PAYMENT_SETTINGS' && !isStaff ? (
+        <VendorPaymentSettings />
+      ) : (
+      <>
 
       {/* New vendor credentials banner — shown once, right after creation */}
       {newVendorCreds && (
@@ -637,6 +645,8 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
           vendor={reviewVendor}
           onClose={() => setReviewVendor(null)}
         />
+      )}
+      </>
       )}
     </div>
   );

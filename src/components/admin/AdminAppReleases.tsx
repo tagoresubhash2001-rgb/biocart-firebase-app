@@ -63,7 +63,7 @@ export const AdminAppReleases: React.FC = () => {
           const data = d.data() as VendorAppRelease;
           if (d.id === 'vendor_android_current') {
             currentId = data.active !== false ? data.id : null;
-          } else {
+          } else if (d.id !== 'admin_android_current' && (data as any).appType !== 'admin' && data.packageName !== 'in.biocart.admin') {
             rows.push({ ...data, id: d.id });
           }
         });

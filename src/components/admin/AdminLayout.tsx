@@ -60,7 +60,8 @@ export type AdminSection =
   | 'users'
   | 'faqs'
   | 'vendor-catalog-approvals'
-  | 'app-releases';
+  | 'app-releases'
+  | 'admin-apk';
 
 interface AdminLayoutProps {
   activeSection: AdminSection;
@@ -103,8 +104,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'contact-messages', label: 'Contact Messages', icon: Mail },
     { id: 'settings', label: 'Store Settings', icon: SettingsIcon },
     { id: 'audit-logs', label: 'Audit Logs', icon: ShieldCheck },
+    { id: 'admin-apk', label: 'Admin APK', icon: Smartphone },
   ];
-  const navItems = allNavItems.filter((item) => canOpen(item.id) && (!isStaff || role || item.id === 'dashboard'));
+  const navItems = allNavItems.filter((item) => {
+    if (item.id === 'admin-apk') return !isStaff || Boolean(role);
+    return canOpen(item.id) && (!isStaff || role || item.id === 'dashboard');
+  });
 
   const handleGoToFrontend = () => {
     setSubView(null);

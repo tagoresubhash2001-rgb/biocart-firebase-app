@@ -71,7 +71,14 @@ class VendorRepository(
         val role = userDoc.getString("role").orEmpty()
         val userStatus = userDoc.getString("status").orEmpty()
         if (userStatus in listOf("suspended", "blocked")) error("Account status is \"$userStatus\". Contact BioCart administration.")
-        if (role !in listOf("vendor", "admin", "super_admin")) {
+        // Strict login boundary: Admin and Staff accounts must use the BioCart Admin app, never the Vendor app.
+        if (role in listOf("admin", "super_admin")) {
+            error("This is a BioCart Admin account. Please sign in using the BioCart Admin app instead.")
+        }
+        if (role == "staff") {
+            error("This is a BioCart Staff account. Please sign in using the BioCart Admin app instead.")
+        }
+        if (role != "vendor") {
             val own = runCatching { db.collection("vendors").document(user.uid).get().await() }.getOrNull()
             throw NeedsOnboardingException(own?.getString("rejectionReason").orEmpty())
         }
@@ -92,8 +99,6 @@ class VendorRepository(
                         .await()
                     if (!byOwner.isEmpty) {
                         byOwner.documents.first()
-                    } else if (role in listOf("admin", "super_admin")) {
-                        db.collection("vendors").document("biocart").get().await()
                     } else {
                         direct
                     }
@@ -102,17 +107,14 @@ class VendorRepository(
         }
 
         if (!vendorSnap.exists()) {
-            if (role == "vendor") throw NeedsOnboardingException()
-            error("No vendor store is linked to this account.")
+            throw NeedsOnboardingException()
         }
         val status = vendorSnap.getString("status").orEmpty()
-        if (role == "vendor") {
-            when (status) {
-                // Pending sellers may use the app (profile, catalog, stock); nothing reaches customers until approval.
-                "active", "approved", "pending" -> Unit
-                "rejected" -> throw NeedsOnboardingException(vendorSnap.getString("rejectionReason").orEmpty())
-                else -> error("Vendor store status is \"$status\". Contact BioCart support.")
-            }
+        when (status) {
+            // Pending sellers may use the app (profile, catalog, stock); nothing reaches customers until approval.
+            "active", "approved", "pending" -> Unit
+            "rejected" -> throw NeedsOnboardingException(vendorSnap.getString("rejectionReason").orEmpty())
+            else -> error("Vendor store status is \"$status\". Contact BioCart support.")
         }
 
         parseVendorProfile(vendorSnap.id, vendorSnap.data.orEmpty())
