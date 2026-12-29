@@ -210,7 +210,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>Real-Time Sync Active</span>
             </div>
-            <p className="text-[11px] text-slate-500">Firestore listeners active • Instant publish sync</p>
+            <p className="text-[11px] text-slate-500">BioCart live sync active • Instant updates</p>
           </div>
         </aside>
 

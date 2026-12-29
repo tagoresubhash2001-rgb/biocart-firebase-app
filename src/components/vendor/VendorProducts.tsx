@@ -645,7 +645,7 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void; onComplet
                       <span>Saving to Database...</span>
                     </>
                   ) : (
-                    <span>Save Product to Firestore</span>
+                    <span>Save Product</span>
                   )}
                 </button>
               </div>

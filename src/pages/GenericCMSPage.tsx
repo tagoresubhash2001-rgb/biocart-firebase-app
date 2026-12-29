@@ -334,7 +334,7 @@ const OrderTrackerBlock: React.FC<{ sectionData?: any }> = ({ sectionData }) => 
               required
               value={orderQuery}
               onChange={(e) => setOrderQuery(e.target.value)}
-              placeholder="e.g. ORD-2026-78492 or Firebase ID"
+              placeholder="e.g. ORD-2026-78492"
               className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white transition-all"
             />
           </div>

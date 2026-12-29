@@ -87,7 +87,7 @@ export const AdminBanners: React.FC = () => {
       setUploadingImage(true);
       const url = await StorageService.uploadImage(file, 'banners');
       setEditingBanner((prev) => ({ ...prev, imageUrl: url }));
-      addToast('Banner image uploaded to Firebase Storage', 'success');
+      addToast('Banner image uploaded', 'success');
     } catch (err) {
       addToast('Image upload failed', 'warning');
     } finally {

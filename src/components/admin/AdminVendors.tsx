@@ -420,12 +420,12 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
                   {v.status}
                 </span>
                 {(!v.ownerUid || v.ownerUid === 'system' || v.ownerUid === 'biocart') ? (
-                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1" title="Vendor document has no linked Firebase Auth UID">
-                    ⚠️ Unlinked Auth
+                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1" title="This vendor store has no linked BioCart login yet">
+                    Login not linked
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1" title={`Linked to UID: ${v.ownerUid}`}>
-                    <CheckCircle2 className="w-2.5 h-2.5" /> Auth Linked
+                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1" title="Linked to BioCart login">
+                    <CheckCircle2 className="w-2.5 h-2.5" /> Login Linked
                   </span>
                 )}
               </div>
@@ -446,7 +446,7 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
               )}
               {(v as any).rejectionReason && <p className="text-rose-600"><strong>Asked to fix:</strong> {(v as any).rejectionReason}</p>}
               {v.ownerUid && v.ownerUid !== 'system' && (
-                <p className="text-[10px] text-slate-400 font-mono truncate"><strong className="text-slate-500 font-sans">Auth UID:</strong> {v.ownerUid}</p>
+                <p className="text-[10px] text-slate-400 font-mono truncate"><strong className="text-slate-500 font-sans">Account ID:</strong> {v.ownerUid}</p>
               )}
             </div>
 
@@ -457,7 +457,7 @@ export const AdminVendors: React.FC<{ onOpenSubmission: (id: string) => void }> 
                     data-need="owner" onClick={() => handleReconcileVendor(v)}
                     disabled={reconcilingId === v.id}
                     className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
-                    title="Provision/link Firebase Auth login account for this vendor"
+                    title="Create or link a BioCart login account for this vendor"
                   >
                     <KeyRound className="w-3.5 h-3.5" /> {reconcilingId === v.id ? 'Linking...' : 'Reconcile Login'}
                   </button>

@@ -104,7 +104,7 @@ const VendorConsoleContent: React.FC = () => {
           <div>
             <h2 className="text-lg font-bold text-slate-900 mb-1">Temporary Connection Issue</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {errorMessage || 'Unable to reach Firebase servers or network was suspended. Please check your connection.'}
+              {errorMessage || 'Unable to reach BioCart servers or network was interrupted. Please check your connection.'}
             </p>
           </div>
           <button

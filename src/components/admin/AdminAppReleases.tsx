@@ -229,7 +229,7 @@ export const AdminAppReleases: React.FC = () => {
           Vendor Android App Releases (`in.biocart.vendor`)
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Upload signed release APKs to Firebase Storage, publish release notes, and manage mandatory/optional updates for Vendor Console &amp; Android in-app updates.
+          Upload signed BioCart release APKs, publish release notes, and manage mandatory/optional updates for the Vendor Android app.
         </p>
       </div>
 

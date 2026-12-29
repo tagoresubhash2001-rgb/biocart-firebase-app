@@ -1595,7 +1595,7 @@ export const Dashboard: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="Enter Order ID (e.g. BC-548123 or Firestore Document ID)"
+                    placeholder="Enter Order ID (e.g. BC-548123)"
                     value={trackInputId}
                     onChange={(e) => setTrackInputId(e.target.value)}
                     className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-600 focus:bg-white focus:outline-none text-sm text-slate-900 transition-all"
@@ -2366,7 +2366,7 @@ export const Dashboard: React.FC = () => {
                     <p className="text-xs text-slate-800 font-semibold">{user.email || 'No email attached'}</p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {firebaseUser?.emailVerified 
-                        ? 'Your email is officially verified with Firebase Authentication.' 
+                        ? 'Your email is verified on your BioCart account.' 
                         : 'Unverified. Verify to ensure access recovery and administrative roles.'}
                     </p>
                   </div>
