@@ -5,10 +5,10 @@ import { db, REGION, requireAdmin, nowIso, audit } from './core';
 
 const DEFAULT_CERT_SHA256 = 'dcc6e9f281cf611cfccad588fa2e24a1ec41f0d28e48298a58e723b37415fbf1';
 
-type AppTrack = 'vendor' | 'admin';
+type AppTrack = 'vendor' | 'admin' | 'customer';
 
 function resolveTrack(raw: unknown) {
-  const track: AppTrack = raw === 'admin' ? 'admin' : 'vendor';
+  const track: AppTrack = raw === 'admin' ? 'admin' : raw === 'customer' ? 'customer' : 'vendor';
   if (track === 'admin') {
     return {
       track,
@@ -18,6 +18,17 @@ function resolveTrack(raw: unknown) {
       idPrefix: 'admin_android_v',
       auditPublish: 'admin_app_release_published',
       auditUpdate: 'admin_app_release_updated',
+    };
+  }
+  if (track === 'customer') {
+    return {
+      track,
+      packageName: 'in.biocart.customer',
+      currentDocId: 'customer_android_current',
+      storagePrefix: 'app_releases/customer-android/',
+      idPrefix: 'customer_android_v',
+      auditPublish: 'customer_app_release_published',
+      auditUpdate: 'customer_app_release_updated',
     };
   }
   return {
@@ -116,12 +127,17 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   }
   const apkSha256 = computedApkSha256 || providedApkSha256;
 
-  // A release may only move forward within its own track (vendor vs admin).
+  // A release may only move forward within its own track (vendor vs admin vs customer).
   const others = await db().collection('app_releases').get();
   const clash = others.docs.find((doc) => {
-    if (doc.id === 'vendor_android_current' || doc.id === 'admin_android_current') return false;
+    if (doc.id === 'vendor_android_current' || doc.id === 'admin_android_current' || doc.id === 'customer_android_current') return false;
     const r = doc.data();
-    const docTrack: AppTrack = r.appType === 'admin' || r.packageName === 'in.biocart.admin' ? 'admin' : 'vendor';
+    const docTrack: AppTrack =
+      r.appType === 'admin' || r.packageName === 'in.biocart.admin'
+        ? 'admin'
+        : r.appType === 'customer' || r.packageName === 'in.biocart.customer'
+        ? 'customer'
+        : 'vendor';
     if (docTrack !== metaTrack.track) return false;
     if (doc.id === releaseId && r.apkSha256 === apkSha256) return false;
     return Number(r.versionCode) >= versionCode;
@@ -178,7 +194,7 @@ export const toggleVendorAppRelease = onCall({ region: REGION }, async (request)
   const caller = await requireAdmin(request.auth);
   const d = request.data || {};
   const releaseId = String(d.releaseId || '').trim();
-  if (!releaseId || releaseId === 'vendor_android_current' || releaseId === 'admin_android_current') {
+  if (!releaseId || releaseId === 'vendor_android_current' || releaseId === 'admin_android_current' || releaseId === 'customer_android_current') {
     throw new HttpsError('invalid-argument', 'Valid releaseId is required.');
   }
 
@@ -190,7 +206,14 @@ export const toggleVendorAppRelease = onCall({ region: REGION }, async (request)
       throw new HttpsError('not-found', 'Release manifest not found.');
     }
     const existing = snap.data()!;
-    const metaTrack = resolveTrack(existing.appType || (existing.packageName === 'in.biocart.admin' ? 'admin' : 'vendor'));
+    const metaTrack = resolveTrack(
+      existing.appType ||
+      (existing.packageName === 'in.biocart.admin'
+        ? 'admin'
+        : existing.packageName === 'in.biocart.customer'
+        ? 'customer'
+        : 'vendor')
+    );
     const currentRef = db().collection('app_releases').doc(metaTrack.currentDocId);
     const currentSnap = await t.get(currentRef);
     const ts = nowIso();

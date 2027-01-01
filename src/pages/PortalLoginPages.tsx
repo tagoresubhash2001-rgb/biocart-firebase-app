@@ -49,6 +49,13 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
   const [phoneStep, setPhoneStep] = useState<'input' | 'verify'>('input');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [localError, setLocalError] = useState('');
 
@@ -104,15 +111,19 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
     }
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
     setLocalError('');
     setBusy(true);
     try {
       setPortalIntent(portal);
-      const res = await sendPhoneOtp(phone, 'portal-recaptcha-container');
+      const raw = phone.trim();
+      const targetPhone = raw.startsWith('+') ? raw : `+91${raw.replace(/^0+/, '')}`;
+      const res = await sendPhoneOtp(targetPhone, 'portal-recaptcha-container');
       setConfirmation(res);
       setPhoneStep('verify');
+      setResendCooldown(45);
     } catch (err: any) {
       setLocalError(err?.message || 'Failed to send verification code.');
     } finally {
@@ -299,13 +310,23 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
               >
                 {busy ? 'Verifying…' : 'Verify & Enter Portal'}
               </button>
-              <button
-                type="button"
-                onClick={() => { setPhoneStep('input'); setOtp(''); }}
-                className="w-full py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Change mobile number
-              </button>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => void handleSendOtp()}
+                  disabled={busy || resendCooldown > 0}
+                  className="font-semibold text-[#004643] disabled:text-slate-400 hover:underline cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPhoneStep('input'); setOtp(''); setResendCooldown(0); }}
+                  className="font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Change number
+                </button>
+              </div>
             </form>
           )
         ) : (

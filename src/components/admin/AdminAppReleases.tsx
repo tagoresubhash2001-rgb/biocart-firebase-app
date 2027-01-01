@@ -63,7 +63,14 @@ export const AdminAppReleases: React.FC = () => {
           const data = d.data() as VendorAppRelease;
           if (d.id === 'vendor_android_current') {
             currentId = data.active !== false ? data.id : null;
-          } else if (d.id !== 'admin_android_current' && (data as any).appType !== 'admin' && data.packageName !== 'in.biocart.admin') {
+          } else if (
+            d.id !== 'admin_android_current' &&
+            d.id !== 'customer_android_current' &&
+            (data as any).appType !== 'admin' &&
+            (data as any).appType !== 'customer' &&
+            data.packageName !== 'in.biocart.admin' &&
+            data.packageName !== 'in.biocart.customer'
+          ) {
             rows.push({ ...data, id: d.id });
           }
         });

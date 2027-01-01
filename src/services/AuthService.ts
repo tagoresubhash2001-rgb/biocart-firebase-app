@@ -275,6 +275,10 @@ export class AuthService {
       'expired-callback': () => {
         console.warn('reCAPTCHA token expired. Clearing verifier for retry.');
         AuthService.clearRecaptcha(containerId);
+      },
+      'error-callback': () => {
+        console.warn('reCAPTCHA verification failed. Clearing verifier for retry.');
+        AuthService.clearRecaptcha(containerId);
       }
     });
 

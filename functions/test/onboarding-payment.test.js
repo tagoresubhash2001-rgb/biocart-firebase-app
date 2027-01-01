@@ -222,3 +222,31 @@ test('appReleases isolates admin_android_current from vendor_android_current', a
 
   assert.equal(store.get('app_releases/vendor_android_current').versionCode, 9);
 });
+
+test('appReleases isolates customer_android_current from vendor and admin tracks', async () => {
+  resetStore({
+    'users/admin1': { uid: 'admin1', role: 'super_admin', status: 'active', email: 'owner@biocart.in' },
+    'app_releases/vendor_android_current': {
+      id: 'android_v10_1.0.9', appType: 'vendor', packageName: 'in.biocart.vendor', versionName: '1.0.9', versionCode: 10, active: true,
+    },
+    'app_releases/admin_android_current': {
+      id: 'admin_android_v1_1.0.0', appType: 'admin', packageName: 'in.biocart.admin', versionName: '1.0.0', versionCode: 1, active: true,
+    },
+  });
+
+  await assert.rejects(
+    call(appReleases.publishVendorAppRelease, as('admin1'), {
+      appType: 'customer',
+      versionName: '1.0.0',
+      versionCode: 1,
+      releaseNotes: 'Initial customer release',
+      apkStoragePath: 'app_releases/vendor-android/bad/customer.apk',
+      apkDownloadUrl: 'https://firebasestorage.googleapis.com/v0/b/bio-cart/o/x',
+      apkSizeBytes: 5_000_000,
+    }),
+    /app_releases\/customer-android\//
+  );
+
+  assert.equal(store.get('app_releases/vendor_android_current').versionCode, 10);
+  assert.equal(store.get('app_releases/admin_android_current').versionCode, 1);
+});
