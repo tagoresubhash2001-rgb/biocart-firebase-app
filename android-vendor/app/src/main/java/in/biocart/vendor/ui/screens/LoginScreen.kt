@@ -182,9 +182,7 @@ fun LoginScreen(
 
             if (byMobile) {
                 MobileOtpForm(state, onSendOtp, onVerifyOtp, onChangeOtpNumber)
-                return@Column
-            }
-
+            } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HorizontalDivider(modifier = Modifier.weight(1f))
                 Text(if (creating) "  or create an account with email  " else "  or sign in with email  ", fontSize = 12.sp, color = Color(0xFF64748B))
@@ -273,6 +271,7 @@ fun LoginScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF64748B)
             )
+            }
         }
     }
 }
