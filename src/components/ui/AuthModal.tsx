@@ -400,6 +400,10 @@ export const AuthModal: React.FC = () => {
                       </button>
                     )}
                   </div>
+                  <p className="text-xs text-charcoal-600 dark:text-slate-300 px-1 leading-relaxed">
+                    Look in your phone's spam or blocked messages too. You can also{' '}
+                    <button type="button" onClick={() => { setAuthModalMode('login'); setPhoneStep('input'); setOtpCode(''); setPhoneError(null); }} className="font-bold underline cursor-pointer">sign in with Google or email</button>.
+                  </p>
 
                   {phoneError && (
                     <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">

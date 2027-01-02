@@ -327,6 +327,10 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
                   <RefreshCw className="w-3.5 h-3.5" /> Change number
                 </button>
               </div>
+              <p className="text-xs text-slate-600 leading-relaxed" data-testid="otp-help">
+                No SMS after 1 minute? Check that the number is right and look in your phone's spam or blocked messages. You can also{' '}
+                <button type="button" onClick={() => { setMode('login'); setPhoneStep('input'); setOtp(''); setLocalError(''); }} className="font-bold text-[#004643] underline cursor-pointer">sign in with Google or email</button>.
+              </p>
             </form>
           )
         ) : (

@@ -433,7 +433,7 @@ fun ApprovalsContent(state: AdminUiState) {
         if (state.submissions.isEmpty()) {
             item { EmptyState("No catalog submissions", "Vendor product submissions will appear here.") }
         } else {
-            item { OpenWebsiteButton("Check photos and approve on the website", "admin/approvals") }
+            item { OpenWebsiteButton("Check photos and approve on the website", "admin/vendor-catalog-approvals") }
             items(state.submissions, key = { it.id }) { s ->
                 AdminSectionCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

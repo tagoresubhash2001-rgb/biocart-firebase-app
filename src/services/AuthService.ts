@@ -320,7 +320,12 @@ export class AuthService {
       return confirmationResult;
     } catch (err) {
       AuthService.clearRecaptcha(containerId);
-      throw normalizeError(err);
+      const e = normalizeError(err);
+      // Google's own wording ("Firebase: Error (auth/error-code:-39)") helps nobody; the short code lets support find the cause.
+      if (e.category === 'unknown' && e.code.startsWith('auth/')) {
+        throw new AppError(`The OTP could not be sent right now. Please use "Continue with Google" or email and password. (Code: ${e.code.slice(5)})`, 'auth', e.code);
+      }
+      throw e;
     }
   }
 
