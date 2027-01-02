@@ -14,6 +14,7 @@ import { ParcelFields, hasParcelDetails } from '../ui/ParcelFields';
 import { QuantityFields } from '../ui/QuantityFields';
 import { SizePriceFields } from '../ui/SizePriceFields';
 import { withSizeFields } from '../../utils/productSizes';
+import { missingProductDetails } from '../../utils/productHints';
 import { formatQuantity } from '../../utils/productText';
 import { 
   Package, 
@@ -336,6 +337,11 @@ export const VendorProducts: React.FC<{ onOpenBulkUpload?: () => void; onComplet
                       <div>
                         <p className="truncate font-semibold text-slate-800">{p.name}</p>
                         <p className="text-[10px] text-[#777777] truncate">{p.vendorName || 'BioCart Direct'}</p>
+                        {missingProductDetails(p).length > 0 && (
+                          <button type="button" onClick={() => handleOpenEditModal(p)} className="mt-0.5 text-left text-[11px] font-semibold text-amber-700 hover:underline whitespace-normal">
+                            To sell better, add: {missingProductDetails(p).join(', ')}
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="p-3 font-mono text-[11px] text-[#777777]">{p.sku}</td>

@@ -105,7 +105,7 @@ const pdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g)
     await modal.locator('input[type="email"]').fill(V.email);
     await modal.locator('input[type="password"]').fill('wrong-password-1');
     await modal.locator('input[type="password"]').press('Enter');
-    await waitText(vp, /Email or password is incorrect/);
+    await waitText(vp, /Email or password is incorrect/).catch(async () => { throw new Error('login box says: ' + (await modal.innerText()).slice(0, 300)); });
     const t = await bodyText(vp);
     expect(/Continue with Google/.test(t), 'no Google hint');
     await shot(vp, 'auth-01-wrong-password');
@@ -182,7 +182,8 @@ const pdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g)
     expect(!JSON.stringify(pub).includes('123456789012'), 'full account number leaked onto the public vendor record');
     expect(pub.settlement?.verificationStatus === 'pending', `status ${pub.settlement?.verificationStatus}`);
     await vp.locator('#vendor-bank-masked').waitFor({ timeout: 10000 });
-    const masked = await vp.locator('#vendor-bank-masked').innerText();
+    let masked = '';
+    for (let i = 0; i < 20 && !/\d{4}/.test(masked); i++) { masked = await vp.locator('#vendor-bank-masked').innerText(); await vp.waitForTimeout(250); }
     expect(/9012/.test(masked) && !/123456789012/.test(masked), `masked shows "${masked}"`);
     await shot(vp, 'ven-03-bank-saved');
     return `private doc has the full number; vendor record shows "${masked.trim()}", status pending`;
@@ -208,7 +209,7 @@ const pdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g)
   // ============================ PRINT: one order slip, any paper size ============================
   await step('R2-PRINT-01', 'Order Slip prints only that one order (rest of the page hidden) on A4, A5, Letter and 4×6 label paper', async () => {
     await openSection(vp, 'My Orders');
-    await vp.getByRole('button', { name: /Order Slip/ }).filter({ visible: true }).first().click({ timeout: 10000 });
+    await vp.getByRole('button', { name: /Order Slip/ }).filter({ visible: true }).first().click({ timeout: 10000 }).catch(async (e) => { await shot(vp, 'print-01-fail'); throw new Error(String(e.message).split('\n').slice(0, 12).join(' ')); });
     await vp.locator('.packing-slip-print-root').waitFor({ timeout: 10000 });
     await vp.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
     const printBtn = vp.locator('.packing-slip-print-root').getByRole('button', { name: /Print Slip/ });

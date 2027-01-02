@@ -391,11 +391,24 @@ class VendorRepository(
                         image = d["image"]?.toString().orEmpty(),
                         active = d["active"] as? Boolean ?: true,
                         approvalStatus = d["approvalStatus"]?.toString() ?: "approved",
-                        soldOut = d["soldOut"] as? Boolean ?: false
+                        soldOut = d["soldOut"] as? Boolean ?: false,
+                        missing = missingProductDetails(d)
                     )
                 }.sortedBy { it.name.lowercase() }
                 onUpdate(list)
             }
+    }
+
+    private fun missingProductDetails(d: Map<String, Any?>): List<String> {
+        val photos = (listOf(d["image"]) + (d["images"] as? List<*>).orEmpty())
+            .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toSet().size
+        fun number(key: String) = (d[key] as? Number)?.toDouble() ?: 0.0
+        return buildList {
+            if (photos < 4) add("${4 - photos} more photo${if (4 - photos > 1) "s" else ""}")
+            if (d["description"]?.toString().orEmpty().trim().length < 60) add("a fuller description")
+            if (number("mrp") <= 0) add("MRP")
+            if (listOf("weightGrams", "lengthCm", "widthCm", "heightCm").any { number(it) <= 0 }) add("packed weight and box size")
+        }
     }
 
     fun observeInventory(vendorId: String, onUpdate: (Map<String, Pair<Int, Int>>) -> Unit): ListenerRegistration {

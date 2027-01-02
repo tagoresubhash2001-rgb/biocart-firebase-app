@@ -119,6 +119,9 @@ fun InventoryScreen(
                                 }
                             }
                         }
+                        if (prod.missing.isNotEmpty()) {
+                            Text("To sell better, add: ${prod.missing.joinToString(", ")}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Saffron)
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FilledTonalIconButton(
                                 onClick = { pending[prod.id] = (shownStock - 1).coerceAtLeast(0) },

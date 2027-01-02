@@ -166,7 +166,9 @@ data class ProductRecord(
     val active: Boolean = true,
     val approvalStatus: String = "approved",
     val soldOut: Boolean = false,
-    val hasInventoryRecord: Boolean = false
+    val hasInventoryRecord: Boolean = false,
+    /** What this product still lacks (photos, description, MRP, packed size); the same list as the website. */
+    val missing: List<String> = emptyList()
 ) {
     /** One rule everywhere (same as the server): sold out switch → out of stock → low at 10 or fewer → in stock. */
     val liveStatus: String
