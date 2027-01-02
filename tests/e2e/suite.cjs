@@ -17,7 +17,7 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
   const node = (file, extra = []) => new Promise((resolve) => spawn(process.execPath, [path.join(__dirname, file), ...extra], { cwd: ROOT, stdio: 'inherit', env: process.env }).on('exit', (code) => resolve(code ?? 1)));
   const summary = [];
   const only = args.find((a) => a.startsWith('--only='))?.split('=')[1]; // e.g. --only=staff-roles.cjs while working on one area
-  if (only) summary.push([only, await node(only, [base])]);
+  if (only) { for (const file of only.split(',')) summary.push([file, await node(file, [base])]); } // round2.cjs prints an order that flows.cjs places
   else if (!args.includes('--pages-only')) {
     console.log('\n===== Security rules =====');
     summary.push(['Security rules', await node('rules.cjs')]);
