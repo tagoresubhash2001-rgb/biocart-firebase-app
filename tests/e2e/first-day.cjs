@@ -72,7 +72,7 @@ const callFn = async (name, data, account) => {
     await page.locator('header button').first().waitFor({ state: 'attached', timeout: 20000 }); await page.waitForTimeout(1500);
     const item = page.locator('aside button, nav button').filter({ visible: true, hasText: name }).first();
     const box = (await item.count()) ? await item.boundingBox() : null;
-    if (!box || box.x < 0) { await page.locator('header button').first().click(); await page.waitForTimeout(600); }
+    if (!box || box.x < 0) { await page.locator('header button[aria-label="Open navigation menu"]').or(page.locator('header button').first()).last().click(); await page.waitForTimeout(600); }
     await page.locator('aside button, nav button').filter({ visible: true, hasText: name }).first().click();
     await page.waitForTimeout(1500);
   };

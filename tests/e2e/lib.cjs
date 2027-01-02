@@ -83,7 +83,7 @@ async function sweepScreens(page, { start, who, go, wide, shots }) {
     await page.locator('header button').first().waitFor({ state: 'attached', timeout: 20000 });
     const first = page.locator('aside button, nav button').filter({ visible: true, hasText: 'Dashboard' }).first();
     const box = (await first.count()) ? await first.boundingBox() : null;
-    if (!box || box.x < 0) await page.locator('header button').first().click();
+    if (!box || box.x < 0) await page.locator('header button[aria-label="Open navigation menu"]').or(page.locator('header button').first()).last().click();
     await page.waitForTimeout(600);
   };
   await go(page, start); await menu();
