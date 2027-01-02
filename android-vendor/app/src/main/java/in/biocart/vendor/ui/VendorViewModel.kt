@@ -1,10 +1,12 @@
 package `in`.biocart.vendor.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import `in`.biocart.vendor.BuildConfig
 import `in`.biocart.vendor.data.*
@@ -27,6 +29,8 @@ data class VendorUiState(
     val signsInWithPassword: Boolean = false,
     val authBusy: Boolean = false,
     val authError: String? = null,
+    /** The OTP was sent: the login screen shows the 6-digit box. */
+    val otpSent: Boolean = false,
     val statusMessage: String? = null,
     val vendor: VendorProfile? = null,
     val orders: List<VendorOrder> = emptyList(),
@@ -168,6 +172,56 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
                     _state.update { it.copy(authBusy = false, authError = friendlyAuthError(err)) }
                 }
         }
+    }
+
+    private var otpId: String? = null
+    private var otpResend: PhoneAuthProvider.ForceResendingToken? = null
+
+    fun sendOtp(activity: Activity, mobile: String) {
+        if (!Regex("[6-9]\\d{9}").matches(mobile)) { showAuthError("Type a 10-digit mobile number."); return }
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
+            runCatching {
+                when (val sent = repo.sendPhoneOtp(activity, mobile, otpResend)) {
+                    is VendorRepository.OtpResult.CodeSent -> {
+                        otpId = sent.verificationId; otpResend = sent.resend
+                        _state.update { it.copy(authBusy = false, otpSent = true, statusMessage = "OTP sent to +91 $mobile by SMS.") }
+                    }
+                    is VendorRepository.OtpResult.Confirmed -> {
+                        repo.signInWithPhone(sent.credential)
+                        finishOtp()
+                    }
+                }
+            }.onFailure { err -> _state.update { it.copy(authBusy = false, authError = otpError(err)) } }
+        }
+    }
+
+    fun verifyOtp(code: String) {
+        val id = otpId ?: return changeOtpNumber()
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null, statusMessage = null) }
+            runCatching { repo.signInWithOtp(id, code) }
+                .onSuccess { finishOtp() }
+                .onFailure { err -> _state.update { it.copy(authBusy = false, authError = otpError(err)) } }
+        }
+    }
+
+    fun changeOtpNumber() {
+        otpId = null; otpResend = null
+        _state.update { it.copy(otpSent = false, authError = null, statusMessage = null) }
+    }
+
+    private fun finishOtp() {
+        otpId = null; otpResend = null
+        _state.update { it.copy(authBusy = false, otpSent = false) }
+        restoreSession()
+    }
+
+    /** Keeps the short code, so support can see why an OTP was not sent. */
+    private fun otpError(err: Throwable): String {
+        val code = (err as? com.google.firebase.auth.FirebaseAuthException)?.errorCode ?: return friendlyAuthError(err)
+        return friendlyAuthErrorForCode(code)
+            ?: "The OTP could not be sent right now. Use \"Continue with Google\" or email and password. (Code: ${code.removePrefix("ERROR_").lowercase()})"
     }
 
     fun createAccount(email: String, password: String) {

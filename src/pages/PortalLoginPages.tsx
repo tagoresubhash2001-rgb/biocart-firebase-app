@@ -49,6 +49,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
   const [phoneStep, setPhoneStep] = useState<'input' | 'verify'>('input');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [byOtp, setByOtp] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => {
@@ -143,6 +144,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
     try {
       setPortalIntent(portal);
       await verifyPhoneOtp(confirmation, otp, portal);
+      if (byOtp) addToast('You are signed in. Set a new password in your account settings, under Security.', 'success');
     } catch (err: any) {
       setLocalError(err?.message || 'Invalid verification code.');
     } finally {
@@ -413,6 +415,16 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ portal }) => {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+        )}
+
+        {mode === 'forgot' && portal !== 'admin' && (
+          <button
+            type="button"
+            onClick={() => { setMode('phone'); setPhoneStep('input'); setLocalError(''); setByOtp(true); }}
+            className="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-sm font-semibold text-emerald-900 inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Phone className="w-4 h-4" /> Use mobile OTP instead
+          </button>
         )}
 
         {mode === 'login' && (

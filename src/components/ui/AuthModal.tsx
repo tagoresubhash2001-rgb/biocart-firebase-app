@@ -60,6 +60,7 @@ export const AuthModal: React.FC = () => {
   const [phoneStep, setPhoneStep] = useState<'input' | 'verify'>('input');
   const [countryCode, setCountryCode] = useState('+91');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [byOtp, setByOtp] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [countdown, setCountdown] = useState(0);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -199,7 +200,7 @@ export const AuthModal: React.FC = () => {
     setIsVerifyingOtp(true);
     try {
       await verifyPhoneOtp(confirmationResult, cleanCode);
-      addToast('Phone verification successful! Welcome to BioCart.', 'success');
+      addToast(byOtp ? 'You are signed in. Set a new password in Account, under Security.' : 'Phone verification successful! Welcome to BioCart.', 'success');
       handleClose();
     } catch (err: any) {
       const msg = err?.message || 'Invalid verification code. Please check and try again.';
@@ -516,6 +517,17 @@ export const AuthModal: React.FC = () => {
                   <ArrowRight className="w-4 h-4 text-white" />
                 </button>
               </form>
+
+              {authModalMode === 'forgot' && portalIntent !== 'admin' && (
+                <button
+                  type="button"
+                  id="forgot-use-otp"
+                  onClick={() => { setAuthModalMode('phone'); setPhoneStep('input'); setPhoneError(null); setByOtp(true); }}
+                  className="mt-3 w-full flex items-center justify-center gap-2.5 py-3 px-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-sm font-semibold text-nature-800 cursor-pointer"
+                >
+                  <Phone className="w-4.5 h-4.5" /> Use mobile OTP instead
+                </button>
+              )}
 
               {/* SOCIAL / ALTERNATIVE SIGN-IN (LOGIN MODE ONLY) */}
               {authModalMode === 'login' && (

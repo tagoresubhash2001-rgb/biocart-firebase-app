@@ -8,6 +8,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import `in`.biocart.vendor.data.GoogleSignInHelper
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +43,10 @@ fun LoginScreen(
     onGoogleSignIn: (String) -> Unit = {},
     onGoogleError: (String) -> Unit = {},
     onClearMessages: () -> Unit = {},
-    onCreateAccount: (String, String) -> Unit = { _, _ -> }
+    onCreateAccount: (String, String) -> Unit = { _, _ -> },
+    onSendOtp: (String) -> Unit = {},
+    onVerifyOtp: (String) -> Unit = {},
+    onChangeOtpNumber: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -49,6 +55,18 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
+    var byMobile by remember { mutableStateOf(false) }
+    var forgot by remember { mutableStateOf(false) }
+
+    if (forgot) {
+        AlertDialog(
+            onDismissRequest = { forgot = false },
+            title = { Text("Forgot password") },
+            text = { Text("Sign in with an OTP on your store's mobile number, then set a new password in Settings. Or get a reset link by email" + if (email.isBlank()) " (type your email on the sign-in screen first)." else " at ${email.trim()}.") },
+            confirmButton = { TextButton(onClick = { forgot = false; byMobile = true; creating = false; onClearMessages() }) { Text("Use mobile OTP") } },
+            dismissButton = { TextButton(enabled = email.isNotBlank(), onClick = { forgot = false; onResetPassword(email) }) { Text("Email me a link") } }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -151,6 +169,22 @@ fun LoginScreen(
                 Text("Continue with Google", fontWeight = FontWeight.Bold)
             }
 
+            OutlinedButton(
+                onClick = { byMobile = !byMobile; onChangeOtpNumber() },
+                enabled = !state.authBusy,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(if (byMobile) Icons.Filled.Email else Icons.Filled.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(if (byMobile) "Use email and password" else "Sign in with mobile OTP", fontWeight = FontWeight.Bold)
+            }
+
+            if (byMobile) {
+                MobileOtpForm(state, onSendOtp, onVerifyOtp, onChangeOtpNumber)
+                return@Column
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HorizontalDivider(modifier = Modifier.weight(1f))
                 Text(if (creating) "  or create an account with email  " else "  or sign in with email  ", fontSize = 12.sp, color = Color(0xFF64748B))
@@ -217,10 +251,7 @@ fun LoginScreen(
             }
 
             TextButton(
-                onClick = {
-                    if (email.isNotBlank()) onResetPassword(email)
-                    else onGoogleError("Type your vendor email above first, then tap Forgot Password.")
-                },
+                onClick = { onClearMessages(); forgot = true },
                 enabled = !state.authBusy,
                 modifier = Modifier.align(Alignment.End)
             ) {
@@ -243,5 +274,65 @@ fun LoginScreen(
                 color = Color(0xFF64748B)
             )
         }
+    }
+}
+
+@Composable
+private fun MobileOtpForm(
+    state: VendorUiState,
+    onSendOtp: (String) -> Unit,
+    onVerifyOtp: (String) -> Unit,
+    onChangeOtpNumber: () -> Unit
+) {
+    var mobile by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var wait by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.otpSent) { if (state.otpSent) { code = ""; wait = 45 } }
+    LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait-- } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = mobile,
+            onValueChange = { mobile = it.filter(Char::isDigit).takeLast(10) },
+            label = { Text("Mobile number") },
+            prefix = { Text("+91 ") },
+            singleLine = true,
+            enabled = !state.otpSent && !state.authBusy,
+            supportingText = { Text("The number you gave for your store.") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (state.otpSent) {
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                label = { Text("6-digit OTP") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Button(
+            onClick = { if (state.otpSent) onVerifyOtp(code) else onSendOtp(mobile) },
+            enabled = !state.authBusy && if (state.otpSent) code.length == 6 else mobile.length == 10,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            if (state.authBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+            else Text(if (state.otpSent) "Sign in" else "Send OTP", fontWeight = FontWeight.Bold)
+        }
+        if (state.otpSent) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onChangeOtpNumber, enabled = !state.authBusy) { Text("Change number") }
+                TextButton(onClick = { wait = 45; onSendOtp(mobile) }, enabled = wait == 0 && !state.authBusy) {
+                    Text(if (wait > 0) "Send again in ${wait}s" else "Send again")
+                }
+            }
+        }
+        Text(
+            "Google may open a short check page in your browser before it sends the SMS. Come back to this app after it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF64748B)
+        )
     }
 }

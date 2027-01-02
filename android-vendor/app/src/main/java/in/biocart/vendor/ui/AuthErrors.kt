@@ -24,5 +24,9 @@ fun friendlyAuthErrorForCode(code: String): String? = when (code) {
     "ERROR_EMAIL_ALREADY_IN_USE" -> "An account with this email already exists. Tap Sign in instead (or Forgot password)."
     "ERROR_WEAK_PASSWORD" -> "Choose a stronger password: at least 8 characters."
     "ERROR_REQUIRES_RECENT_LOGIN" -> "For safety, sign out and sign in again, then change your password."
+    "ERROR_INVALID_VERIFICATION_CODE", "ERROR_MISSING_VERIFICATION_CODE" -> "That OTP is not right. Check the SMS and type the 6 digits again."
+    "ERROR_SESSION_EXPIRED", "ERROR_INVALID_VERIFICATION_ID" -> "This OTP is too old. Ask for a new one."
+    "ERROR_INVALID_PHONE_NUMBER" -> "That mobile number does not look right. Type 10 digits."
+    "ERROR_QUOTA_EXCEEDED" -> "Too many OTPs were sent today. Please use Google or email to sign in."
     else -> null
 }

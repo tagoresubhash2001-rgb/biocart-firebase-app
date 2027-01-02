@@ -176,6 +176,7 @@ fun BioCartVendorAppRoot(
     }
 
     if (!state.isAuthenticated) {
+        val otpActivity = androidx.activity.compose.LocalActivity.current
         Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
             Box(modifier = Modifier.padding(padding)) {
                 LoginScreen(
@@ -187,7 +188,10 @@ fun BioCartVendorAppRoot(
                     onGoogleSignIn = viewModel::signInWithGoogle,
                     onGoogleError = viewModel::showAuthError,
                     onClearMessages = viewModel::clearMessages,
-                    onCreateAccount = viewModel::createAccount
+                    onCreateAccount = viewModel::createAccount,
+                    onSendOtp = { mobile -> otpActivity?.let { viewModel.sendOtp(it, mobile) } },
+                    onVerifyOtp = viewModel::verifyOtp,
+                    onChangeOtpNumber = viewModel::changeOtpNumber
                 )
             }
         }

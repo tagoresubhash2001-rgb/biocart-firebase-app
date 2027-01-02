@@ -1,17 +1,26 @@
 package `in`.biocart.vendor.data
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import com.google.firebase.FirebaseException
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -41,6 +50,56 @@ class VendorRepository(
 
     suspend fun signInWithGoogle(idToken: String) {
         auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)).await()
+    }
+
+    /** What came back after asking for an OTP: a code to type, or the phone confirmed the number by itself. */
+    sealed interface OtpResult {
+        data class CodeSent(val verificationId: String, val resend: PhoneAuthProvider.ForceResendingToken) : OtpResult
+        data class Confirmed(val credential: PhoneAuthCredential) : OtpResult
+    }
+
+    suspend fun sendPhoneOtp(activity: Activity, mobile: String, resend: PhoneAuthProvider.ForceResendingToken?): OtpResult =
+        suspendCancellableCoroutine { cont ->
+            val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                    if (cont.isActive) cont.resume(OtpResult.Confirmed(credential))
+                }
+                override fun onVerificationFailed(e: FirebaseException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {
+                    if (cont.isActive) cont.resume(OtpResult.CodeSent(id, token))
+                }
+            }
+            val options = PhoneAuthOptions.newBuilder(auth)
+                .setPhoneNumber("+91" + mobile.filter { it.isDigit() }.takeLast(10))
+                .setTimeout(60L, TimeUnit.SECONDS)
+                .setActivity(activity)
+                .setCallbacks(callbacks)
+            if (resend != null) options.setForceResendingToken(resend)
+            PhoneAuthProvider.verifyPhoneNumber(options.build())
+        }
+
+    suspend fun signInWithOtp(verificationId: String, code: String) =
+        signInWithPhone(PhoneAuthProvider.getCredential(verificationId, code))
+
+    /**
+     * A number that already belongs to a store must open that store, never a second account. The server checks it and
+     * links the number to the store's login; the seller then asks for one more OTP.
+     */
+    suspend fun signInWithPhone(credential: PhoneAuthCredential) {
+        val user = auth.signInWithCredential(credential).await().user ?: error("Sign-in failed. Please try again.")
+        if (db.collection("users").document(user.uid).get().await().exists()) return
+        try {
+            val answer = functions.getHttpsCallable("resolveAuthenticatedIdentity")
+                .call(mapOf("portalIntent" to "customer")).await().getData() as? Map<*, *>
+            if (answer?.get("status") == "conflict") {
+                error(answer["message"]?.toString() ?: "This mobile number is already used by another BioCart login.")
+            }
+        } catch (e: Exception) {
+            auth.signOut()
+            throw e
+        }
     }
 
     suspend fun sendPasswordReset(email: String) {
