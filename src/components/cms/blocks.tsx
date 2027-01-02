@@ -300,18 +300,20 @@ export const LifestyleBlock: React.FC<BlockProps> = ({ data }) => {
               {data.card2Desc}
             </p>
           </div>
-          <div className="text-xs font-bold text-earth-800 dark:text-earth-300 border-t border-earth-100 dark:border-white/5 pt-4">
+          {/* The first sample text named a figure nobody measured. */}
+          {data.card2Footer && !/50,000\s*kg/i.test(data.card2Footer) && <div className="text-xs font-bold text-earth-800 dark:text-earth-300 border-t border-earth-100 dark:border-white/5 pt-4">
             {data.card2Footer}
-          </div>
+          </div>}
         </div>
       </div>
     </section>
   );
 };
 
-export const TestimonialsBlock: React.FC<BlockProps> = ({ data }) => {
+export const TestimonialsBlock: React.FC<BlockProps & { hideEmpty?: boolean }> = ({ data, hideEmpty }) => {
   const [items, setItems] = useState<any[]>([]);
   useEffect(() => AdminService.subscribeToTestimonials((list) => setItems(list.filter((t: any) => t.active !== false))), []);
+  if (hideEmpty && !items.length) return null;
   return (
     <section className="bg-[#FDFBD4] dark:bg-charcoal-950 py-24" id="testimonials">
       <div className="max-w-7xl mx-auto px-6 space-y-16">
@@ -384,6 +386,7 @@ export const FaqBlock: React.FC<BlockProps> = ({ data }) => {
   const list: any[] = own
     ? data.items.map((f: any, i: number) => ({ id: `q${i}`, question: f.q || f.question, answer: f.a || f.answer }))
     : shared.slice(0, Number(data.limit) || shared.length);
+  if (!list.length) return null;
   return (
     <section className="max-w-4xl mx-auto px-6 space-y-12" id="home-faqs">
       <div className="text-center space-y-2">

@@ -13,7 +13,7 @@ export const slugify = (text: string) =>
 
 export const productPath = (p: { id: string; name?: string }) => `/product/${slugify(p.name || '') || 'item'}/${encodeURIComponent(p.id)}`;
 
-export const categoryPath = (name: string) => (!name || name === 'All' ? '/shop' : `/category/${slugify(name)}`);
+export const categoryPath = (name: string) => (!name || name === 'All' ? '/' : `/category/${slugify(name)}`);
 
 export const absoluteUrl = (pathOrUrl: string) => (/^https?:/i.test(pathOrUrl) ? pathOrUrl : `${SITE_URL}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`);
 

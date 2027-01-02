@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { DeliveryPin } from '../store/DeliveryPin';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { STAR_MEANING } from '../../constants/reviewReasons';
@@ -55,9 +56,6 @@ export const ProductDetails: React.FC = () => {
   const [expandedFaqIdx, setExpandedFaqIdx] = useState<number | null>(null);
   const [realtimeProducts, setRealtimeProducts] = useState<Product[]>([]);
 
-  // Pincode delivery estimation simulation
-  const [pincode, setPincode] = useState('');
-  const [deliveryEstimated, setDeliveryEstimated] = useState<string | null>(null);
 
   React.useEffect(() => {
     const unsub = AdminService.subscribeToProducts((list) => {
@@ -100,7 +98,6 @@ export const ProductDetails: React.FC = () => {
       setIsLightboxOpen(false);
       setLightboxScale(1);
       setExpandedFaqIdx(null);
-      setDeliveryEstimated(null);
     }
     // Only when another product opens: a live price or stock update must not undo the shopper's choices.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -260,20 +257,6 @@ export const ProductDetails: React.FC = () => {
     setCartOpen(true);
   };
 
-  const handleCheckPincode = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{6}$/.test(pincode.trim())) {
-      addToast('Please enter a valid 6-digit Indian PIN code', 'warning');
-      return;
-    }
-    // Realistic estimated standard shipping: 3-4 days based on actual warehouse
-    const deliveryDays = 3;
-    const date = new Date();
-    date.setDate(date.getDate() + deliveryDays);
-    const options: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
-    setDeliveryEstimated(`Standard delivery by ${date.toLocaleDateString('en-IN', options)}`);
-  };
-
   const currentMainImage = galleryImages[activeImageIdx] || product.image || '/assets/products/prod_vermicompost.png';
 
   return (
@@ -282,7 +265,7 @@ export const ProductDetails: React.FC = () => {
       {/* Breadcrumb Navigation */}
       <nav aria-label="Breadcrumb" className="flex items-center justify-between text-xs font-semibold text-slate-500 pb-2 border-b border-slate-100 dark:border-white/5">
         <div className="flex items-center gap-2">
-          <a {...linkProps('/', () => setTab('home'))} className="hover:text-emerald-600 transition-colors cursor-pointer">Home</a>
+          <a {...linkProps('/', () => { setSelectedCategory('All'); setTab('home'); })} className="hover:text-emerald-600 transition-colors cursor-pointer">All products</a>
           <span>/</span>
           <a {...linkProps('/shop', () => { setSelectedCategory('All'); setTab('shop'); })} className="hover:text-emerald-600 transition-colors cursor-pointer">Shop</a>
           <span>/</span>
@@ -597,29 +580,9 @@ export const ProductDetails: React.FC = () => {
             {/* Pincode Estimator */}
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-charcoal-800/30 border border-slate-100 dark:border-white/5 space-y-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block flex items-center gap-1">
-                <Truck className="w-3.5 h-3.5 text-emerald-600" /> Delivery Estimate
+                <Truck className="w-3.5 h-3.5 text-emerald-600" /> Delivery to your PIN code
               </span>
-              <form onSubmit={handleCheckPincode} className="flex gap-2">
-                <input
-                  type="text"
-                  maxLength={6}
-                  placeholder="Enter 6-digit PIN"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-                  className="w-full px-3 py-1.5 bg-white dark:bg-charcoal-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold flex-shrink-0 cursor-pointer"
-                >
-                  Check
-                </button>
-              </form>
-              {deliveryEstimated && (
-                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  ✓ {deliveryEstimated}
-                </p>
-              )}
+              <DeliveryPin inline />
             </div>
           </div>
 

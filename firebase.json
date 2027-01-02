@@ -95,7 +95,14 @@
                                 ],
                     "cleanUrls":  true,
                     "trailingSlash":  false,
-                    "rewrites":  [
+                    "redirects": [
+        {
+          "source": "/shop",
+          "destination": "/",
+          "type": 301
+        }
+      ],
+      "rewrites":  [
                                      {
                                          "source":  "/product/**",
                                          "function":  {

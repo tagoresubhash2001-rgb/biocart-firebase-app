@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
-import { Leaf, Heart, ShoppingBag, User, Menu, X, Search } from 'lucide-react';
+import { Heart, ShoppingBag, User, Menu, X, Search } from 'lucide-react';
+import { DeliveryPin } from '../store/DeliveryPin';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import { opensAdminConsole } from '../../utils/authz';
 import { linkProps } from '../../utils/siteUrls';
@@ -12,8 +13,6 @@ export const DynamicIslandNav: React.FC = () => {
     subView,
     setTab,
     setSubView,
-    theme,
-    toggleTheme,
     cart,
     wishlist,
     user,
@@ -21,11 +20,11 @@ export const DynamicIslandNav: React.FC = () => {
     setAuthModalOpen,
     searchQuery,
     setSearchQuery,
+    selectedCategory,
     setSelectedCategory,
   } = useApp();
 
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Use refs to handle scroll state without triggering unnecessary component re-renders
@@ -64,8 +63,10 @@ export const DynamicIslandNav: React.FC = () => {
   }, [cart]);
 
   const navLinks = useMemo(() => [
-    { label: 'Home', tab: 'home' as const },
-    { label: 'Shop', tab: 'shop' as const },
+    { label: 'All products', tab: 'home' as const },
+    { label: 'Blogs', tab: 'blogs' as const },
+    { label: 'About us', tab: 'about-us' as const },
+    { label: 'Contact', tab: 'contact-us' as const },
   ], []);
 
 
@@ -94,22 +95,22 @@ export const DynamicIslandNav: React.FC = () => {
   }, [user, setSubView, setAuthModalOpen]);
 
   const handleLogoClick = useCallback(() => {
+    setSelectedCategory('All');
+    setSearchQuery('');
     setTab('home');
     setSubView(null);
-  }, [setTab, setSubView]);
+  }, [setTab, setSubView, setSelectedCategory, setSearchQuery]);
 
   const handleNavLinkClick = useCallback((tab: any) => {
-    if (tab === 'shop') setSelectedCategory('All'); // the Shop link is the whole shop
+    if (tab === 'home') { setSelectedCategory('All'); setSearchQuery(''); } // the whole shop
     setTab(tab);
     setSubView(null);
-  }, [setTab, setSubView]);
+  }, [setTab, setSubView, setSelectedCategory, setSearchQuery]);
 
   const handleCartClick = useCallback(() => {
     setCartOpen(true);
   }, [setCartOpen]);
 
-  const handleHoverStart = useCallback(() => setIsHovered(true), []);
-  const handleHoverEnd = useCallback(() => setIsHovered(false), []);
 
   const handleToggleMobileMenu = useCallback(() => {
     setIsMobileMenuOpen((prev) => !prev);
@@ -124,10 +125,6 @@ export const DynamicIslandNav: React.FC = () => {
     setIsMobileMenuOpen(false);
   }, [handleNavLinkClick]);
 
-  const handleToggleTheme = useCallback(() => {
-    toggleTheme();
-  }, [toggleTheme]);
-
   const handleMobileProfileClick = useCallback(() => {
     handleProfileClick();
     setIsMobileMenuOpen(false);
@@ -140,255 +137,62 @@ export const DynamicIslandNav: React.FC = () => {
 
   const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
-    if (currentTab !== 'shop' || subView !== null) {
-      setTab('shop');
-      setSubView(null);
-    }
-  }, [currentTab, subView, setTab, setSubView, setSearchQuery]);
+    if (selectedCategory !== 'All') setSelectedCategory('All'); // search looks through the whole shop
+    if (!['home', 'shop'].includes(currentTab) || subView !== null) setTab('home');
+  }, [currentTab, subView, selectedCategory, setTab, setSelectedCategory, setSearchQuery]);
 
   const handleClearSearch = useCallback(() => {
     setSearchQuery('');
   }, [setSearchQuery]);
 
-  const isCollapsed = isScrolled && !isHovered;
-
-  // Render static links component using useMemo to prevent re-renders unless currentTab/subView changes
-  const desktopLinksMarkup = useMemo(() => {
-    return (
-      <div className="flex items-center gap-1 bg-black/5 dark:bg-white/5 rounded-full p-1" id="nav-desktop-links">
-        {navLinks.map((link) => {
-          const isActive = currentTab === link.tab && subView === null;
-          return (
-            <a
-              key={link.tab}
-              {...linkProps(link.tab === 'home' ? '/' : `/${link.tab}`, () => handleNavLinkClick(link.tab))}
-              className={`relative px-4 py-2 text-sm font-semibold rounded-full transition-colors cursor-pointer ${
-                isActive
-                  ? 'text-white !text-white'
-                  : 'text-black dark:text-slate-200 hover:text-[#004643] dark:hover:text-white'
-              }`}
-              id={`nav-link-${link.tab}`}
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="activeTabIndicator"
-                  className="absolute inset-0 bg-[#004643] rounded-full -z-10 shadow-sm"
-                  transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                />
-              )}
-              <span className={isActive ? 'text-white !text-white' : ''}>{link.label}</span>
-            </a>
-          );
-        })}
-      </div>
-    );
-  }, [navLinks, currentTab, subView, handleNavLinkClick]);
-
-  // Render global search markup using useMemo
-  const desktopSearchMarkup = useMemo(() => {
-    return (
-      <div className="relative hidden lg:block overflow-hidden" id="nav-global-search-input">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-charcoal-400" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={handleSearchChange}
-          placeholder="Search BioCart..."
-          className="w-[180px] pl-9 pr-8 py-1.5 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 focus:bg-white dark:focus:bg-charcoal-900 border border-slate-200/40 dark:border-white/5 focus:border-nature-600 dark:focus:border-nature-500 focus:outline-none rounded-full text-xs text-charcoal-950 dark:text-white transition-all duration-200"
-        />
-        {searchQuery && (
-          <button
-            onClick={handleClearSearch}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-charcoal-400 hover:text-charcoal-700 dark:hover:text-white p-0.5 rounded-full hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        )}
-      </div>
-    );
-  }, [searchQuery, handleSearchChange, handleClearSearch]);
-
   return (
     <>
-      {/* 
-        Outer fixed container wraps the island at its premium top coordinate.
-        Using pointer-events-none allows clicks outside the island to flow directly to pages.
-      */}
-      <div 
-        className="fixed top-4 md:top-5 lg:top-6 left-0 right-0 z-50 flex justify-center px-4 md:px-6 pointer-events-none select-none" 
-        id="dynamic-island-wrapper"
-      >
-        <motion.nav
-          onMouseEnter={handleHoverStart}
-          onMouseLeave={handleHoverEnd}
-          animate={{
-            width: isCollapsed ? '160px' : '95%',
-            maxWidth: isCollapsed ? '160px' : '1120px',
-            height: isCollapsed ? '48px' : '64px',
-            borderRadius: isCollapsed ? '24px' : '32px',
-            backgroundColor: theme === 'light' 
-              ? (isScrolled ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.85)') 
-              : (isScrolled ? 'rgba(18, 24, 29, 0.96)' : 'rgba(18, 24, 29, 0.88)'),
-            backdropFilter: isScrolled ? 'blur(16px)' : 'blur(12px)',
-            boxShadow: isScrolled
-              ? '0 20px 40px -12px rgba(15, 61, 46, 0.18), 0 0 1px 1px rgba(15, 61, 46, 0.05)'
-              : '0 4px 24px -5px rgba(0, 0, 0, 0.04)',
-          }}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 220, mass: 0.8 }}
-          style={{ willChange: 'transform, width, height, background-color, backdrop-filter, border-radius' }}
-          className="flex items-center justify-between border border-white/40 dark:border-white/10 overflow-hidden w-full pointer-events-auto transition-all duration-300 rounded-full px-5 md:px-7"
+      {/* The island: search is always in it. Clicks beside it reach the page (pointer-events-none). */}
+      <header className="fixed top-2.5 md:top-4 inset-x-0 z-40 px-3 md:px-6 pointer-events-none print:hidden" id="dynamic-island-wrapper">
+        <nav
+          aria-label="Main"
           id="dynamic-island-nav"
+          className={`pointer-events-auto mx-auto max-w-7xl h-14 md:h-16 flex items-center gap-2 md:gap-4 rounded-full border border-slate-200 bg-white pl-3 pr-1.5 md:px-6 transition-shadow duration-300 ${isScrolled ? 'shadow-lg' : 'shadow-sm'}`}
         >
-          {/* ZONE 1: Left Brand Logo (Morphs to spinning leaf when collapsed) */}
-          <div className="flex items-center shrink-0" id="nav-left-zone">
-            <AnimatePresence mode="wait">
-              {!isCollapsed ? (
-                <motion.div
-                  key="expanded-logo"
-                  initial={{ opacity: 0, x: -10, scale: 0.95 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: -10, scale: 0.95 }}
-                  transition={{ duration: 0.15 }}
-                  onClick={handleLogoClick}
-                  className="cursor-pointer"
-                >
-                  <BioCartLogo size="sm" showTagline={true} onDesktopOnlyTagline={true} className="scale-95 origin-left" />
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="collapsed-leaf"
-                  initial={{ opacity: 0, scale: 0.6, rotate: -45 }}
-                  animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                  exit={{ opacity: 0, scale: 0.6, rotate: 45 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                  className="flex items-center justify-center p-1.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-full cursor-pointer hover:scale-110 active:scale-95"
-                  onClick={handleHoverStart}
-                  title="Click to Expand Navigation"
-                >
-                  <Leaf className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 animate-spin-slow" />
-                </motion.div>
-              )}
-            </AnimatePresence>
+          <a {...linkProps('/', handleLogoClick)} aria-label="BioCart, all products" className="shrink-0 flex items-center">
+            <img src="/assets/biocart_logo_official.png" alt="" className="md:hidden w-9 h-9 object-contain" />
+            <span className="hidden md:block"><BioCartLogo size="sm" showTagline onDesktopOnlyTagline className="scale-95 origin-left" /></span>
+          </a>
+          <DeliveryPin className="hidden lg:block max-w-[190px]" />
+
+          <form role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }} className="relative flex-1 min-w-0" id="nav-global-search-input">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <input
+              type="text"
+              enterKeyHint="search"
+              value={searchQuery}
+              onChange={handleSearchChange}
+              placeholder="Search products"
+              aria-label="Search products"
+              className="w-full h-10 md:h-11 pl-9 pr-10 rounded-full bg-slate-100 border border-transparent text-base md:text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-[#004643] focus:outline-none"
+            />
+            {searchQuery && <button type="button" aria-label="Clear search" onClick={handleClearSearch} className="absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-600 cursor-pointer"><X className="w-4 h-4" /></button>}
+          </form>
+
+          <div className="flex items-center shrink-0 md:gap-1" id="nav-action-buttons">
+            <button type="button" onClick={handleWishlistClick} id="wishlist-nav-btn" aria-label="Wishlist" className="hidden md:flex relative w-10 h-10 items-center justify-center rounded-full text-slate-800 hover:bg-slate-100 cursor-pointer">
+              <Heart className="w-5 h-5" />
+              {wishlist.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-600 rounded-full" />}
+            </button>
+            <button type="button" onClick={handleCartClick} id="cart-nav-btn" aria-label={`Cart, ${totalCartItems} items`} className="relative w-10 h-10 flex items-center justify-center rounded-full text-slate-800 hover:bg-slate-100 cursor-pointer">
+              <ShoppingBag className="w-5 h-5" />
+              {totalCartItems > 0 && <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full bg-[#004643] text-white !text-white text-[11px] font-bold flex items-center justify-center">{totalCartItems}</span>}
+            </button>
+            <button type="button" onClick={handleProfileClick} id="profile-nav-btn" aria-label={user ? 'My account' : 'Sign in'} className="hidden md:flex h-10 px-2.5 items-center gap-1.5 rounded-full text-slate-800 hover:bg-slate-100 cursor-pointer">
+              <User className="w-5 h-5" />
+              <span className="hidden lg:inline text-sm font-semibold max-w-[90px] truncate">{user ? user.name.split(' ')[0] : 'Sign in'}</span>
+            </button>
+            <button type="button" onClick={handleToggleMobileMenu} id="mobile-menu-toggle-btn" aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'} aria-expanded={isMobileMenuOpen} className="md:hidden w-10 h-10 flex items-center justify-center rounded-full text-slate-800 cursor-pointer">
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
-
-          {/* ZONE 2: Centered Links & Search (Only shown when expanded) */}
-          <AnimatePresence>
-            {!isCollapsed && (
-              <motion.div
-                key="center-links-search"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ duration: 0.15 }}
-                className="hidden md:flex items-center gap-4"
-                id="nav-desktop-center-container"
-              >
-                {desktopLinksMarkup}
-                {desktopSearchMarkup}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* ZONE 3: Right Action Buttons (Swaps with compact cart/expand menu when collapsed) */}
-          <div className="flex items-center gap-3 shrink-0" id="nav-right-zone">
-            <AnimatePresence mode="wait">
-              {!isCollapsed ? (
-                <motion.div
-                  key="expanded-actions"
-                  initial={{ opacity: 0, x: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 10, scale: 0.95 }}
-                  transition={{ duration: 0.15 }}
-                  className="flex items-center gap-2 md:gap-3"
-                  id="nav-action-buttons"
-                >
-                  {/* Wishlist Icon */}
-
-                  <button
-                    onClick={handleWishlistClick}
-                    className="relative p-2 text-black dark:text-slate-300 hover:text-nature-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-colors cursor-pointer"
-                    id="wishlist-nav-btn"
-                    aria-label="Wishlist"
-                  >
-                    <Heart className="w-4 h-4" />
-                    {wishlist.length > 0 && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse" />
-                    )}
-                  </button>
-
-                  {/* Cart Icon */}
-                  <button
-                    onClick={handleCartClick}
-                    className="relative p-2 text-black dark:text-slate-300 hover:text-[#004643] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-colors cursor-pointer"
-                    id="cart-nav-btn"
-                    aria-label="Shopping bag"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    {totalCartItems > 0 && (
-                      <span className="absolute -top-1 -right-1 bg-[#004643] text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full scale-90 shadow-sm">
-                        {totalCartItems}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Profile / Account Icon */}
-                  <button
-                    onClick={handleProfileClick}
-                    className={`p-2 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer ${
-                      subView === 'dashboard'
-                        ? 'bg-[#004643] text-white !text-white'
-                        : 'text-black dark:text-slate-300 hover:text-[#004643] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-                    }`}
-                    id="profile-nav-btn"
-                    aria-label="My account"
-                  >
-                    <User className="w-4 h-4" />
-                    {user && (
-                      <span className="hidden lg:inline text-xs font-semibold max-w-[80px] truncate">
-                        {user.name.split(' ')[0]}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Mobile Menu Toggle */}
-                  <button
-                    onClick={handleToggleMobileMenu}
-                    className="md:hidden p-2 text-black dark:text-slate-300 hover:text-nature-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-colors cursor-pointer"
-                    id="mobile-menu-toggle-btn"
-                    aria-label="Open menu"
-                  >
-                    {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-                  </button>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="collapsed-actions"
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.8 }}
-                  transition={{ duration: 0.15 }}
-                  className="flex items-center gap-1"
-                  id="nav-scrolled-compact-content"
-                >
-                  {/* Compact Cart Button */}
-                  <button
-                    onClick={handleCartClick}
-                    className="relative p-1.5 hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-colors cursor-pointer hover:scale-110 active:scale-95"
-                    id="compact-cart-btn"
-                  >
-                    <ShoppingBag className="w-4.5 h-4.5 text-nature-800 dark:text-white" />
-                    {totalCartItems > 0 && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-emerald-800 rounded-full animate-pulse" />
-                    )}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </motion.nav>
-      </div>
+        </nav>
+      </header>
 
       {/* Mobile Menu Backdrop & Drawer */}
       <AnimatePresence>
@@ -405,30 +209,10 @@ export const DynamicIslandNav: React.FC = () => {
               initial={{ y: -100, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -100, opacity: 0 }}
-              className="absolute top-24 left-4 right-4 bg-white dark:bg-charcoal-900 rounded-3xl p-6 shadow-2xl border border-black/5 dark:border-white/10 flex flex-col gap-4 z-40"
+              className="absolute top-20 left-4 right-4 max-h-[80vh] overflow-y-auto bg-white dark:bg-charcoal-900 rounded-3xl p-6 shadow-2xl border border-black/5 dark:border-white/10 flex flex-col gap-4 z-40"
               onClick={(e) => e.stopPropagation()}
               id="mobile-menu-drawer"
             >
-              {/* Mobile Global Search Bar */}
-              <div className="relative w-full" id="mobile-global-search">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-charcoal-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={handleSearchChange}
-                  placeholder="Search BioCart catalog..."
-                  className="w-full pl-10 pr-9 py-2.5 bg-black/5 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-2xl focus:border-nature-600 focus:outline-none text-xs text-charcoal-950 dark:text-white"
-                />
-                {searchQuery && (
-                  <button
-                    onClick={handleClearSearch}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-charcoal-400 hover:text-charcoal-700 dark:hover:text-white p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
               <div className="flex flex-col gap-2" id="mobile-menu-links">
                 {navLinks.map((link) => {
                   const isActive = currentTab === link.tab && subView === null;

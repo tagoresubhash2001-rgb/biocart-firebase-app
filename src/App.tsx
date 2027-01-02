@@ -8,6 +8,7 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useApp } from './context/AppContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { ToastContainer } from './components/ui/Toast';
+import { StoreBottomBar } from './components/layout/StoreBottomBar';
 import { DynamicIslandNav } from './components/layout/DynamicIslandNav';
 import { FloatingSocials } from './components/ui/FloatingSocials';
 import { Footer } from './components/layout/Footer';
@@ -22,7 +23,6 @@ import { usePageCMS } from './hooks/usePageCMS';
 const GenericCMSPage = lazy(() => import('./pages/GenericCMSPage').then(m => ({ default: m.GenericCMSPage })));
 const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })));
 const About = lazy(() => import('./pages/About').then(m => ({ default: m.About })));
-const Shop = lazy(() => import('./pages/Shop').then(m => ({ default: m.Shop })));
 const Contact = lazy(() => import('./pages/Contact').then(m => ({ default: m.Contact })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const DealerPortal = lazy(() => import('./pages/Portals').then(m => ({ default: m.DealerPortal })));
@@ -56,7 +56,7 @@ const AppContent: React.FC = () => {
     return (
       <AnimatePresence mode="wait">
         <motion.div
-          key={currentTab}
+          key={currentTab === 'shop' ? 'home' : currentTab}
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -12 }}
@@ -74,14 +74,15 @@ const AppContent: React.FC = () => {
                 if (subView === '404' || currentTab === '404' as any) return <NotFoundPage />;
 
               switch (currentTab) {
-                case 'home': return <Home />;
+                case 'home':
+                case 'shop':
+                  return <Home />;
                 case 'about':
                 case 'about-us':
                   return <DesignedPage pageId="about-us"><About /></DesignedPage>;
                 case 'contact':
                 case 'contact-us':
                   return <DesignedPage pageId="contact-us"><Contact /></DesignedPage>;
-                case 'shop': return <Shop />;
                 case 'product-details': return <ProductDetails />;
                 case 'blogs':
                 case 'blog':
@@ -126,6 +127,7 @@ const AppContent: React.FC = () => {
       </main>
 
       {!isPortalChromeHidden && <Footer />}
+      {!isPortalChromeHidden && <StoreBottomBar />}
       <ToastContainer />
       <NotificationToasts />
       <AuthModal />

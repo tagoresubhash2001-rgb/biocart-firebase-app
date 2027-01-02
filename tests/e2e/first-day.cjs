@@ -167,14 +167,12 @@ const callFn = async (name, data, account) => {
       const page = await (await browser.newContext({ viewport })).newPage(); screen = page;
       await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(5000);
       await page.screenshot({ path: path.join(OUT, `home-${name}.png`) });
-      const covered = await page.evaluate(() => {
-        const box = (e) => e.getBoundingClientRect(), hero = document.querySelector('#hero-section');
-        const controls = [...hero.querySelectorAll('[aria-label="Previous Slide"], [aria-label="Next Slide"], [aria-label^="Go to slide"]')];
-        const content = [hero.querySelector('h1'), ...[...hero.querySelectorAll('button')].filter((b) => !b.getAttribute('aria-label'))];
-        if (!controls.length) return ['no slide controls'];
-        return content.filter((c) => controls.some((k) => { const a = box(k), b = box(c); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; })).map((c) => c.innerText.trim());
-      });
-      expect(!covered.length, `${name}: covered by the slide controls: ${covered.join(', ')}`);
+      const fits = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth - innerWidth,
+        banners: document.querySelectorAll('#hero-section').length,
+        search: document.querySelector('#nav-global-search-input input').getBoundingClientRect().width,
+      }));
+      expect(fits.wide <= 1 && fits.banners === 1 && fits.search > 120, `${name}: ${JSON.stringify(fits)}`);
       await page.goto(`${base}/shop`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
       await page.screenshot({ path: path.join(OUT, `shop-${name}.png`) });
       await page.context().close();

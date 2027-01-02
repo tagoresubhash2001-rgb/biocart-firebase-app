@@ -105,9 +105,13 @@ export interface CategoryItem {
   productCount?: number;
   parentId?: string | null;
   aliases?: string[];
+  /** Which part of the shop page it belongs to. Kitchen comes first. */
+  shopGroup?: ShopGroup;
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type ShopGroup = 'kitchen' | 'garden' | 'living';
 
 export interface BannerItem {
   id: string;

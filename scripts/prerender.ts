@@ -103,14 +103,7 @@ async function main() {
     description: (ownHomeTitle && home.seo.description) || HOME_DESCRIPTION,
     path: '/',
     schemas: { 'schema-faq': faqSchema(BRAND_FAQS) },
-  }, `<h1>BioCart – organic gardening and healthy living, online in India</h1><p>${esc(BRAND_SUMMARY)}</p><h2>Shop by category</h2>${categoryLinks}<h2>About BioCart</h2>${BRAND_FAQS.map((f) => `<h3>${esc(f.question)}</h3><p>${esc(f.answer)}</p>`).join('')}`);
-
-  page('shop.html', {
-    title: 'Shop All Products | BioCart',
-    description: 'All products on BioCart: organic fertilizers, potting mix, plant care, seeds, gardening accessories and instant foods, delivered across India.',
-    path: '/shop',
-    schemas: { 'schema-breadcrumbs': breadcrumbs([['Home', '/'], ['Shop', '/shop']]) },
-  }, `<h1>Shop BioCart</h1><h2>Categories</h2>${categoryLinks}${shown.length ? `<h2>Products</h2>${productLinks(shown)}` : ''}`);
+  }, `<h1>BioCart – organic gardening and healthy living, online in India</h1><p>${esc(BRAND_SUMMARY)}</p><h2>Shop by category</h2>${categoryLinks}${shown.length ? `<h2>Products</h2>${productLinks(shown)}` : ''}<h2>About BioCart</h2>${BRAND_FAQS.map((f) => `<h3>${esc(f.question)}</h3><p>${esc(f.answer)}</p>`).join('')}`);
 
   page('vendor-onboarding.html', {
     title: 'Sell on BioCart | Register Your Store',
@@ -173,7 +166,7 @@ async function main() {
 ${BRAND_FAQS.slice(1).map((f) => `- ${f.question} ${f.answer}`).join('\n')}
 
 ## Shop
-- [All products](${SITE_URL}/shop)
+- [All products](${SITE_URL}/)
 ${categories.map((x) => `- [${x.name}](${SITE_URL}${categoryPath(x.name)})${x.description ? `: ${x.description}` : ''}`).join('\n')}
 
 ## Guides

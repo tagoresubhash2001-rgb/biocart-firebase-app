@@ -80,7 +80,7 @@ export const Footer: React.FC = () => {
 
   return (
     <div 
-      className="w-full bg-gradient-to-b from-[#FAFCFA] to-[#F3F8F2] dark:from-charcoal-900 dark:to-charcoal-950 pt-[80px] pb-[40px] px-6 md:px-16 rounded-t-[40px] border-t border-emerald-100/40 dark:border-white/5 shadow-[inset_0_4px_30px_rgba(15,61,46,0.03),0_-10px_40px_rgba(0,0,0,0.02)] relative overflow-hidden" 
+      className="w-full bg-gradient-to-b from-[#FAFCFA] to-[#F3F8F2] dark:from-charcoal-900 dark:to-charcoal-950 pt-[80px] pb-24 md:pb-[40px] px-6 md:px-16 rounded-t-[40px] border-t border-emerald-100/40 dark:border-white/5 shadow-[inset_0_4px_30px_rgba(15,61,46,0.03),0_-10px_40px_rgba(0,0,0,0.02)] relative overflow-hidden" 
       id="biocart-footer-outer-wrapper"
     >
       {/* Soft Decorative Ambient Background Glows */}
@@ -297,8 +297,7 @@ export const Footer: React.FC = () => {
               </h4>
               <ul className="space-y-[14px]" id="col-company-links">
                 {[
-                  { label: 'Home', tab: 'home' },
-                  { label: 'Shop', tab: 'shop' },
+                  { label: 'All products', tab: 'home' },
                   { label: 'About Us', tab: 'about-us' },
                   { label: 'Contact Us', tab: 'contact-us' },
                   { label: 'Blogs', tab: 'blogs' },
@@ -306,7 +305,7 @@ export const Footer: React.FC = () => {
                   <li key={idx}>
                     <a
                       {...linkProps(item.tab === 'home' ? '/' : `/${item.tab}`, () => {
-                        if (item.tab === 'shop') setSelectedCategory('All');
+                        if (item.tab === 'home') setSelectedCategory('All');
                         setTab(item.tab as any);
                         setSubView(null);
                         window.scrollTo({ top: 0, behavior: 'smooth' });

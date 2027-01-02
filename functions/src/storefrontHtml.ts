@@ -66,7 +66,7 @@ export function renderPage(shell: string, head: PageHead, body: string): string 
 
 const BODY_STYLE = '<style>.pre{font-family:Poppins,system-ui,sans-serif;color:#1f2937;max-width:960px;margin:0 auto;padding:24px 20px 60px;line-height:1.6}.pre nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:24px}.pre nav img{height:44px;width:auto}.pre a{color:#004643}.pre h1{font-size:28px;line-height:1.25;margin:0 0 12px}.pre h2{font-size:20px;margin:28px 0 8px}.pre .photo{width:100%;max-width:420px;height:auto;border-radius:16px}.pre .price{font-size:22px;font-weight:700}.pre table{border-collapse:collapse}.pre td,.pre th{border:1px solid #d1d5db;padding:6px 10px;text-align:left}</style>';
 
-const NAV = '<nav><a href="/"><img src="/assets/biocart_logo_official.png" alt="BioCart" width="44" height="44" /></a><a href="/">Home</a><a href="/shop">Shop</a><a href="/blogs">Blogs</a><a href="/about-us">About BioCart</a><a href="/contact-us">Contact</a><a href="/vendor-onboarding">Sell on BioCart</a></nav>';
+const NAV = '<nav><a href="/"><img src="/assets/biocart_logo_official.png" alt="BioCart" width="44" height="44" /></a><a href="/">All products</a><a href="/blogs">Blogs</a><a href="/about-us">About BioCart</a><a href="/contact-us">Contact</a><a href="/vendor-onboarding">Sell on BioCart</a></nav>';
 
 export const breadcrumbs = (items: [name: string, path: string][]) => ({
   '@context': 'https://schema.org',
@@ -106,7 +106,7 @@ export function productPage(p: any, rating: RealRating | null): { head: PageHead
   const fullTitle = `${name}${qty && !name.toLowerCase().includes(qty.toLowerCase()) ? ` – ${qty}` : ''} | BioCart`;
   const faqs = Array.isArray(p.faqs) ? p.faqs.filter((f: any) => f?.question && f?.answer) : [];
   const category = String(p.category || '').trim();
-  const crumbs: [string, string][] = [['Home', '/'], ['Shop', '/shop']];
+  const crumbs: [string, string][] = [['Home', '/']];
   if (category) crumbs.push([category, categoryPath(category)]);
   crumbs.push([name, path]);
   return {
@@ -175,10 +175,10 @@ export function categoryPage(cat: any, products: any[]): { head: PageHead; body:
       // A page with nothing on it is not worth a search result yet.
       noIndex: products.length === 0,
       schemas: {
-        'schema-breadcrumbs': breadcrumbs([['Home', '/'], ['Shop', '/shop'], [cat.name, path]]),
+        'schema-breadcrumbs': breadcrumbs([['Home', '/'], [cat.name, path]]),
       },
     },
-    body: `<h1>${esc(cat.name)}</h1>${cat.description ? `<p>${esc(cat.description)}</p>` : ''}${productLinks(products) || '<p>New products are on the way.</p>'}<p><a href="/shop">See the whole shop</a></p>`,
+    body: `<h1>${esc(cat.name)}</h1>${cat.description ? `<p>${esc(cat.description)}</p>` : ''}${productLinks(products) || '<p>New products are on the way.</p>'}<p><a href="/">See the whole shop</a></p>`,
   };
 }
 

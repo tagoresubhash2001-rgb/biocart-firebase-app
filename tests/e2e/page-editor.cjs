@@ -184,7 +184,7 @@ const publish = async (page) => { await page.locator('#page-publish').click(); a
     return 'published version on /about and /about-us; original restored';
   });
 
-  await step('PAGE-07', 'Shop: banner text and an added section appear, products stay', async () => {
+  await step('PAGE-07', 'Shop: an added section appears on the one shop page, products stay', async () => {
     await openPages(admin); await edit(admin, 'shop-catalog');
     await admin.getByPlaceholder('BioCart – The Way of').fill('Everything for your garden');
     await admin.locator('#page-add-block').click();
@@ -192,9 +192,9 @@ const publish = async (page) => { await page.locator('#page-publish').click(); a
     await admin.getByPlaceholder('e.g. Become an Authorized BioCart District Dealer').fill('Buying for a farm?');
     await publish(admin);
     await go(shopper, '/shop');
-    await see(shopper, 'Everything for your garden'); await see(shopper, 'Buying for a farm?');
+    await see(shopper, 'Buying for a farm?');
     expect((await shopper.locator('#filters-section').count()) === 1, 'product list is gone');
-    return 'banner, new block and product list together';
+    return 'new block and product list together';
   });
 
   await step('PAGE-08', 'Copy, take off the site, put back, delete', async () => {

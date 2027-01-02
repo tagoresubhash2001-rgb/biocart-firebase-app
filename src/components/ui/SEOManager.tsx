@@ -97,7 +97,7 @@ export const SEOManager: React.FC = () => {
     } else if (currentTab === 'shop') {
       const saved = customised && selectedCategory === 'All' ? cmsPage?.seo : undefined;
       title = saved?.title || (selectedCategory !== 'All' ? `Buy ${selectedCategory} Online in India | BioCart` : 'Shop All Products | BioCart');
-      description = saved?.description || (selectedCategory !== 'All' ? `${selectedCategory} on BioCart, delivered across India.` : 'All products on BioCart: organic fertilizers, potting mix, plant care, seeds, gardening accessories and instant foods, delivered across India.');
+      description = saved?.description || (selectedCategory !== 'All' ? `${selectedCategory} on BioCart, delivered across India.` : 'All products on BioCart: kitchen foods, instant mixes, organic fertilizers, potting mix, seeds and garden supplies, delivered across India.');
       ogImage = 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?q=80&w=1200&auto=format&fit=crop';
       cleanPath = categoryPath(selectedCategory);
     } else if (['vendor-login', 'admin-login', 'customer-login'].includes(currentTab)) {
@@ -222,7 +222,6 @@ export const SEOManager: React.FC = () => {
     const breadcrumbs: { name: string; item: string }[] = [{ name: 'Home', item: `${CANONICAL_DOMAIN}/` }];
 
     if (activeProductDetails) {
-      breadcrumbs.push({ name: 'Shop', item: `${CANONICAL_DOMAIN}/shop` });
       breadcrumbs.push({
         name: activeProductDetails.category,
         item: `${CANONICAL_DOMAIN}${categoryPath(activeProductDetails.category)}`
@@ -238,7 +237,6 @@ export const SEOManager: React.FC = () => {
     } else if (currentTab === 'blogs') {
       breadcrumbs.push({ name: 'Blogs', item: `${CANONICAL_DOMAIN}/blogs` });
     } else if (currentTab === 'shop') {
-      breadcrumbs.push({ name: 'Shop', item: `${CANONICAL_DOMAIN}/shop` });
       if (selectedCategory && selectedCategory !== 'All') {
         breadcrumbs.push({
           name: selectedCategory,

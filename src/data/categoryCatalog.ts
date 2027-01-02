@@ -1,4 +1,4 @@
-import { CategoryItem } from '../types';
+import type { CategoryItem, ShopGroup } from '../types';
 
 export interface MasterCategoryDef extends CategoryItem {
   aliases: string[];
@@ -136,6 +136,59 @@ export const MASTER_CATEGORIES: MasterCategoryDef[] = [
     isFeatured: false,
     active: true
   },
+  // Kitchen
+  {
+    id: 'cat-ghee',
+    name: 'Ghee',
+    slug: 'ghee',
+    aliases: ['Ghee', 'A2 Ghee', 'Cow Ghee', 'Buffalo Ghee', 'cat-ghee'],
+    parentId: null,
+    description: 'Cow and buffalo ghee from small dairies and farm kitchens.',
+    image: '',
+    displayOrder: 1,
+    isFeatured: true,
+    shopGroup: 'kitchen',
+    active: true
+  },
+  {
+    id: 'cat-oils',
+    name: 'Cooking Oils',
+    slug: 'cooking-oils',
+    aliases: ['Cooking Oils', 'Oils', 'Cold Pressed Oils', 'Wood Pressed Oils', 'cold-pressed-oils', 'cat-oils'],
+    parentId: null,
+    description: 'Groundnut, sesame, coconut and other oils for everyday cooking.',
+    image: '',
+    displayOrder: 2,
+    isFeatured: true,
+    shopGroup: 'kitchen',
+    active: true
+  },
+  {
+    id: 'cat-millets',
+    name: 'Millets & Grains',
+    slug: 'millets-grains',
+    aliases: ['Millets & Grains', 'Millets', 'Grains', 'Rice', 'millets', 'cat-millets'],
+    parentId: null,
+    description: 'Millets, rice and whole grains for daily meals.',
+    image: '',
+    displayOrder: 3,
+    isFeatured: true,
+    shopGroup: 'kitchen',
+    active: true
+  },
+  {
+    id: 'cat-health-mix',
+    name: 'Health Mixes',
+    slug: 'health-mixes',
+    aliases: ['Health Mixes', 'Health Mix', 'Malt', 'health-mix', 'cat-health-mix'],
+    parentId: null,
+    description: 'Ready-to-cook mixes of millets, pulses and nuts.',
+    image: '',
+    displayOrder: 4,
+    isFeatured: true,
+    shopGroup: 'kitchen',
+    active: true
+  },
   // 11. Instant Foods (Canonical Root)
   {
     id: 'cat-instant',
@@ -150,6 +203,27 @@ export const MASTER_CATEGORIES: MasterCategoryDef[] = [
     active: true
   }
 ];
+
+export const SHOP_GROUPS: { id: ShopGroup; label: string }[] = [
+  { id: 'kitchen', label: 'Kitchen' },
+  { id: 'living', label: 'Healthy living' },
+  { id: 'garden', label: 'Garden' },
+];
+
+/** The admin's choice, else a sensible guess from the name. */
+export function shopGroupOf(cat: { name: string; shopGroup?: string }): ShopGroup {
+  if (SHOP_GROUPS.some((g) => g.id === cat.shopGroup)) return cat.shopGroup as ShopGroup;
+  const name = cat.name.toLowerCase();
+  if (/neem|garden|plant|seed|soil|pot|pest|fertili|microb/.test(name)) return 'garden';
+  if (/ghee|oil|millet|grain|rice|mix|food|honey|spice|masala|pickle|pulse|dal|flour|snack|tea|coffee|jaggery|dry fruit|nut|kitchen|grocer/.test(name)) return 'kitchen';
+  return 'living';
+}
+
+/** Shop page order: kitchen first, then the admin's order inside each group. */
+export const sortForShop = <T extends CategoryItem>(list: T[]): T[] => {
+  const rank = (c: T) => SHOP_GROUPS.findIndex((g) => g.id === shopGroupOf(c));
+  return [...list].sort((a, b) => rank(a) - rank(b) || a.displayOrder - b.displayOrder || a.name.localeCompare(b.name));
+};
 
 /**
  * Checks whether a product matches a category filter, resolving aliases,

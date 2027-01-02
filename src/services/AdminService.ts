@@ -179,7 +179,7 @@ export class AdminService {
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
-          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : (Number(data.stock) || 0),
+          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : data.stock != null ? Number(data.stock) || 0 : undefined,
           badge: data.badge || '',
           materials: data.materials || '',
           dimensions: data.dimensions || '',
@@ -241,7 +241,7 @@ export class AdminService {
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
-          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : (Number(data.stock) || 0),
+          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : data.stock != null ? Number(data.stock) || 0 : undefined,
           badge: data.badge || '',
           materials: data.materials || '',
           dimensions: data.dimensions || '',
@@ -289,7 +289,7 @@ export class AdminService {
           selectedVariant: data.selectedVariant || '',
           stockStatus: data.stockStatus || (data.inStock !== false ? 'In Stock' : 'Out of Stock'),
           inStock: data.inStock !== false,
-          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : (Number(data.stock) || 0),
+          stockQuantity: typeof data.stockQuantity === 'number' ? data.stockQuantity : data.stock != null ? Number(data.stock) || 0 : undefined,
           badge: data.badge || '',
           materials: data.materials || '',
           dimensions: data.dimensions || '',
@@ -345,6 +345,7 @@ export class AdminService {
             active: d.active !== false,
             parentId: d.parentId || null,
             aliases: Array.isArray(d.aliases) ? d.aliases : [],
+            shopGroup: d.shopGroup || undefined,
             productCount: typeof d.productCount === 'number' ? d.productCount : undefined,
             createdAt: d.createdAt || new Date().toISOString(),
             updatedAt: d.updatedAt || new Date().toISOString()
@@ -736,6 +737,7 @@ export class AdminService {
       active: category.active !== false,
       parentId: category.parentId !== undefined ? category.parentId : null,
       aliases: Array.isArray(category.aliases) ? category.aliases : [],
+      ...(category.shopGroup ? { shopGroup: category.shopGroup } : {}),
       updatedAt: new Date().toISOString(),
       ...(isNew ? { createdAt: new Date().toISOString() } : {})
     };

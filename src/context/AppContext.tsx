@@ -254,10 +254,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setSelectedCategory = (category: string) => {
     selectedCategoryRef.current = category || 'All';
     setSelectedCategoryState(category || 'All');
-    // On the shop page the address follows the chosen category.
+    // On the shop page (the start page) the address follows the chosen category.
     const parts = window.location.pathname.split('/').filter(Boolean);
     const path = categoryPath(category);
-    if ((parts[0] === 'shop' || parts[0] === 'category') && window.location.pathname !== path) window.history.pushState(null, '', path);
+    if ((!parts.length || parts[0] === 'shop' || parts[0] === 'category') && window.location.pathname !== path) window.history.pushState(null, '', path);
   };
   const [activeOrderTrackId, setActiveOrderTrackId] = useState<string | null>(null);
   const [activeBlogSlug, setActiveBlogSlug] = useState<string | null>(null);
@@ -315,11 +315,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentTabRef.current = tab;
         setCurrentTabState(tab);
 
-        if (tab === 'shop') {
+        if (tab === 'shop' || tab === 'home') {
           const show = (name: string) => { selectedCategoryRef.current = name; setSelectedCategoryState(name); };
           const slug = pathname === 'category' ? (pathSegments[1] || '').toLowerCase() : slugify(new URLSearchParams(window.location.search).get('category') || '');
           const known = slug ? categoryBySlug(slug, MASTER_CATEGORIES) : undefined;
           show(known?.name || 'All');
+          // The shop and the start page are one page now; old /shop links open it.
+          const search = new URLSearchParams(window.location.search);
+          if (pathname === 'shop' && !search.has('cmsPreview') && (!slug || known)) window.history.replaceState(null, '', categoryPath(known?.name || 'All'));
           if (slug && !known) {
             // A category the admin added
             const unsub = AdminService.subscribeToCategories((list) => {
@@ -370,8 +373,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   /** The address of a page of the site; a product and a category have their own. */
   const pathOfTab = (tab: string) => {
-    if (tab === 'home') return '/';
-    if (tab === 'shop') return categoryPath(selectedCategoryRef.current);
+    if (tab === 'home' || tab === 'shop') return categoryPath(selectedCategoryRef.current);
     if (tab === 'product-details' && activeProductRef.current) return productPath(activeProductRef.current);
     return `/${tab}`;
   };

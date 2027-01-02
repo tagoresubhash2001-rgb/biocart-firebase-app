@@ -90,7 +90,7 @@ export const FloatingSocials: React.FC = () => {
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3 print:hidden"
+      className="fixed bottom-[72px] right-3 md:bottom-6 md:right-6 z-30 flex flex-col items-end gap-3 print:hidden"
       aria-label="Social contact channels"
     >
       {/* Expanded Menu */}
@@ -136,21 +136,19 @@ export const FloatingSocials: React.FC = () => {
           href={primaryItem.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group relative flex items-center justify-center w-13 h-13 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white shadow-xl hover:shadow-emerald-500/30 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
+          className="group relative flex items-center justify-center w-11 h-11 md:w-13 md:h-13 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white shadow-xl hover:shadow-emerald-500/30 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
           aria-label="Direct WhatsApp Support"
         >
           <primaryItem.icon className="w-6 h-6" />
           <span className="absolute right-full mr-3 px-2.5 py-1 rounded-lg bg-charcoal-900 text-white text-[11px] font-medium whitespace-nowrap shadow-md opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
             Chat on WhatsApp
           </span>
-          {/* Subtle pulse ring */}
-          <span className="absolute inset-0 rounded-full bg-emerald-500 animate-ping opacity-20 pointer-events-none" />
         </a>
 
         {/* Toggle Hub Button */}
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`flex items-center justify-center w-11 h-11 rounded-full shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
+          className={`hidden md:flex items-center justify-center w-11 h-11 rounded-full shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
             isOpen
               ? 'bg-charcoal-900 text-white hover:bg-charcoal-800'
               : 'bg-white dark:bg-charcoal-800 text-charcoal-700 dark:text-white border border-slate-200 dark:border-white/10 hover:border-emerald-500'
