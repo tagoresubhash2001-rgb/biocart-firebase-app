@@ -234,6 +234,9 @@ fun BioCartVendorAppRoot(
                     actionIconContentColor = `in`.biocart.vendor.ui.theme.Milk
                 ),
                 actions = {
+                    IconButton(onClick = { goTo("print") }) {
+                        Icon(Icons.Outlined.Print, contentDescription = "Print orders")
+                    }
                     IconButton(onClick = { goTo("notifications") }) {
                         BadgedBox(
                             badge = {
@@ -310,6 +313,14 @@ fun BioCartVendorAppRoot(
                     onOpenOrder = { orderId -> navController.navigate("order_details/$orderId") }
                 )
             }
+            composable("print?order={order}", arguments = listOf(androidx.navigation.navArgument("order") { nullable = true; defaultValue = null })) { entry ->
+                PrintOrdersScreen(
+                    state = state,
+                    initialOrder = entry.arguments?.getString("order"),
+                    onLoadLabel = viewModel::getLabelPdf,
+                    onLoadCare = viewModel::careContact
+                )
+            }
             composable("returns") {
                 OrdersScreen(
                     state = state,
@@ -330,6 +341,7 @@ fun BioCartVendorAppRoot(
                     onTransition = { next, reason -> viewModel.transitionOrder(orderId, next, reason) },
                     onAcceptSome = { rejected, reason -> viewModel.transitionOrder(orderId, "accepted", reason, rejected) },
                     onBookEkart = { w, l, wi, h -> viewModel.dispatchEkart(orderId, w, l, wi, h) },
+                    onPrint = { navController.navigate("print?order=$orderId") { launchSingleTop = true } },
                     onOpenShipping = { navController.navigate("shipping") { launchSingleTop = true } }
                 )
             }

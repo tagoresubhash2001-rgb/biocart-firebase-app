@@ -35,6 +35,8 @@ const pagesArg = args.find((a) => a.startsWith('--pages'));
     summary.push(['Page management', await node('page-editor.cjs', [base])]);
     console.log('\n===== Order items checklist and order slip =====');
     summary.push(['Order items', await node('order-items.cjs', [base])]);
+    console.log('\n===== Printing orders =====');
+    summary.push(['Vendor print', await node('vendor-print.cjs', [base])]);
     console.log('\n===== Vendor admin and "Desktop site" phone =====');
     summary.push(['Vendor admin', await node('vendor-admin.cjs', [base])]);
     console.log('\n===== First day of a new seller, and customer returns =====');

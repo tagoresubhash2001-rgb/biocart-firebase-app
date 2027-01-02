@@ -9,6 +9,7 @@ import { SettingsTab, VendorSettings } from './VendorSettings';
 import { SetupTarget } from './StoreSetupSteps';
 import { VendorCoupons } from './VendorCoupons';
 import { UploadCatalog } from './UploadCatalog';
+import { VendorPrint } from './VendorPrint';
 import { VendorNotifications } from './VendorNotifications';
 import { VendorAppDownload } from './VendorAppDownload';
 import { VendorInventory } from './VendorInventory';
@@ -32,6 +33,7 @@ const VALID_VENDOR_SECTIONS: VendorSection[] = [
   'inventory',
   'store',
   'notifications',
+  'print',
   'coupons',
   'wallet',
   'vendor-app',
@@ -43,6 +45,7 @@ const RESTRICTED_UNTIL_APPROVED: VendorSection[] = [
   'catalog',
   'inventory',
   'orders',
+  'print',
   'returns',
   'coupons',
 ];
@@ -50,6 +53,7 @@ const RESTRICTED_UNTIL_APPROVED: VendorSection[] = [
 const VendorConsoleContent: React.FC = () => {
   const [activeSection, setActiveSection] = useState<VendorSection>('dashboard');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [ordersToPrint, setOrdersToPrint] = useState<string[]>([]);
   const [draftsToOpen, setDraftsToOpen] = useState<string[]>([]);
   const { vendorId, vendorData, lifecycleStatus, canSell, loading, error, errorMessage, refetch } = useVendor();
 
@@ -148,6 +152,7 @@ const VendorConsoleContent: React.FC = () => {
     setActiveSection(sec);
     setSettingsTab('profile');
     setDraftsToOpen([]);
+    setOrdersToPrint([]);
     const targetPath = sec === 'dashboard' ? '/vendor' : `/vendor/${sec}`;
     if (window.location.pathname !== targetPath || window.location.hash) {
       window.history.pushState(null, '', targetPath);
@@ -245,7 +250,8 @@ const VendorConsoleContent: React.FC = () => {
       case 'onboarding-fee': return <VendorOnboardingFee vendorId={vendorId} onNavigateSection={handleSectionChange} />;
       case 'products': return <VendorProducts onOpenBulkUpload={() => handleSectionChange('catalog')} onCompleteProducts={completeProducts} />;
       case 'catalog': return <UploadCatalog openDraftIds={draftsToOpen} />;
-      case 'orders': return <VendorOrders />;
+      case 'orders': return <VendorOrders onPrint={(ids) => { handleSectionChange('print'); setOrdersToPrint(ids); }} />;
+      case 'print': return <VendorPrint key={ordersToPrint.join()} initialOrders={ordersToPrint} />;
       case 'returns': return <VendorOrders mode="returns" />;
       case 'inventory': return <VendorInventory />;
       case 'store': return <VendorStoreComingSoon />;

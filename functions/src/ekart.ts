@@ -394,7 +394,9 @@ export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS, me
   const { so } = await loadSubOrderForCaller(request.auth, s.parentOrderId, s.vendorId, 'view');
   // Only this parcel's own label: after a cancelled booking the record may still hold the old one.
   const path = `labels/${s.vendorId}/${awb}-${LABEL_VERSION}.pdf`;
-  if (s.labelUrl && s.labelPath === path) return { success: true, labelUrl: s.labelUrl };
+  const withPdf = (labelUrl: string, pdf?: Buffer) => ({ success: true, labelUrl, ...(pdf ? { pdfBase64: pdf.toString('base64') } : {}) });
+  const includePdf = request.data?.includePdf === true;
+  if (s.labelUrl && s.labelPath === path) return withPdf(s.labelUrl, includePdf ? (await getStorage().bucket().file(path).download())[0] : undefined);
   let label;
   try {
     const [pdf, vendor, identity] = await Promise.all([
@@ -413,7 +415,7 @@ export const getEkartLabel = onCall({ region: REGION, secrets: EKART_SECRETS, me
   await bucket.file(path).save(label.pdf, { resumable: false, metadata: { contentType: 'application/pdf', metadata: { firebaseStorageDownloadTokens: token } } });
   const labelUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
   await doc.ref.set({ labelUrl, labelPath: path, labelSource: label.source, labelReason: label.reason }, { merge: true });
-  return { success: true, labelUrl };
+  return withPdf(labelUrl, includePdf ? label.pdf : undefined);
 });
 
 export const cancelEkartShipment = onCall({ region: REGION, secrets: EKART_SECRETS }, async (request) => {

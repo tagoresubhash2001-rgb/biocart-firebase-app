@@ -104,6 +104,8 @@ data class VendorOrder(
     val paymentMethod: String = "",
     val paymentStatus: String = "",
     val subtotal: Double = 0.0,
+    /** What the customer paid for these items after coupons; null on old orders. */
+    val customerPaidPaise: Long? = null,
     val commissionAmount: Double = 0.0,
     val vendorPayable: Double = 0.0,
     val netPayout: Double = 0.0,

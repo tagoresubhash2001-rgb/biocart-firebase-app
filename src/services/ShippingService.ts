@@ -85,6 +85,14 @@ export class ShippingService {
     return res.data;
   }
 
+  /** The label itself. The storage bucket does not let a web page read its files, so the server sends the bytes. */
+  static async getShippingLabelPdf(waybill: string): Promise<Uint8Array> {
+    const fn = httpsCallable<{ waybill: string; includePdf: boolean }, { labelUrl: string; pdfBase64?: string }>(functions, 'getEkartLabel');
+    const { pdfBase64 } = (await fn({ waybill, includePdf: true })).data;
+    if (!pdfBase64) throw new Error('The courier label is not ready.');
+    return Uint8Array.from(atob(pdfBase64), (c) => c.charCodeAt(0));
+  }
+
   /**
    * Cancel an eligible EKART shipment.
    */

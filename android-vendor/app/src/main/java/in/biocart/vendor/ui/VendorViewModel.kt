@@ -323,6 +323,10 @@ class VendorViewModel(application: Application) : AndroidViewModel(application) 
         repo.getEkartLabelUrl(waybill)
     }
 
+    suspend fun getLabelPdf(waybill: String): Result<String> = runCatching { repo.getEkartLabelPdf(waybill) }
+
+    suspend fun careContact() = repo.careContact()
+
     suspend fun checkPincode(pincode: String): Result<Pair<Boolean, String>> = runCatching {
         repo.checkPincode(pincode)
     }

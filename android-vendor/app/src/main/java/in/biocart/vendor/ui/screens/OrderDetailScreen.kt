@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ fun OrderDetailScreen(
     onTransition: (String, String?) -> Unit,
     onAcceptSome: (List<Int>, String) -> Unit,
     onBookEkart: (Int, Int, Int, Int) -> Unit,
+    onPrint: () -> Unit,
     onOpenShipping: () -> Unit
 ) {
     var rejectDialog by remember { mutableStateOf(false) }
@@ -72,6 +74,7 @@ fun OrderDetailScreen(
                     Text(order.orderNumber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Payment: ${order.paymentMethod.uppercase()} · ${order.paymentStatus}", fontSize = 12.sp, color = BioCartMuted)
                 }
+                IconButton(onClick = onPrint) { Icon(Icons.Outlined.Print, contentDescription = "Print this order") }
                 StatusPill(order.status)
             }
         }

@@ -37,6 +37,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Lets another app open only the order PDFs that the seller shares -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <service
             android:name=".fcm.BioCartMessagingService"
             android:exported="false">

@@ -18,34 +18,6 @@ export interface BulkLabelProgress {
 
 export class BulkShippingLabelService {
   /**
-   * Fetches the official PDF label bytes for a given waybill from the backend/EKART URL.
-   */
-  static async fetchLabelPdfBytes(labelUrl: string): Promise<Uint8Array> {
-    const res = await fetch(labelUrl, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/pdf, application/json'
-      }
-    });
-
-    if (!res.ok) {
-      throw new Error(`Failed to download carrier label (HTTP ${res.status})`);
-    }
-
-    const contentType = res.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      const data = await res.json();
-      if (data.pdf_download_link || data.labelUrl) {
-        return this.fetchLabelPdfBytes(data.pdf_download_link || data.labelUrl);
-      }
-      throw new Error('Received JSON instead of binary PDF for shipping label.');
-    }
-
-    const buffer = await res.arrayBuffer();
-    return new Uint8Array(buffer);
-  }
-
-  /**
    * Merges multiple 4x6 inch carrier shipping label PDFs into a single standard thermal-ready PDF.
    * 4 x 6 inches in PDF points (72 points per inch) = 288 x 432 pt (or 101.6 x 152.4 mm).
    */

@@ -18,6 +18,7 @@ import {
   X,
   Upload,
   Bell,
+  Printer,
   Smartphone,
   Boxes,
   Undo2,
@@ -40,6 +41,7 @@ export type VendorSection =
   | 'coupons'
   | 'wallet'
   | 'notifications'
+  | 'print'
   | 'vendor-app'
   | 'store'
   | 'settings';
@@ -102,6 +104,7 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
     { id: 'orders', label: 'My Orders', icon: ShoppingBag, requiresApproval: true },
     { id: 'returns', label: 'Returns', icon: Undo2, requiresApproval: true },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
+    { id: 'print', label: 'Print Orders', icon: Printer, requiresApproval: true },
     { id: 'coupons', label: 'Coupons', icon: Tag, requiresApproval: true },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
     { id: 'vendor-app', label: 'Download App', icon: Smartphone },
@@ -124,12 +127,22 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
         <div className="flex items-center gap-3">
           <BioCartLogo size="sm" showTagline={false} />
           <div className="flex flex-col">
-            <span className="text-sm font-bold text-slate-900 truncate max-w-[160px]">
+            <span className="text-sm font-bold text-slate-900 truncate max-w-[120px]">
               {displayBusinessName}
             </span>
             <span className="text-[9px] font-mono text-emerald-600 uppercase tracking-wider">Vendor Console</span>
           </div>
         </div>
+        <div className="flex items-center gap-0.5 shrink-0">
+        {sellingUnlocked && (
+          <button onClick={() => onSectionChange('print')} aria-label="Print orders" className="p-2 rounded-lg text-slate-700 hover:bg-gray-100">
+            <Printer className="w-5 h-5" />
+          </button>
+        )}
+        <button onClick={() => onSectionChange('notifications')} aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} new` : ''}`} className="relative p-2 rounded-lg text-slate-700 hover:bg-gray-100">
+          <Bell className="w-5 h-5" />
+          {unreadNotifications > 0 && <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 !text-white text-[10px] font-bold leading-4 text-center">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}
+        </button>
         <button
           onClick={() => setIsMobileOpen(!isMobileOpen)}
           aria-label={isMobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -137,6 +150,7 @@ export const VendorLayout: React.FC<Props> = ({ activeSection, onSectionChange, 
         >
           {isMobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
         </button>
+        </div>
       </header>
 
       {/* Backdrop for Mobile */}

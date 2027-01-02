@@ -73,7 +73,7 @@ const ORDER_STAGES: { key: OrderWorkflowStatus; label: string; color: string }[]
   { key: 'rejected', label: sellerOrderStatusLabel('rejected'), color: 'bg-slate-100 text-slate-700 border-slate-300' },
 ];
 
-export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'all' }) => {
+export const VendorOrders: React.FC<{ mode?: 'all' | 'returns'; onPrint?: (orderNumbers: string[]) => void }> = ({ mode = 'all', onPrint }) => {
   const { vendorId } = useVendor();
   const { addToast } = useApp();
 
@@ -423,11 +423,7 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
       });
 
       try {
-        const labelInfo = await ShippingService.getShippingLabel(job.waybill);
-        if (!labelInfo.labelUrl) {
-          throw new Error('Carrier returned empty label URL');
-        }
-        const bytes = await BulkShippingLabelService.fetchLabelPdfBytes(labelInfo.labelUrl);
+        const bytes = await ShippingService.getShippingLabelPdf(job.waybill);
         downloadedPdfs.push({
           waybill: job.waybill,
           orderNumber: job.orderNumber,
@@ -492,6 +488,15 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
 
         {/* Bulk Action Buttons */}
         <div className="flex items-center gap-2">
+          {onPrint && (
+            <button
+              onClick={() => onPrint([...selectedOrders])}
+              className="px-4 py-2 bg-white border border-emerald-700 text-emerald-800 hover:bg-emerald-50 text-xs font-bold rounded-xl flex items-center gap-2 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print orders{selectedOrders.size > 0 ? ` (${selectedOrders.size})` : ''}</span>
+            </button>
+          )}
           {selectedOrders.size > 0 && (
             <button
               onClick={handleBulkDownloadLabels}
@@ -770,6 +775,12 @@ export const VendorOrders: React.FC<{ mode?: 'all' | 'returns' }> = ({ mode = 'a
                           <FileText className="w-3.5 h-3.5 text-stone-600" />
                           <span>Order Slip</span>
                         </button>
+                        {onPrint && (
+                          <button onClick={() => onPrint([o.orderNumber])} className="mt-1.5 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/60 rounded-lg flex items-center gap-1.5 font-bold text-xs cursor-pointer">
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print PDF</span>
+                          </button>
+                        )}
                       </td>
 
                       {/* EKART Action (Phase 4) */}

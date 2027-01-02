@@ -267,6 +267,7 @@ class VendorRepository(
                         paymentMethod = d["paymentMethod"]?.toString().orEmpty(),
                         paymentStatus = d["paymentStatus"]?.toString().orEmpty(),
                         subtotal = (d["subtotal"] as? Number)?.toDouble() ?: 0.0,
+                        customerPaidPaise = (d["customerPaidPaise"] as? Number)?.toLong(),
                         commissionAmount = (d["commissionAmount"] as? Number)?.toDouble() ?: 0.0,
                         vendorPayable = payable,
                         netPayout = net,
@@ -569,6 +570,24 @@ class VendorRepository(
             .await()
         val d = res.data as? Map<*, *>
         return d?.get("labelUrl")?.toString().orEmpty()
+    }
+
+    /** The label file itself (base64), already without the seller's details. */
+    suspend fun getEkartLabelPdf(waybill: String): String {
+        val res = functions.getHttpsCallable("getEkartLabel")
+            .call(hashMapOf("waybill" to waybill, "includePdf" to true))
+            .await()
+        return (res.data as? Map<*, *>)?.get("pdfBase64")?.toString().orEmpty()
+    }
+
+    /** BioCart customer care, as set in Admin → Settings. */
+    suspend fun careContact(): `in`.biocart.vendor.print.CareContact {
+        val usual = `in`.biocart.vendor.print.CareContact()
+        val d = runCatching { db.collection("settings").document("general").get().await() }.getOrNull()
+        return `in`.biocart.vendor.print.CareContact(
+            phone = d?.getString("contactPhone")?.takeIf { it.isNotBlank() } ?: usual.phone,
+            email = d?.getString("contactEmail")?.takeIf { it.isNotBlank() } ?: usual.email
+        )
     }
 
     suspend fun checkPincode(pincode: String): Pair<Boolean, String> {
