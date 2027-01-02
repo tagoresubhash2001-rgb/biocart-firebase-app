@@ -328,12 +328,12 @@ export const AdminBlogs: React.FC = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             data-need="owner" onClick={async () => {
-              if (window.confirm('Import seed agronomy articles into your Firestore blog collection?')) {
+              if (window.confirm('Import starter agronomy articles into BioCart blog?')) {
                 try {
                   for (const seed of INITIAL_BLOG_POSTS) {
                     await AdminService.saveBlog(seed, actor);
                   }
-                  addToast('Successfully imported 3 canonical blog articles into Firestore!', 'success');
+                  addToast('Successfully imported 3 blog articles into BioCart!', 'success');
                 } catch (err: any) {
                   console.error(err);
                   addToast(err.message || 'Failed to import seed articles', 'error');
@@ -341,7 +341,7 @@ export const AdminBlogs: React.FC = () => {
               }
             }}
             className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-2xl flex items-center gap-1.5 transition-all cursor-pointer"
-            title="Explicitly import seed articles into Firestore"
+            title="Import starter articles into BioCart blog"
           >
             <Sparkles className="w-4 h-4 text-emerald-600" />
             <span>Seed Articles</span>
@@ -501,7 +501,7 @@ export const AdminBlogs: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
             <h3 className="text-base font-bold text-slate-900">Delete Blog Article?</h3>
-            <p className="text-xs text-slate-500">This action will remove the article and its SEO configuration permanently from Firestore.</p>
+            <p className="text-xs text-slate-500">This action will permanently remove the article and its SEO configuration from BioCart.</p>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setDeleteConfirmId(null)}

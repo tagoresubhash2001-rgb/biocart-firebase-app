@@ -47,7 +47,7 @@ export const AdminSettings: React.FC = () => {
   };
 
   if (!settings) {
-    return <BioCartLoading message="Loading Central Store Settings..." subMessage="Fetching configuration from Firestore" />;
+    return <BioCartLoading message="Loading Store Settings..." subMessage="Loading BioCart configuration" />;
   }
 
   return (

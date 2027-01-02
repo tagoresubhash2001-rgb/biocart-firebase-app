@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.BioCartAdmin" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@color/biocart_plum</item>
+        <item name="android:navigationBarColor">@color/biocart_milk</item>
+        <item name="android:windowBackground">@color/biocart_milk</item>
+    </style>
+</resources>

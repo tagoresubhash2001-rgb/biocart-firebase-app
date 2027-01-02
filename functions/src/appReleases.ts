@@ -4,8 +4,43 @@ import { getStorage } from 'firebase-admin/storage';
 import { db, REGION, requireAdmin, nowIso, audit } from './core';
 
 const DEFAULT_CERT_SHA256 = 'dcc6e9f281cf611cfccad588fa2e24a1ec41f0d28e48298a58e723b37415fbf1';
-const ANDROID_PACKAGE_NAME = 'in.biocart.vendor';
-const CURRENT_DOC_ID = 'vendor_android_current';
+
+type AppTrack = 'vendor' | 'admin' | 'customer';
+
+function resolveTrack(raw: unknown) {
+  const track: AppTrack = raw === 'admin' ? 'admin' : raw === 'customer' ? 'customer' : 'vendor';
+  if (track === 'admin') {
+    return {
+      track,
+      packageName: 'in.biocart.admin',
+      currentDocId: 'admin_android_current',
+      storagePrefix: 'app_releases/admin-android/',
+      idPrefix: 'admin_android_v',
+      auditPublish: 'admin_app_release_published',
+      auditUpdate: 'admin_app_release_updated',
+    };
+  }
+  if (track === 'customer') {
+    return {
+      track,
+      packageName: 'in.biocart.customer',
+      currentDocId: 'customer_android_current',
+      storagePrefix: 'app_releases/customer-android/',
+      idPrefix: 'customer_android_v',
+      auditPublish: 'customer_app_release_published',
+      auditUpdate: 'customer_app_release_updated',
+    };
+  }
+  return {
+    track,
+    packageName: 'in.biocart.vendor',
+    currentDocId: 'vendor_android_current',
+    storagePrefix: 'app_releases/vendor-android/',
+    idPrefix: 'android_v',
+    auditPublish: 'vendor_app_release_published',
+    auditUpdate: 'vendor_app_release_updated',
+  };
+}
 
 function cleanSha256(val: unknown, fallback = DEFAULT_CERT_SHA256, label = 'Certificate SHA-256 fingerprint'): string {
   const cleaned = String(val || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
@@ -36,6 +71,7 @@ async function computeStorageFileSha256(file: any): Promise<string> {
 export const publishVendorAppRelease = onCall({ region: REGION }, async (request) => {
   const caller = await requireAdmin(request.auth);
   const d = request.data || {};
+  const metaTrack = resolveTrack(d.appType);
 
   const versionName = String(d.versionName || '').trim();
   const versionCode = Number(d.versionCode);
@@ -50,7 +86,7 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   const apkSizeBytes = Number(d.apkSizeBytes || 0);
   const certSha256 = cleanSha256(d.certSha256);
   const providedApkSha256 = cleanSha256(d.apkSha256, '', 'APK SHA-256 checksum');
-  const releaseId = String(d.releaseId || `android_v${versionCode}_${versionName.replace(/[^a-zA-Z0-9._-]/g, '_')}`).slice(0, 80);
+  const releaseId = String(d.releaseId || `${metaTrack.idPrefix}${versionCode}_${versionName.replace(/[^a-zA-Z0-9._-]/g, '_')}`).slice(0, 80);
 
   if (!/^\d+\.\d+\.\d+([.-][A-Za-z0-9]+)?$/.test(versionName)) {
     throw new HttpsError('invalid-argument', 'Version name must look like 1.0.0.');
@@ -67,8 +103,8 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   if (!releaseNotes || releaseNotes.length < 5) {
     throw new HttpsError('invalid-argument', 'Please provide release notes (at least 5 characters).');
   }
-  if (!apkStoragePath.startsWith('app_releases/vendor-android/') || !apkStoragePath.toLowerCase().endsWith('.apk')) {
-    throw new HttpsError('invalid-argument', 'APK must be uploaded under app_releases/vendor-android/ with a .apk extension.');
+  if (!apkStoragePath.startsWith(metaTrack.storagePrefix) || !apkStoragePath.toLowerCase().endsWith('.apk')) {
+    throw new HttpsError('invalid-argument', `APK must be uploaded under ${metaTrack.storagePrefix} with a .apk extension.`);
   }
   if (!/^https:\/\/firebasestorage\.googleapis\.com\//.test(apkDownloadUrl) && !/^https:\/\/storage\.googleapis\.com\//.test(apkDownloadUrl)) {
     throw new HttpsError('invalid-argument', 'A valid Firebase Storage HTTPS download URL is required.');
@@ -91,12 +127,18 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   }
   const apkSha256 = computedApkSha256 || providedApkSha256;
 
-  // A release may only move forward: refuse a version code that is not higher than every
-  // other published release (republishing the same release with the same file is allowed).
+  // A release may only move forward within its own track (vendor vs admin vs customer).
   const others = await db().collection('app_releases').get();
   const clash = others.docs.find((doc) => {
-    if (doc.id === CURRENT_DOC_ID) return false;
+    if (doc.id === 'vendor_android_current' || doc.id === 'admin_android_current' || doc.id === 'customer_android_current') return false;
     const r = doc.data();
+    const docTrack: AppTrack =
+      r.appType === 'admin' || r.packageName === 'in.biocart.admin'
+        ? 'admin'
+        : r.appType === 'customer' || r.packageName === 'in.biocart.customer'
+        ? 'customer'
+        : 'vendor';
+    if (docTrack !== metaTrack.track) return false;
     if (doc.id === releaseId && r.apkSha256 === apkSha256) return false;
     return Number(r.versionCode) >= versionCode;
   });
@@ -107,8 +149,9 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   const ts = nowIso();
   const manifest = {
     id: releaseId,
+    appType: metaTrack.track,
     platform: 'android',
-    packageName: ANDROID_PACKAGE_NAME,
+    packageName: metaTrack.packageName,
     versionName,
     versionCode,
     minSupportedVersionCode,
@@ -122,6 +165,7 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
     apkSizeBytes: actualSize > 0 ? actualSize : apkSizeBytes,
     apkSha256,
     certSha256,
+    ...(typeof d.sourceCommit === 'string' && d.sourceCommit.trim() ? { sourceCommit: d.sourceCommit.trim().slice(0, 64) } : {}),
     publishedAt: ts,
     publishedBy: caller.uid,
     updatedAt: ts,
@@ -130,11 +174,12 @@ export const publishVendorAppRelease = onCall({ region: REGION }, async (request
   await db().runTransaction(async (t) => {
     t.set(db().collection('app_releases').doc(releaseId), manifest, { merge: true });
     if (activate) {
-      t.set(db().collection('app_releases').doc(CURRENT_DOC_ID), manifest);
+      t.set(db().collection('app_releases').doc(metaTrack.currentDocId), manifest);
     }
   });
 
-  await audit(caller.uid, 'vendor_app_release_published', 'app_release', releaseId, {
+  await audit(caller.uid, metaTrack.auditPublish, 'app_release', releaseId, {
+    appType: metaTrack.track,
     versionName,
     versionCode,
     mandatory,
@@ -149,12 +194,11 @@ export const toggleVendorAppRelease = onCall({ region: REGION }, async (request)
   const caller = await requireAdmin(request.auth);
   const d = request.data || {};
   const releaseId = String(d.releaseId || '').trim();
-  if (!releaseId || releaseId === CURRENT_DOC_ID) {
+  if (!releaseId || releaseId === 'vendor_android_current' || releaseId === 'admin_android_current' || releaseId === 'customer_android_current') {
     throw new HttpsError('invalid-argument', 'Valid releaseId is required.');
   }
 
   const releaseRef = db().collection('app_releases').doc(releaseId);
-  const currentRef = db().collection('app_releases').doc(CURRENT_DOC_ID);
 
   const updated = await db().runTransaction(async (t) => {
     const snap = await t.get(releaseRef);
@@ -162,6 +206,15 @@ export const toggleVendorAppRelease = onCall({ region: REGION }, async (request)
       throw new HttpsError('not-found', 'Release manifest not found.');
     }
     const existing = snap.data()!;
+    const metaTrack = resolveTrack(
+      existing.appType ||
+      (existing.packageName === 'in.biocart.admin'
+        ? 'admin'
+        : existing.packageName === 'in.biocart.customer'
+        ? 'customer'
+        : 'vendor')
+    );
+    const currentRef = db().collection('app_releases').doc(metaTrack.currentDocId);
     const currentSnap = await t.get(currentRef);
     const ts = nowIso();
 
@@ -191,14 +244,15 @@ export const toggleVendorAppRelease = onCall({ region: REGION }, async (request)
         t.set(currentRef, { ...currentSnap.data(), active: false, updatedAt: ts }, { merge: true });
       }
     }
-    return nextManifest;
+    return { manifest: nextManifest, metaTrack };
   });
 
-  await audit(caller.uid, 'vendor_app_release_updated', 'app_release', releaseId, {
-    active: updated.active,
-    mandatory: updated.mandatory,
+  await audit(caller.uid, updated.metaTrack.auditUpdate, 'app_release', releaseId, {
+    appType: updated.metaTrack.track,
+    active: updated.manifest.active,
+    mandatory: updated.manifest.mandatory,
     setAsCurrent: d.setAsCurrent === true,
   });
 
-  return { success: true, release: updated };
+  return { success: true, release: updated.manifest };
 });

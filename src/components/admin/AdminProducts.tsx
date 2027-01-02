@@ -149,7 +149,7 @@ export const AdminProducts: React.FC = () => {
       setEditingProduct(null);
     } catch (err: any) {
       console.error('Error saving product in Admin:', err);
-      addToast(err.message || 'Failed to save product to Firestore', 'warning');
+      addToast(err.message || 'Failed to save product', 'warning');
     } finally {
       setIsSaving(false);
     }
@@ -916,7 +916,7 @@ export const AdminProducts: React.FC = () => {
                       <span>Saving to Database...</span>
                     </>
                   ) : (
-                    <span>Save Product to Firestore</span>
+                    <span>Save Product</span>
                   )}
                 </button>
               </div>

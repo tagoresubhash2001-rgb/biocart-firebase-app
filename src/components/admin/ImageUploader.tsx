@@ -73,7 +73,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             )}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 break-all truncate">
-            {currentUrl ? currentUrl : 'Select from verified store assets or upload directly to Firebase Storage'}
+            {currentUrl ? currentUrl : 'Select from store assets or upload a new image'}
           </p>
         </div>
       </div>

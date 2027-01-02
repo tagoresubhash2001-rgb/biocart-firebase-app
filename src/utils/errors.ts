@@ -68,8 +68,7 @@ export function normalizeError(error: any): AppError {
       return new AppError('Google sign-in was cancelled.', 'auth', code);
     case 'auth/unauthorized-domain': {
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-      const domainHint = currentHost ? ` (Domain: "${currentHost}")` : '';
-      return new AppError(`This domain is not authorized for OAuth in Firebase${domainHint}. Please add "${currentHost || 'this domain'}" to Authorized Domains in Firebase Console.`, 'auth', code);
+      return new AppError(`Sign-in is not yet authorized on "${currentHost || 'this domain'}". Please contact BioCart support.`, 'auth', code);
     }
     case 'auth/invalid-phone-number':
       return new AppError('Invalid phone number format. Please provide a valid 10-digit phone number with country code (e.g. +91 98765 43210).', 'auth', code);
@@ -86,11 +85,11 @@ export function normalizeError(error: any): AppError {
     case 'auth/missing-verification-code':
       return new AppError('Please enter the 6-digit verification code.', 'auth', code);
     case 'auth/billing-not-enabled':
-      return new AppError('SMS authentication quota requires billing enabled or a configured test phone number in Firebase Console.', 'auth', code);
+      return new AppError('SMS OTP service is temporarily unavailable for this number. Please sign in with email or Google.', 'auth', code);
     case 'auth/app-not-authorized':
-      return new AppError('This domain is not authorized for SMS verification in Firebase. Please check Authorized Domains in Firebase Console.', 'auth', code);
+      return new AppError('SMS verification is not enabled on this domain yet. Please sign in with email or Google.', 'auth', code);
     case 'auth/operation-not-allowed':
-      return new AppError('Phone authentication is currently disabled. Please enable the Phone provider in Firebase Console.', 'auth', code);
+      return new AppError('Mobile OTP sign-in is currently switched off. Please sign in with email or Google.', 'auth', code);
     case 'auth/missing-client-identifier':
     case 'auth/app-verification-failed':
       return new AppError('SMS security verification could not be completed. Please refresh the page and retry.', 'auth', code);

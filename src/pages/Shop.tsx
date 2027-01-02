@@ -12,7 +12,7 @@ import { AdminService } from '../services/AdminService';
 import { SEED_PRODUCTS } from '../data/seedData';
 import { matchesCategoryFilter, MASTER_CATEGORIES } from '../data/categoryCatalog';
 import { CategoryCircularNav } from '../components/ui/CategoryCircularNav';
-import { isShopVisible } from '../utils/productVisibility';
+import { isShopVisible, sortAvailableFirst } from '../utils/productVisibility';
 import { 
   Search, SlidersHorizontal, Grid3X3, Grid2X2, ArrowUpDown, 
   AlertCircle
@@ -131,16 +131,17 @@ export const Shop: React.FC = () => {
       );
     }
 
-    // Sort
-    if (sortBy === 'price-low') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (sortBy === 'price-high') {
-      result.sort((a, b) => b.price - a.price);
-    } else if (sortBy === 'rating') {
-      result.sort((a, b) => b.rating - a.rating);
-    }
+    // Sort: always keep available products above sold-out products while preserving chosen ranking.
+    const comparator =
+      sortBy === 'price-low'
+        ? (a: Product, b: Product) => a.price - b.price
+        : sortBy === 'price-high'
+        ? (a: Product, b: Product) => b.price - a.price
+        : sortBy === 'rating'
+        ? (a: Product, b: Product) => b.rating - a.rating
+        : undefined;
 
-    return result;
+    return sortAvailableFirst(result, comparator);
   }, [allProducts, selectedCategory, searchQuery, sortBy]);
 
 

@@ -57,7 +57,7 @@ export const AdminAuditLogs: React.FC = () => {
   const entityTypes = ['all', 'product', 'category', 'vendor', 'settings', 'page', 'banner', 'user', 'coupon'];
 
   if (loading) {
-    return <BioCartLoading message="Loading System Audit Logs..." subMessage="Fetching secure activity records from Firestore" />;
+    return <BioCartLoading message="Loading Audit Logs..." subMessage="Loading BioCart activity records" />;
   }
 
   return (

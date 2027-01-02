@@ -63,7 +63,14 @@ export const AdminAppReleases: React.FC = () => {
           const data = d.data() as VendorAppRelease;
           if (d.id === 'vendor_android_current') {
             currentId = data.active !== false ? data.id : null;
-          } else {
+          } else if (
+            d.id !== 'admin_android_current' &&
+            d.id !== 'customer_android_current' &&
+            (data as any).appType !== 'admin' &&
+            (data as any).appType !== 'customer' &&
+            data.packageName !== 'in.biocart.admin' &&
+            data.packageName !== 'in.biocart.customer'
+          ) {
             rows.push({ ...data, id: d.id });
           }
         });
@@ -229,7 +236,7 @@ export const AdminAppReleases: React.FC = () => {
           Vendor Android App Releases (`in.biocart.vendor`)
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Upload signed release APKs to Firebase Storage, publish release notes, and manage mandatory/optional updates for Vendor Console &amp; Android in-app updates.
+          Upload signed BioCart release APKs, publish release notes, and manage mandatory/optional updates for the Vendor Android app.
         </p>
       </div>
 

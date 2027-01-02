@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../../config/firebase';
 import { useApp } from '../../context/AppContext';
 import { useHomepageCMS } from '../../hooks/useHomepageCMS';
 import { useStoreSettings } from '../../hooks/useStoreSettings';
@@ -9,7 +11,7 @@ import { CategoryItem } from '../../types';
 import { 
   Leaf, Shield, Globe, Award, Mail, Phone, MapPin, Sparkles, 
   ArrowRight, Truck, Lock, CheckCircle2, Send, Instagram, 
-  Facebook, Twitter, Linkedin, Youtube, Sprout 
+  Facebook, Twitter, Linkedin, Youtube, Sprout, Smartphone, Download
 } from 'lucide-react';
 import { BioCartLogo } from '../ui/BioCartLogo';
 import { categoryPath, linkProps } from '../../utils/siteUrls';
@@ -21,12 +23,25 @@ export const Footer: React.FC = () => {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [customerApp, setCustomerApp] = useState<{ versionName: string; apkDownloadUrl: string } | null>(null);
 
   useEffect(() => {
     const unsub = AdminService.subscribeToCategories((list) => {
       setCategories(list);
     });
-    return () => unsub();
+    const unsubApp = onSnapshot(
+      doc(db, 'app_releases', 'customer_android_current'),
+      (snap) => {
+        const d = snap.exists() ? snap.data() : null;
+        if (d && d.active !== false && d.apkDownloadUrl) {
+          setCustomerApp({ versionName: String(d.versionName || '1.0.0'), apkDownloadUrl: String(d.apkDownloadUrl) });
+        } else {
+          setCustomerApp(null);
+        }
+      },
+      () => setCustomerApp(null)
+    );
+    return () => { unsub(); unsubApp(); };
   }, []);
 
   const [subscribeState, setSubscribeState] = useState<'' | 'busy' | 'failed'>('');
@@ -441,6 +456,30 @@ export const Footer: React.FC = () => {
                     <span>Admin Login</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Customer Mobile App (public download; Admin & Vendor APKs stay inside signed-in portals) */}
+              <div className="pt-4 border-t border-emerald-500/10 dark:border-white/5 space-y-2.5" id="col-customer-app">
+                <h5 className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400 font-sans flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Customer App</span>
+                </h5>
+                {customerApp ? (
+                  <a
+                    href={customerApp.apkDownloadUrl}
+                    download={`biocart-customer-${customerApp.versionName}.apk`}
+                    rel="noopener"
+                    id="footer-customer-app-download"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#004643] hover:bg-[#003532] text-white text-xs font-bold shadow-sm transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download BioCart App (v{customerApp.versionName})</span>
+                  </a>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium" id="footer-customer-app-coming-soon">
+                    BioCart Android Customer App — Coming soon.
+                  </p>
+                )}
               </div>
             </div>
 

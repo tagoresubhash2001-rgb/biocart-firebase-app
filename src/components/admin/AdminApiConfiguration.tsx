@@ -148,7 +148,7 @@ export const AdminApiConfiguration: React.FC = () => {
               </span>
             </h3>
             <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
-              Configured credentials are encrypted in Cloud Secret Manager & administrative Firestore rules. Secrets are never exposed to public bundles.
+              Configured credentials are encrypted securely on BioCart servers. Secrets are never exposed in public bundles.
             </p>
           </div>
         </div>
@@ -270,7 +270,7 @@ export const AdminApiConfiguration: React.FC = () => {
               </button>
             </div>
             <p className="text-[10px] text-slate-500">
-              🔒 Kept encrypted in Firebase Cloud Secret Manager. Displayed as masked password input for maximum security.
+              Kept encrypted securely on BioCart servers. Displayed as masked password input for maximum security.
             </p>
           </div>
 
