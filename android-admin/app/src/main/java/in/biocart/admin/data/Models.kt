@@ -36,7 +36,9 @@ data class OrderSummary(
     val paymentStatus: String = "",
     val totalAmount: Double = 0.0,
     val itemCount: Int = 0,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val address: String = "",
+    val lines: List<String> = emptyList()
 )
 
 data class CatalogSubmissionSummary(

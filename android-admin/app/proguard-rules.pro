@@ -1,7 +1,6 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
--keep class in.biocart.vendor.data.** { *; }
--keep class in.biocart.vendor.BioCartVendorApp { *; }
--keep class in.biocart.vendor.fcm.** { *; }
+-keep class in.biocart.admin.data.** { *; }
+-keep class in.biocart.admin.BioCartAdminApp { *; }
 -keepclassmembers class * {
     @com.google.firebase.firestore.PropertyName <fields>;
     @com.google.firebase.firestore.PropertyName <methods>;

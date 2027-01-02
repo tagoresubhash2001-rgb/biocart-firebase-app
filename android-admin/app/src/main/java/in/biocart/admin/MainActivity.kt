@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -74,7 +76,7 @@ private fun BioCartAdminRoot(vm: AdminViewModel) {
 
     val user = state.user
     if (user == null) {
-        LoginScreen(state = state, onSignIn = vm::signIn)
+        LoginScreen(state = state, vm = vm)
         return
     }
 
@@ -96,6 +98,7 @@ private fun BioCartAdminRoot(vm: AdminViewModel) {
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = CardWhite) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text("BioCart Admin", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Plum)
                     Text(user.staffRoleName, fontSize = 12.sp, color = EmeraldDark, fontWeight = FontWeight.SemiBold)
@@ -114,6 +117,7 @@ private fun BioCartAdminRoot(vm: AdminViewModel) {
                     )
                 }
                 HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 8.dp))
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { OpenWebsiteButton("Open full admin website", "admin") }
                 NavigationDrawerItem(
                     label = { Text("Sign Out", fontSize = 13.sp, color = Berry, fontWeight = FontWeight.Bold) },
                     selected = false,
@@ -121,6 +125,7 @@ private fun BioCartAdminRoot(vm: AdminViewModel) {
                     icon = { Icon(Icons.Default.Logout, contentDescription = null, tint = Berry) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
+                }
             }
         }
     ) {

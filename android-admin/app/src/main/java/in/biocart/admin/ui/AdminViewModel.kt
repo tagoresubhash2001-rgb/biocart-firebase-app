@@ -1,7 +1,10 @@
 package `in`.biocart.admin.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import `in`.biocart.admin.data.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +17,9 @@ data class AdminUiState(
     val booting: Boolean = true,
     val user: AdminUser? = null,
     val authError: String? = null,
+    val authInfo: String? = null,
+    /** Signed in before, but the account could not be checked (no internet). */
+    val needsRetry: Boolean = false,
     val busy: Boolean = false,
     val offlineNotice: String? = null,
     val message: String? = null,
@@ -144,6 +150,11 @@ class AdminViewModel(private val repo: AdminRepository = AdminRepository()) : Vi
         _state.value = AdminUiState(booting = false, authError = reason)
     }
 
+    fun retrySession() {
+        _state.update { it.copy(booting = true, needsRetry = false, authError = null) }
+        restoreSession()
+    }
+
     private fun restoreSession() {
         viewModelScope.launch {
             try {
@@ -161,8 +172,13 @@ class AdminViewModel(private val repo: AdminRepository = AdminRepository()) : Vi
                     }
                 }
             } catch (e: Exception) {
-                repo.signOut()
-                _state.update { it.copy(booting = false, authError = e.message ?: "Could not verify session. Check your connection.") }
+                // No internet is not a reason to sign the admin out.
+                val offline = e is FirebaseNetworkException ||
+                    (e as? FirebaseFirestoreException)?.code in listOf(FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+                if (!offline) repo.signOut()
+                _state.update {
+                    it.copy(booting = false, needsRetry = offline, authError = if (offline) "No internet connection. Check your mobile data or Wi-Fi, then tap Try again." else friendlyAuthError(e))
+                }
                 return@launch
             }
             _state.update { it.copy(booting = false) }
@@ -174,16 +190,43 @@ class AdminViewModel(private val repo: AdminRepository = AdminRepository()) : Vi
             _state.update { it.copy(authError = "Enter both email and password.") }
             return
         }
+        finishSignIn { repo.signIn(email, password) }
+    }
+
+    /** "Continue with Google". A closed Google sheet changes nothing. */
+    fun signInWithGoogle(activity: Context) {
+        finishSignIn { GoogleSignInHelper.requestIdToken(activity).getOrThrow()?.let { repo.signInWithGoogle(it) } }
+    }
+
+    private fun finishSignIn(block: suspend () -> AdminUser?) {
+        if (_state.value.busy) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, authError = null) }
+            _state.update { it.copy(busy = true, authError = null, authInfo = null, needsRetry = false) }
             try {
-                val user = repo.signIn(email, password)
+                val user = block()
+                if (user == null) {
+                    _state.update { it.copy(busy = false) }
+                    return@launch
+                }
                 _state.update { it.copy(busy = false, user = user, section = AdminNavSection.DASHBOARD, offlineNotice = null) }
                 startLiveSync(user)
                 refreshCurrentSection()
             } catch (e: Exception) {
-                _state.update { it.copy(busy = false, authError = e.message ?: "Sign in failed.") }
+                _state.update { it.copy(busy = false, authError = friendlyAuthError(e)) }
             }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        if (!email.contains("@")) {
+            _state.update { it.copy(authError = "Type your admin email first, then tap Forgot password.", authInfo = null) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, authError = null, authInfo = null) }
+            runCatching { repo.sendPasswordReset(email) }
+                .onSuccess { _state.update { it.copy(busy = false, authInfo = "If this email has an admin account, a reset link is on its way. Check Spam too.") } }
+                .onFailure { e -> _state.update { it.copy(busy = false, authError = friendlyAuthError(e)) } }
         }
     }
 

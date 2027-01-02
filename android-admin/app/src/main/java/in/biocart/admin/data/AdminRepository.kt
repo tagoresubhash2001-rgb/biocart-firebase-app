@@ -1,12 +1,25 @@
 package `in`.biocart.admin.data
 
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.tasks.await
+
+/** Dates are stored as a Firestore timestamp or as ISO text; both are shown in India time. */
+fun readableTime(v: Any?): String {
+    val at = when (v) {
+        is Timestamp -> java.time.Instant.ofEpochSecond(v.seconds)
+        is String -> runCatching { java.time.Instant.parse(v) }.getOrNull() ?: return v
+        else -> return ""
+    }
+    return java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH)
+        .withZone(java.time.ZoneId.of("Asia/Kolkata")).format(at)
+}
 
 class AdminRepository {
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
@@ -17,6 +30,20 @@ class AdminRepository {
 
     suspend fun signIn(email: String, password: String): AdminUser {
         auth.signInWithEmailAndPassword(email.trim(), password).await()
+        return requireAdminProfile()
+    }
+
+    suspend fun signInWithGoogle(idToken: String): AdminUser {
+        auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+        return requireAdminProfile()
+    }
+
+    suspend fun sendPasswordReset(email: String) {
+        auth.sendPasswordResetEmail(email.trim().lowercase()).await()
+    }
+
+    /** Only active admins and staff stay signed in; everyone else is signed out again. */
+    private suspend fun requireAdminProfile(): AdminUser {
         return try {
             loadCurrentAdminProfile()
                 ?: run {
@@ -180,7 +207,9 @@ class AdminRepository {
                 paymentStatus = d.getString("paymentStatus") ?: "",
                 totalAmount = total,
                 itemCount = items?.size ?: 0,
-                createdAt = d.get("createdAt")?.toString() ?: ""
+                createdAt = readableTime(d.get("createdAt")),
+                address = listOf("address", "city", "state", "zip").mapNotNull { k -> addr?.get(k)?.toString()?.takeIf { it.isNotBlank() } }.joinToString(", "),
+                lines = items.orEmpty().mapNotNull { it as? Map<*, *> }.map { "${it["name"]} ×${it["quantity"]}" }
             )
         }
     }
@@ -198,7 +227,7 @@ class AdminRepository {
                 productName = d.getString("productName") ?: d.getString("name") ?: "Submission",
                 status = d.getString("status") ?: "",
                 price = (d.get("price") as? Number)?.toDouble() ?: 0.0,
-                submittedAt = d.get("submittedAt")?.toString() ?: d.get("createdAt")?.toString() ?: ""
+                submittedAt = readableTime(d.get("submittedAt") ?: d.get("createdAt"))
             )
         }
     }
@@ -215,7 +244,7 @@ class AdminRepository {
                 awb = d.getString("trackingNumber") ?: d.getString("awb") ?: "",
                 status = d.getString("status") ?: "",
                 courier = d.getString("courierName") ?: "EKART",
-                updatedAt = d.get("updatedAt")?.toString() ?: ""
+                updatedAt = readableTime(d.get("updatedAt"))
             )
         }
     }
@@ -234,7 +263,7 @@ class AdminRepository {
                 amount = paise?.div(100.0) ?: (d.get("amount") as? Number)?.toDouble() ?: 0.0,
                 status = d.getString("status") ?: "",
                 utr = d.getString("utr") ?: "",
-                createdAt = d.get("createdAt")?.toString() ?: ""
+                createdAt = readableTime(d.get("createdAt"))
             )
         }
     }
@@ -280,7 +309,7 @@ class AdminRepository {
                 actor = d.getString("userEmail") ?: d.getString("actorId") ?: "",
                 resourceType = d.getString("resourceType") ?: "",
                 resourceId = d.getString("resourceId") ?: "",
-                createdAt = d.get("createdAt")?.toString() ?: ""
+                createdAt = readableTime(d.get("createdAt"))
             )
         }
     }

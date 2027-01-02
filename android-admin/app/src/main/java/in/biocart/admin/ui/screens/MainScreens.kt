@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.biocart.admin.BuildConfig
@@ -31,71 +31,6 @@ import `in`.biocart.admin.ui.AdminUiState
 import `in`.biocart.admin.ui.AdminViewModel
 import `in`.biocart.admin.ui.components.*
 import `in`.biocart.admin.ui.theme.*
-
-@Composable
-fun LoginScreen(state: AdminUiState, onSignIn: (String, String) -> Unit) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier.fillMaxSize().background(Milk).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .background(Plum, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = Milk, modifier = Modifier.size(34.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("BioCart Admin", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Plum)
-        Text("Mobile Control Center for Admins & Staff", fontSize = 12.5.sp, color = TextMuted)
-        Spacer(Modifier.height(24.dp))
-
-        AdminSectionCard {
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Admin / Staff Email") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (state.authError != null) {
-                Text(state.authError, color = Berry, fontSize = 12.sp)
-            }
-            if (state.offlineNotice != null) {
-                Text(state.offlineNotice, color = Saffron, fontSize = 12.sp)
-            }
-            Button(
-                onClick = { onSignIn(email, password) },
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Plum, contentColor = Milk)
-            ) {
-                if (state.busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Milk, strokeWidth = 2.dp)
-                } else {
-                    Text("Sign In", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text("v${BuildConfig.VERSION_NAME} (${BuildConfig.SOURCE_COMMIT})", fontSize = 11.sp, color = TextMuted, fontFamily = FontFamily.Monospace)
-    }
-}
 
 @Composable
 fun DashboardContent(state: AdminUiState, onNavigate: (AdminNavSection) -> Unit) {
@@ -414,22 +349,77 @@ fun PaymentSettingsContent(state: AdminUiState, vm: AdminViewModel) {
 
 @Composable
 fun OrdersContent(state: AdminUiState) {
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("ALL") }
+    var openId by remember { mutableStateOf<String?>(null) }
+    val closed = listOf("delivered", "cancelled", "rejected", "payment_expired")
+    val shown = remember(state.orders, query, filter) {
+        val q = query.trim().lowercase()
+        state.orders.filter { o ->
+            val inTab = when (filter) {
+                "OPEN" -> o.status.lowercase() !in closed
+                "DELIVERED" -> o.status.equals("delivered", ignoreCase = true)
+                "CANCELLED" -> o.status.lowercase() in listOf("cancelled", "rejected")
+                else -> true
+            }
+            inTab && (q.isEmpty() || o.id.lowercase().contains(q) || o.customerName.lowercase().contains(q) || o.phone.contains(q))
+        }
+    }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (state.orders.isEmpty()) {
-            item { EmptyState("No orders yet", "Customer orders appear here in real time.") }
+        item {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = { Text("Order number, name or phone") }
+            )
+        }
+        item {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ALL" to "All", "OPEN" to "Open", "DELIVERED" to "Delivered", "CANCELLED" to "Cancelled").forEach { (k, label) ->
+                    FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label, fontSize = 12.sp) })
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            item {
+                if (state.orders.isEmpty()) EmptyState("No orders yet", "New customer orders appear here. Tap refresh to check again.")
+                else EmptyState("Nothing found", "Change the search or the filter above.")
+            }
         } else {
-            items(state.orders, key = { it.id }) { o ->
+            items(shown, key = { it.id }) { o ->
                 AdminSectionCard {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(o.customerName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("#${o.id.take(12)} · ${o.itemCount} item(s) · ${o.paymentMethod.uppercase()}", fontSize = 11.sp, color = TextMuted)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().clickable { openId = if (openId == o.id) null else o.id },
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(o.customerName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(o.id, fontSize = 12.sp, color = TextDark)
+                                Text("${o.createdAt} · ${o.itemCount} item(s) · ${o.paymentMethod.uppercase()}", fontSize = 11.sp, color = TextMuted)
+                            }
+                            Text(formatRupees(o.totalAmount), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Plum)
                         }
-                        Text(formatRupees(o.totalAmount), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Plum)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(o.status.ifBlank { "new" }, bg = SkySoft, fg = Sky)
+                            StatusPill(o.paymentStatus.ifBlank { "pending" }, bg = if (o.paymentStatus == "paid") EmeraldSoft else SaffronSoft, fg = if (o.paymentStatus == "paid") EmeraldDark else Plum)
+                            Spacer(Modifier.weight(1f))
+                            Icon(if (openId == o.id) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (openId == o.id) "Hide details" else "Show details", tint = TextMuted)
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusPill(o.status.ifBlank { "new" }, bg = SkySoft, fg = Sky)
-                        StatusPill(o.paymentStatus.ifBlank { "pending" }, bg = if (o.paymentStatus == "paid") EmeraldSoft else SaffronSoft, fg = if (o.paymentStatus == "paid") EmeraldDark else Plum)
+                    if (openId == o.id) {
+                        HorizontalDivider(color = BorderColor)
+                        o.lines.forEach { Text(it, fontSize = 13.sp) }
+                        if (o.address.isNotBlank()) Text(o.address, fontSize = 12.5.sp, color = TextMuted)
+                        if (o.phone.isNotBlank()) OutlinedButton(
+                            onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${o.phone}"))) } },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Call ${o.phone}", fontSize = 12.5.sp)
+                        }
                     }
                 }
             }
@@ -443,6 +433,7 @@ fun ApprovalsContent(state: AdminUiState) {
         if (state.submissions.isEmpty()) {
             item { EmptyState("No catalog submissions", "Vendor product submissions will appear here.") }
         } else {
+            item { OpenWebsiteButton("Check photos and approve on the website", "admin/approvals") }
             items(state.submissions, key = { it.id }) { s ->
                 AdminSectionCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -618,5 +609,20 @@ fun AdminApkInfoContent(state: AdminUiState, onSignOut: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Work that needs large pictures or long forms is done in the full admin console. */
+@Composable
+fun OpenWebsiteButton(label: String, path: String) {
+    val ctx = LocalContext.current
+    OutlinedButton(
+        onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://biocart.in/$path"))) } },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
